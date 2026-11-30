@@ -1,6 +1,9 @@
 import { ProgramError, validateProgram } from "@/core/ir/program";
 import type { Expr, Statement } from "@/core/ir/program";
 import type { JsonObject, JsonValue } from "@/types/studio";
+import { standardIfElseCount } from "./workspace-schema";
+
+const arithmetic = { ADD: "ADD", MINUS: "SUB", MULTIPLY: "MUL", DIVIDE: "DIV", POWER: "POWER" } as const;
 
 function object(value: JsonValue | undefined): JsonObject | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : undefined;
@@ -31,9 +34,18 @@ function expression(block: JsonObject, depth: number): Expr {
   const off: Expr = { kind: "boolean", value: false };
   switch (block.type) {
     case "kido_abs": return { kind: "abs", operand: get("A"), blockId: id };
+    case "logic_negate": return { kind: "not", operand: get("BOOL", off), blockId: id };
     case "kido_not": return { kind: "not", operand: get("A", off), blockId: id };
     case "kido_minmax": return { kind: "minmax", op: field(block, "OP") === "MAX" ? "MAX" : "MIN", left: get("A"), right: get("B"), blockId: id };
-    case "kido_logic": return { kind: "logic", op: field(block, "OP") === "OR" ? "OR" : "AND", left: get("A", off), right: get("B", off), blockId: id };
+    case "logic_operation": case "kido_logic": return { kind: "logic", op: field(block, "OP") === "OR" ? "OR" : "AND", left: get("A", off), right: get("B", off), blockId: id };
+    case "math_number": return { kind: "number", value: Number(field(block, "NUM") ?? 0), blockId: id };
+    case "logic_boolean": return { kind: "boolean", value: field(block, "BOOL") !== "FALSE", blockId: id };
+    case "text": return { kind: "text", value: String(field(block, "TEXT") ?? ""), blockId: id };
+    case "math_arithmetic": {
+      const op = String(field(block, "OP") ?? "ADD");
+      if (!Object.hasOwn(arithmetic, op)) throw new ProgramError("Phép tính Blockly chưa được hỗ trợ.", id);
+      return { kind: "math", op: arithmetic[op as keyof typeof arithmetic], left: get("A"), right: get("B"), blockId: id };
+    }
     case "kido_number": return { kind: "number", value: Number(field(block, "VALUE") ?? 0), blockId: id };
     case "kido_boolean": return { kind: "boolean", value: field(block, "VALUE") !== "FALSE", blockId: id };
     case "kido_text": return { kind: "text", value: String(field(block, "VALUE") ?? ""), blockId: id };
@@ -43,7 +55,7 @@ function expression(block: JsonObject, depth: number): Expr {
     case "kido_sensor": return { kind: "light", blockId: id };
     case "kido_gpio_read": return { kind: "read", pin: outputPin(block), blockId: id };
     case "kido_math": return { kind: "math", op: String(field(block, "OP") ?? "ADD"), left: get("A"), right: get("B"), blockId: id };
-    case "kido_compare": return { kind: "compare", op: String(field(block, "OP") ?? "LT"), left: get("A"), right: get("B"), blockId: id };
+    case "logic_compare": case "kido_compare": return { kind: "compare", op: String(field(block, "OP") ?? (block.type === "logic_compare" ? "EQ" : "LT")), left: get("A"), right: get("B"), blockId: id };
     default: throw new ProgramError("Biểu thức chưa được hỗ trợ: " + String(block.type), id);
   }
 }
@@ -125,6 +137,20 @@ function statements(first: JsonObject | undefined, depth: number): Statement[] {
         break;
       }
       case "kido_set": result.push({ kind: "set", name: String(field(block, "NAME") ?? "v1"), value: get("VALUE", number(0)), blockId: id }); break;
+      case "controls_repeat_ext":
+        result.push({ kind: "repeat", value: get("TIMES", number(0)), body: body("DO"), blockId: id });
+        break;
+      case "controls_if": {
+        const count = standardIfElseCount(block.extraState);
+        if (count === undefined) throw new ProgramError("Cấu hình khối điều kiện Blockly không hợp lệ.", id);
+        let otherwise = body("ELSE");
+        for (let index = count; index >= 0; index--) {
+          otherwise = [{ kind: "if", test: get("IF" + index, { kind: "boolean", value: false }),
+            then: body("DO" + index), otherwise, blockId: id }];
+        }
+        result.push(...otherwise);
+        break;
+      }
       case "kido_repeat": result.push({ kind: "repeat", value: get("COUNT", number(3)), body: body("BODY"), blockId: id }); break;
       case "kido_if": result.push({ kind: "if", test: get("TEST", { kind: "boolean", value: true }), then: body("THEN"), otherwise: body("ELSE"), blockId: id }); break;
       default: throw new ProgramError("Khối chưa được hỗ trợ: " + String(block.type), id);

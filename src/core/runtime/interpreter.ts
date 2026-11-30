@@ -1,7 +1,7 @@
 import { ProgramError, validateProgram, type Expr, type Statement } from "@/core/ir/program";
 import type { ChannelValue } from "@/types/studio";
 
-const roverMoveLabels = { forward: "tiến", backward: "lùi", turn_left: "rẽ trái", turn_right: "rẽ phải" };
+import { createRoverSimulation } from "@/core/extensions/rover/runtime";
 
 export interface Runtime {
   signal: AbortSignal;
@@ -24,7 +24,7 @@ export async function runProgram(input: unknown, runtime: Runtime) {
   const pins = new Map<number, boolean>();
   const pinModes = new Map<number, "INPUT" | "OUTPUT">();
   const variables = new Map<string, number>();
-  let roverMoving = false;
+  const rover = createRoverSimulation(runtime.log, (ms) => wait(ms, runtime.signal));
   let steps = 0;
   let logCount = 0;
   let logWindow = Date.now();
@@ -33,7 +33,7 @@ export async function runProgram(input: unknown, runtime: Runtime) {
     switch (node.kind) {
       case "number": case "boolean": case "text": return node.value;
       case "roverDistance": case "roverLine":
-        throw new ProgramError("Hãy kết nối Rover thật để đọc cảm biến.", node.blockId);
+        return rover.read(node);
       case "light": return runtime.light();
       case "read": return pins.get(node.pin) ?? false;
       case "variable": return variables.get(node.name) ?? 0;
@@ -45,18 +45,19 @@ export async function runProgram(input: unknown, runtime: Runtime) {
         : Boolean(expression(node.left)) || Boolean(expression(node.right));
       case "math": {
         const a = Number(expression(node.left)); const b = Number(expression(node.right));
-        const result = node.op === "ADD" ? a + b : node.op === "SUB" ? a - b : node.op === "MUL" ? a * b : a / b;
+        const result = node.op === "ADD" ? a + b : node.op === "SUB" ? a - b : node.op === "MUL" ? a * b : node.op === "POWER" ? Math.pow(a, b) : a / b;
         if (!Number.isFinite(result)) throw new ProgramError("Phép tính cho kết quả không hữu hạn.", node.blockId);
         return result;
       }
       case "compare": {
-        const a = Number(expression(node.left)); const b = Number(expression(node.right));
+        const a = expression(node.left);
+        const b = expression(node.right);
         switch (node.op) {
-          case "LT": return a < b;
-          case "LE": return a <= b;
+          case "LT": return Number(a) < Number(b);
+          case "LE": return Number(a) <= Number(b);
           case "EQ": return a === b;
-          case "GE": return a >= b;
-          case "GT": return a > b;
+          case "GE": return Number(a) >= Number(b);
+          case "GT": return Number(a) > Number(b);
           default: return a !== b;
         }
       }
@@ -94,25 +95,7 @@ export async function runProgram(input: unknown, runtime: Runtime) {
           if (node.body.length) for (let index = 0; index < count; index++) await execute(node.body);
           break;
         }
-        case "roverMove":
-          roverMoving = node.speed > 0;
-          runtime.log("Rover mô phỏng: " + roverMoveLabels[node.direction] + " " + node.speed + "%.");
-          if (node.ms !== undefined) {
-            await wait(node.ms, runtime.signal);
-            roverMoving = false;
-            runtime.log("Rover mô phỏng: dừng.");
-          }
-          break;
-        case "roverServo":
-          runtime.log("Rover mô phỏng: servo S" + node.port + " → " + node.angle + "°.");
-          break;
-        case "roverRgb":
-          runtime.log("Rover mô phỏng: LED RGB " + (node.index || "tất cả") + " → " + node.color + ".");
-          break;
-        case "roverStop":
-          roverMoving = false;
-          runtime.log("Rover mô phỏng: dừng.");
-          break;
+        case "roverMove": case "roverServo": case "roverRgb": case "roverStop": await rover.execute(node); break;
         case "wifi":
           if (logCount++ < 30) runtime.log("Wi-Fi mẫu: đã bật.");
           break;
@@ -131,6 +114,6 @@ export async function runProgram(input: unknown, runtime: Runtime) {
       await wait(12, runtime.signal);
     }
   } finally {
-    if (roverMoving) runtime.log("Rover mô phỏng: dừng.");
+    rover.finish();
   }
 }

@@ -1,9 +1,12 @@
 import { WebSerialConnection, type SerialEvents } from "@/core/connection/web-serial";
-import { missingRoverApis, requireDeviceOutput, roverCapabilityLabels, roverImport, roverStop, verifyRover, type RoverCapability } from "@/core/extensions/rover/adapter";
-import { firstMotorTest, generateRoverProgram } from "@/core/extensions/rover/generator";
+import { getExtension } from "@/core/extensions/manager";
+import { requireDeviceOutput, roverCapabilityLabels, type RoverCapability } from "@/core/extensions/rover/adapter";
 
 import type { JsonObject } from "@/types/studio";
 import { MicroPythonRepl } from "./repl";
+
+const rover = getExtension("rover");
+const hardware = rover.runtime.hardware;
 
 export type HardwarePhase = "idle" | "checking" | "ready" | "running" | "stopping" | "blocked" | "stop-unconfirmed";
 interface HardwareEvents extends SerialEvents {
@@ -53,7 +56,7 @@ export class MicroPythonExecutor {
       const repl = new MicroPythonRepl(this.usb);
       this.repl = probe = repl;
       this.events.phase("checking", "Đang kiểm tra MicroPython và thư viện rover…");
-      const capabilities = await verifyRover(repl);
+      const capabilities = await hardware.verify(repl);
       if (this.repl !== repl || !this.usb.connected || this.closing) return;
       this.ready = this.verified = true;
       this.capabilities = capabilities;
@@ -69,12 +72,12 @@ export class MicroPythonExecutor {
   async run(workspace: JsonObject | undefined, confirmTest: () => boolean) {
     const repl = this.repl;
     if (!repl || !this.canRun()) return;
-    let plan: ReturnType<typeof generateRoverProgram>;
+    let plan: ReturnType<typeof rover.generator>;
     try {
       if (!workspace) throw new Error("Blockly chưa mở được workspace Rover.");
-      plan = generateRoverProgram(workspace);
+      plan = rover.generator(workspace);
       if (plan.empty) throw new Error("Hãy thêm ít nhất một lệnh vào khối “khi bắt đầu”.");
-      const missing = missingRoverApis(plan.required, this.capabilities);
+      const missing = hardware.missingApis(plan.required, this.capabilities);
       if (missing.length) throw new Error("Chưa xác minh API Rover cần dùng: " + missing.join(", ") + ".");
     } catch (error) {
       this.events.phase("ready", message(error), true);
@@ -84,7 +87,7 @@ export class MicroPythonExecutor {
     if (first && !confirmTest()) return;
     if (!this.canRun()) return;
     const cancel = new AbortController();
-    const active = { cancel, result: this.runConfirmed(repl, first ? firstMotorTest : plan.source, first ? 5_000 : 75_000, cancel.signal) };
+    const active = { cancel, result: this.runConfirmed(repl, first ? hardware.firstMotorTest : plan.source, first ? 5_000 : 75_000, cancel.signal) };
     this.active = active;
     this.events.phase("running", first ? "Đang chạy thử động cơ ở 30% trong 1 giây…" : "Đang chạy chương trình trên Rover…");
     try {
@@ -120,7 +123,7 @@ export class MicroPythonExecutor {
 
           await repl.enter(4000, false);
         }
-        await this.runConfirmed(repl, roverImport + "\n" + roverStop + "\n", 4000);
+        await this.runConfirmed(repl, hardware.importCode + "\n" + hardware.stopCode + "\n", 4000);
         this.ready = true;
         this.events.phase("ready", (failure ? failure + "\n" : "") + "Rover xác nhận đã thực thi lệnh dừng.", !!failure);
         return true;

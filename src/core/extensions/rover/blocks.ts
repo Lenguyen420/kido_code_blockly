@@ -38,3 +38,7 @@ export const roverBlocks = [
   statement("kido_rover_stop", "dừng Rover"),
   statement("kido_rover_delay", "chờ %1 ms", [number("MS", 1000, 0, 60000, 1)]),
 ];
+
+export const roverBlockDefinitions = [
+  ...roverBlocks, ...roverMovementBlocks, ...roverServoBlocks, ...roverLightBlocks, ...roverSensorBlocks,
+];

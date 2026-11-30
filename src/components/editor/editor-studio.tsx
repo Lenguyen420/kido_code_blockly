@@ -9,8 +9,7 @@ import { Feedback, PageTitle, fieldClass, panelClass } from "@/components/ui/stu
 import { LoadingState } from "@/components/layout/loading-state";
 import { boardProfiles } from "@/core/boards/profiles";
 import type { DeviceMode } from "@/core/boards/connection";
-import { yolobitRover } from "@/core/boards/yolobit";
-import { generateRoverProgram } from "@/core/extensions/rover/generator";
+import { extensionForBoard } from "@/core/extensions/manager";
 import { ProgramError } from "@/core/ir/program";
 import { workspaceToProgram } from "@/core/blockly/translate";
 import { generateCode, textExtensions, textLanguageLabels } from "@/core/generators/generate";
@@ -52,22 +51,23 @@ function EditorWorkspace({ initial }: { initial: Project }) {
   const [message, setMessage] = useState("");
   const [showSimulation, setShowSimulation] = useState(true);
   const simulation = useSimulator();
-  const rover = project.boardId === yolobitRover.id;
+  const extension = extensionForBoard(project.boardId);
+  const rover = extension?.manifest.id === "rover";
   const [deviceMode, setDeviceMode] = useState<DeviceMode>("virtual");
   const hardware = rover && deviceMode === "hardware";
   const showPanel = hardware || showSimulation;
   const language = rover && project.language !== "blocks" ? "python" : project.language;
   const roverPreview = useMemo(() => {
-    if (!rover) return;
+    if (!extension) return;
     try {
-      const plan = generateRoverProgram(project.workspace);
+      const plan = extension.generator(project.workspace);
       return { source: plan.source, required: plan.empty ? undefined : plan.required };
     }
     catch (error) {
       return { source: "", error: error instanceof Error ? error.message : "Không thể tạo mã Rover.",
         blockId: error instanceof ProgramError ? error.blockId : undefined };
     }
-  }, [project.workspace, rover]);
+  }, [project.workspace, extension]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   const persist = useCallback((patch: Partial<Project>) => {
@@ -117,7 +117,7 @@ function EditorWorkspace({ initial }: { initial: Project }) {
       </div>
       <Button variant="outline" onClick={() => downloadText(safeName(project.name) + ".json", exportProject(latest.current))}><Download /> Xuất dự án</Button>
     </header>
-    <div className="flex flex-wrap items-center gap-2 px-1">
+    <div className="flex flex-wrap items-center gap-2 px-1 max-sm:[&_button]:px-2.5">
       {rover && <select aria-label="Chế độ chạy" className={fieldClass} value={deviceMode} onChange={(event) => {
         if (event.target.value === "hardware") simulation.reset();
         setDeviceMode(event.target.value as DeviceMode);
@@ -129,7 +129,7 @@ function EditorWorkspace({ initial }: { initial: Project }) {
         <SimulationControls simulator={simulation} onRun={() => {
 
           setShowSimulation(true);
-          simulation.run(roverSnapshot.current?.() ?? latest.current.workspace, rover);
+          simulation.run(roverSnapshot.current?.() ?? latest.current.workspace, project.boardId);
         }} />
         <Button variant="outline" aria-pressed={showSimulation} aria-controls="editor-simulator" onClick={() => setShowSimulation(!showSimulation)}>
           <Workflow /> {showSimulation ? "Ẩn mô phỏng" : "Mạch mô phỏng"}
@@ -139,13 +139,13 @@ function EditorWorkspace({ initial }: { initial: Project }) {
     <div data-testid="editor-workspace" className={"grid flex-1 overflow-hidden rounded-xl border border-border bg-card " + (showPanel ? "lg:grid-cols-[clamp(21rem,27vw,30rem)_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)]")}>
       {hardware ? <div className="min-w-0 border-b border-border lg:border-r lg:border-b-0">
         <RoverHardware required={roverPreview?.required} getWorkspace={() => roverSnapshot.current?.()} />
-      </div> : <div id="editor-simulator" hidden={!showSimulation} className="min-w-0 border-b border-border lg:border-r lg:border-b-0">
+      </div> : <div id="editor-simulator" hidden={!showSimulation} className={"min-w-0 border-border lg:border-r lg:border-b-0 " + (language === "blocks" ? "border-t lg:border-t-0" : "border-b")}>
         <div className="mx-auto max-w-md lg:max-w-none">
           <SimulatorPanel simulator={simulation} board={project.boardId}/>
           <SimulationConsole logs={simulation.logs}/>
         </div>
       </div>}
-      <div className="flex min-w-0 flex-col">
+      <div className={"flex min-w-0 flex-col" + (language === "blocks" && !hardware ? " order-first lg:order-none" : "")}>
         {language !== "blocks" && <div className="flex flex-wrap items-center gap-2 border-b border-border p-2">
           {languageSelect}
           {!rover && <Button variant="outline" onClick={() => regenerate(language)}>Tạo lại từ khối</Button>}
@@ -159,7 +159,7 @@ function EditorWorkspace({ initial }: { initial: Project }) {
           <Feedback message={message} />
         </div>}
         {roverPreview?.error && <Feedback error message={roverPreview.error} />}
-        <div className={language === "blocks" ? "flex min-w-0 flex-1 flex-col" : "hidden"}><BlocksWorkspace initial={initial.workspace} onChange={onBlocks} rover={rover} snapshotRef={rover ? roverSnapshot : undefined} blockError={roverPreview?.blockId ?? simulation.blockError} tools={language === "blocks" ? languageSelect : null}/></div>
+        <div className={language === "blocks" ? "flex min-w-0 flex-1 flex-col" : "hidden"}><BlocksWorkspace initial={initial.workspace} onChange={onBlocks} board={project.boardId} snapshotRef={rover ? roverSnapshot : undefined} blockError={roverPreview?.blockId ?? simulation.blockError} tools={language === "blocks" ? languageSelect : null}/></div>
         {language !== "blocks" && <MonacoSurface key={language} language={language} value={codeFor(language)} readOnly={rover} onChange={(value) => {
           persist({ editedCode: { ...latest.current.editedCode, [language]: value } });
         }}/>}

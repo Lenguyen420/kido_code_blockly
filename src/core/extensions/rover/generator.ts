@@ -16,7 +16,7 @@ export const firstMotorTest = wrap(["rover.forward(30)", "time.sleep_ms(1000)"])
 
 export function generateRoverProgram(workspace: JsonObject) {
   if (!isSupportedWorkspace(workspace)) throw new ProgramError("Workspace Blockly không hợp lệ.");
-  const { startup } = workspaceToProgram(workspace, true);
+  const program = workspaceToProgram(workspace, true);
   let duration = 0;
   let operations = 0;
   let outputBytes = 0;
@@ -39,6 +39,8 @@ export function generateRoverProgram(workspace: JsonObject) {
       case "roverLine":
         required.add("read_line_sensors");
         return "(rover.read_line_sensors(" + node.index + ") == 1)";
+      case "not": return "(not " + expression(node.operand) + ")";
+      case "logic": return "(" + expression(node.left) + (node.op === "AND" ? " and " : " or ") + expression(node.right) + ")";
       case "compare": {
         const op = compareOps[node.op as keyof typeof compareOps];
         return "(" + expression(node.left) + " " + op + " " + expression(node.right) + ")";
@@ -104,7 +106,7 @@ export function generateRoverProgram(workspace: JsonObject) {
       }
     });
   }
-  const body = lines(startup, 1, 0);
+  const body = lines(program.startup, 1, 0);
   if (duration > 60_000) throw new ProgramError("Tổng thời gian chờ và di chuyển theo thời gian tối đa là 60 giây.");
-  return { source: wrap(body), required: [...required], moves, empty: !body.length };
+  return { program, source: wrap(body), required: [...required], moves, empty: !body.length };
 }

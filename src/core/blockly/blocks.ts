@@ -1,8 +1,12 @@
 import * as Blockly from "blockly";
+import "blockly/blocks";
 import * as vi from "blockly/msg/vi";
-import { roverBlocks, roverLightBlocks, roverMovementBlocks, roverSensorBlocks, roverServoBlocks } from "@/core/extensions/rover/blocks";
+import type { BoardId } from "@/types/studio";
+
 import type { BlockGroup } from "./theme";
-import { extensionGroups, supportsExtension, type ExtensionId } from "@/core/extensions/catalog";
+import type { ExtensionId } from "@/core/extensions/catalog";
+import { extensionForBoard, extensionToolbox, managedBlockDefinitions } from "@/core/extensions/manager";
+import { booleanShadow as truth, numberShadow as numeric, sharedBlocks, toolboxBlock as block, toolboxCategory as category } from "./toolbox-items";
 
 const pin = { type: "field_number", name: "PIN", value: 2, min: 0, max: 48, precision: 1 };
 const value = (name: string, check?: string) => ({ type: "input_value", name, check });
@@ -19,7 +23,8 @@ export function registerBlocks() {
   if (initialized) return;
   Blockly.setLocale(Object.fromEntries(Object.entries(vi).filter((entry): entry is [string, string] => typeof entry[1] === "string")));
   Blockly.common.defineBlocksWithJsonArray([
-    ...roverBlocks, ...roverMovementBlocks, ...roverServoBlocks, ...roverLightBlocks, ...roverSensorBlocks,
+    ...managedBlockDefinitions,
+    // Legacy Kido definitions keep existing projects and templates editable.
     { type: "kido_start", message0: "khi bắt đầu %1", args0: [body("BODY")], style: "program" },
     { type: "kido_forever", message0: "lặp mãi %1", args0: [body("BODY")], style: "loops" },
     statement("kido_delay", "chờ %1 ms", [value("MS", "Number")], "program"),
@@ -54,43 +59,16 @@ export function registerBlocks() {
   initialized = true;
 }
 
-const shadow = (type: string, value: string | number) => ({ shadow: { type, fields: { VALUE: value } } });
-export function toolbox(extensions: ExtensionId[], rover = false): Blockly.utils.toolbox.ToolboxDefinition {
-  const block = (type: string, inputs?: object) => ({ kind: "block", type, inputs });
-  const numeric = (n: number) => shadow("kido_number", n);
-  const truth = () => shadow("kido_boolean", "TRUE");
-  const category = (name: string, categorystyle: BlockGroup, contents: ReturnType<typeof block>[]) => ({ kind: "category", name, categorystyle, contents });
-  const log = block("kido_log", { VALUE: shadow("kido_text", "Xin chào") });
-  const repeat = block("kido_repeat", { COUNT: numeric(3) });
-  const defaults: Record<string, ReturnType<typeof block>> = {
-    kido_log: log,
-    kido_repeat: repeat,
-    kido_if: block("kido_if", { TEST: truth() }),
-    kido_compare: block("kido_compare", { A: numeric(0), B: numeric(0) }),
-    kido_pwm: block("kido_pwm", { VALUE: numeric(50) }),
-    kido_servo: block("kido_servo", { VALUE: numeric(90) }),
-    kido_motor: block("kido_motor", { VALUE: numeric(30) }),
-    kido_publish: block("kido_publish", { VALUE: numeric(50) }),
-    kido_abs: block("kido_abs", { A: numeric(-5) }),
-    kido_minmax: block("kido_minmax", { A: numeric(5), B: numeric(10) }),
-    kido_logic: block("kido_logic", { A: truth(), B: shadow("kido_boolean", "FALSE") }),
-    kido_not: block("kido_not", { A: truth() }),
-  };
-  const extra = extensions.filter((id) => supportsExtension(id, rover)).map((id) => {
-    const { label, style, blocks } = extensionGroups[id];
-    return category(label, style, blocks.map((type) => defaults[type] ?? block(type)));
-  });
-  if (rover) return { kind: "categoryToolbox", contents: [
-    category("Chương trình", "program", [block("kido_start")]),
-    category("Rover", "drive", roverBlocks.map(({ type }) => block(type))),
-    ...extra,
-  ] };
+export function toolbox(extensions: readonly ExtensionId[], board: BoardId): Blockly.utils.toolbox.ToolboxDefinition {
+  const extra = extensionToolbox(extensions, board);
+  const library = extensionForBoard(board);
+  if (library) return { kind: "categoryToolbox", contents: [...library.toolbox.base, ...extra] };
   return { kind: "categoryToolbox", contents: [
     category("Chương trình", "program", [block("kido_start"), block("kido_delay", { MS: numeric(500) }), block("kido_wait_seconds", { SECONDS: numeric(1) })]),
-    category("Vòng lặp", "loops", [block("kido_forever"), repeat]),
-    category("Logic", "logic", [block("kido_if", { TEST: truth() }), block("kido_boolean"), block("kido_compare", { A: numeric(0), B: numeric(0) })]),
-    category("Tính toán", "math", [block("kido_number"), block("kido_math", { A: numeric(0), B: numeric(1) })]),
-    category("Văn bản", "text", [block("kido_text"), log]),
+    category("Vòng lặp", "loops", [block("kido_forever"), sharedBlocks.repeat]),
+    category("Logic", "logic", [sharedBlocks.condition, block("logic_boolean"), sharedBlocks.compare]),
+    category("Tính toán", "math", [block("math_number"), block("math_arithmetic", { A: numeric(0), B: numeric(1) })]),
+    category("Văn bản", "text", [block("text"), sharedBlocks.log]),
     category("Biến", "variables", [block("kido_set", { VALUE: numeric(0) }), block("kido_change", { VALUE: numeric(1) }), block("kido_variable")]),
     category("Đầu vào", "input", [block("kido_sensor")]),
     category("GPIO và LED", "gpio", [block("kido_gpio_mode"), block("kido_gpio_write", { VALUE: truth() }), block("kido_gpio_read"), block("kido_led", { VALUE: truth() }), block("kido_led_toggle")]),

@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { generateRoverProgram } from "@/core/extensions/rover/generator";
+import { extensionForBoard } from "@/core/extensions/manager";
 import { ProgramError } from "@/core/ir/program";
 import { workspaceToProgram } from "@/core/blockly/translate";
 import type { RuntimeRequest, RuntimeResponse } from "@/core/runtime/protocol";
-import type { JsonObject } from "@/types/studio";
+import type { BoardId, JsonObject } from "@/types/studio";
 
 export function useSimulator() {
   const active = useRef<{ worker: Worker; id: string } | null>(null);
@@ -24,11 +24,11 @@ export function useSimulator() {
   function reset() { release(); setPins({}); setLogs([]); setBlockError(undefined); }
   useEffect(() => () => { active.current?.worker.terminate(); active.current = null; }, []);
 
-  function run(workspace: JsonObject, rover = false) {
+  function run(workspace: JsonObject, board?: BoardId) {
     reset();
     try {
-      if (rover) generateRoverProgram(workspace);
-      const program = workspaceToProgram(workspace, rover);
+      const extension = board && extensionForBoard(board);
+      const program = extension ? extension.runtime.prepareSimulation(workspace) : workspaceToProgram(workspace);
       const worker = new Worker(new URL("../core/runtime/simulator.worker.ts", import.meta.url));
       const id = crypto.randomUUID();
       active.current = { worker, id };

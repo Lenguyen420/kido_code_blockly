@@ -32,10 +32,17 @@ export function generateCode(program: Program, language: TextLanguage, board: Bo
         const operator = node.op === "AND" ? (python ? "and" : "&&") : (python ? "or" : "||");
         return "(" + expression(node.left) + " " + operator + " " + expression(node.right) + ")";
       }
-      case "math": return "(" + (cpp ? "(double)" : "") + expression(node.left) + " " + mathOps[node.op as keyof typeof mathOps] + " " + expression(node.right) + ")";
+      case "math":
+        if (node.op === "POWER") {
+          const left = expression(node.left);
+          const right = expression(node.right);
+          return cpp ? "pow(" + left + ", " + right + ")" : "((" + left + ") ** (" + right + "))";
+        }
+        return "(" + (cpp ? "(double)" : "") + expression(node.left) + " " + mathOps[node.op as keyof typeof mathOps] + " " + expression(node.right) + ")";
       case "compare": {
         const op = node.op === "EQ" && !python && !cpp ? "===" : node.op === "NE" && !python && !cpp ? "!==" : compareOps[node.op as keyof typeof compareOps];
-        return "(" + expression(node.left) + " " + op + " " + expression(node.right) + ")";
+        const operand = (value: Expr) => cpp && value.kind === "text" ? "String(" + expression(value) + ")" : expression(value);
+        return "(" + operand(node.left) + " " + op + " " + operand(node.right) + ")";
       }
     }
   }

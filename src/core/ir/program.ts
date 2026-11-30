@@ -40,7 +40,7 @@ export interface Program {
   forever: Statement[];
   events?: [];
 }
-export const mathOps = { ADD: "+", SUB: "-", MUL: "*", DIV: "/" } as const;
+export const mathOps = { ADD: "+", SUB: "-", MUL: "*", DIV: "/", POWER: "**" } as const;
 export const compareOps = { LT: "<", LE: "<=", EQ: "==", GE: ">=", GT: ">", NE: "!=" } as const;
 
 const expr: z.ZodType<Expr> = z.lazy(() => z.discriminatedUnion("kind", [
@@ -102,7 +102,15 @@ function expressionType(node: Expr): "number" | "boolean" | "text" {
   if (node.kind === "abs" && expressionType(node.operand) !== "number") {
     throw new ProgramError("Trị tuyệt đối cần giá trị số.", node.blockId);
   }
-  if (node.kind === "math" || node.kind === "compare" || node.kind === "minmax") {
+  if (node.kind === "compare") {
+    const left = expressionType(node.left);
+    const right = expressionType(node.right);
+    if (left !== right || (left !== "number" && node.op !== "EQ" && node.op !== "NE")) {
+      throw new ProgramError("So sánh cần hai giá trị cùng kiểu. So sánh thứ tự cần hai số.", node.blockId);
+    }
+    return "boolean";
+  }
+  if (node.kind === "math" || node.kind === "minmax") {
     if (expressionType(node.left) !== "number" || expressionType(node.right) !== "number") {
       throw new ProgramError("Phép toán và so sánh cần hai số.", node.blockId);
     }

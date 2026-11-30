@@ -1,39 +1,59 @@
-import { roverLightBlocks, roverMovementBlocks, roverSensorBlocks, roverServoBlocks } from "./rover/blocks";
+import { virtualBoardIds } from "@/core/boards/profiles";
+import { booleanShadow, numberShadow, toolboxBlock } from "@/core/blockly/toolbox-items";
+import type { BlockGroup } from "@/core/blockly/theme";
+import type { ExtensionEntry } from "./contract";
+import { roverFeatures, roverManifest, type RoverFeatureId } from "./rover/manifest";
+import { roverToolbox } from "./rover/toolbox";
 
-export const extensionIds = [
-  "signals", "drive", "network", "math-tools", "logic-tools", "rover-flow",
-  "rover-movement", "rover-servo", "rover-rgb", "rover-sensors",
-] as const;
 
-const blockTypes = (blocks: { type: string }[]) => blocks.map(({ type }) => type);
-export type ExtensionId = (typeof extensionIds)[number];
+interface ToolboxGroup extends ExtensionEntry {
+  style: BlockGroup;
+  toolbox: ReturnType<typeof toolboxBlock>[];
+}
+
+const exportCode = "Xuất mã Arduino hoặc MicroPython.";
+const existingGroups = {
+  signals: { label: "PWM và servo", category: "Tín hiệu và LED", tags: "góc servo độ sáng pwm",
+    description: "Tạo mã PWM và điều khiển góc servo cho ESP32.",
+    toolbox: [toolboxBlock("kido_pwm", { VALUE: numberShadow(50) }), toolboxBlock("kido_servo", { VALUE: numberShadow(90) })],
+    style: "signals", boardIds: virtualBoardIds, capabilities: { exportCode } },
+  drive: { label: "Động cơ", category: "Robot", tags: "motor robotics",
+    description: "Tạo mã điều khiển động cơ qua hai chân PWM.", toolbox: [toolboxBlock("kido_motor", { VALUE: numberShadow(30) })],
+    style: "drive", boardIds: virtualBoardIds, capabilities: { exportCode } },
+  network: { label: "Wi-Fi và IoT mẫu", category: "Kết nối", tags: "wifi mạng telemetry",
+    description: "Ghi nhật ký trạng thái và giá trị IoT mẫu.",
+    toolbox: [toolboxBlock("kido_wifi"), toolboxBlock("kido_publish", { VALUE: numberShadow(50) })],
+    style: "network", boardIds: virtualBoardIds, capabilities: { simulation: "Nhật ký IoT mẫu." } },
+  "math-tools": { label: "Toán mở rộng", category: "Lập trình", tags: "math min max abs trị tuyệt đối nhỏ nhất lớn nhất",
+    description: "Lấy trị tuyệt đối, giá trị nhỏ hơn và giá trị lớn hơn.",
+    toolbox: [toolboxBlock("kido_abs", { A: numberShadow(-5) }), toolboxBlock("kido_minmax", { A: numberShadow(5), B: numberShadow(10) })],
+    style: "math", boardIds: virtualBoardIds, capabilities: { simulation: "Tính toán trong trình mô phỏng.", exportCode } },
+  "logic-tools": { label: "Logic mở rộng", category: "Lập trình", tags: "boolean and or not điều kiện logic",
+    description: "Kết hợp điều kiện với VÀ, HOẶC và phủ định.",
+    toolbox: [toolboxBlock("logic_operation", { A: booleanShadow(), B: booleanShadow(false) }), toolboxBlock("logic_negate", { BOOL: booleanShadow() })],
+    style: "logic", boardIds: virtualBoardIds, capabilities: { simulation: "Tính điều kiện trong trình mô phỏng.", exportCode } },
+} satisfies Record<string, ToolboxGroup>;
+
+const styles: Record<RoverFeatureId, BlockGroup> = {
+  "rover-movement": "drive", "rover-servo": "signals", "rover-rgb": "signals", "rover-sensors": "input", "rover-flow": "drive",
+};
+
+function roverGroup(id: RoverFeatureId): ToolboxGroup {
+  return {
+    ...roverFeatures[id], style: styles[id], toolbox: roverToolbox.features[id], boardIds: roverManifest.boardIds,
+    capabilities: id === "rover-sensors" ? { hardware: roverManifest.capabilities.hardware } : roverManifest.capabilities,
+  };
+}
 
 export const extensionGroups = {
-  signals: { label: "PWM và servo", category: "Tín hiệu và LED", target: "esp32", tags: "góc servo độ sáng pwm",
-    description: "Tạo mã PWM và điều khiển góc servo cho ESP32.", blocks: ["kido_pwm", "kido_servo"], style: "signals" },
-  drive: { label: "Động cơ", category: "Robot", target: "esp32", tags: "motor robotics",
-    description: "Tạo mã điều khiển động cơ qua hai chân PWM.", blocks: ["kido_motor"], style: "drive" },
-  network: { label: "Wi-Fi và IoT mẫu", category: "Kết nối", target: "esp32", tags: "wifi mạng telemetry",
-    description: "Ghi nhật ký trạng thái và giá trị IoT mẫu.", blocks: ["kido_wifi", "kido_publish"], style: "network" },
-  "math-tools": { label: "Toán mở rộng", category: "Lập trình", target: "esp32", tags: "math min max abs trị tuyệt đối nhỏ nhất lớn nhất",
-    description: "Lấy trị tuyệt đối, giá trị nhỏ hơn và giá trị lớn hơn.", blocks: ["kido_abs", "kido_minmax"], style: "math" },
-  "logic-tools": { label: "Logic mở rộng", category: "Lập trình", target: "esp32", tags: "boolean and or not điều kiện logic",
-    description: "Kết hợp điều kiện với VÀ, HOẶC và phủ định.", blocks: ["kido_logic", "kido_not"], style: "logic" },
-  "rover-movement": { label: "Di chuyển Rover", category: "Robot", target: "rover",
-    tags: "di chuyển đi lùi rẽ trái phải backward turn động cơ motor",
-    description: "Đi lùi, xoay trái và xoay phải theo tốc độ đã chọn.", blocks: blockTypes(roverMovementBlocks), style: "drive" },
-  "rover-servo": { label: "Servo Rover", category: "Robot", target: "rover", tags: "servo góc S1 S2",
-    description: "Đặt góc servo từ 0 đến 180° ở cổng S1 hoặc S2.", blocks: blockTypes(roverServoBlocks), style: "signals" },
-  "rover-rgb": { label: "LED RGB Rover", category: "Tín hiệu và LED", target: "rover", tags: "rgb màu đèn neopixel",
-    description: "Đặt màu #RRGGBB cho một đèn hoặc cả sáu đèn.", blocks: blockTypes(roverLightBlocks), style: "signals" },
-  "rover-sensors": { label: "Cảm biến Rover", category: "Cảm biến", target: "rover",
-    tags: "khoảng cách siêu âm dò đường dò line vạch đen distance ultrasonic",
-    description: "Đọc khoảng cách và mắt dò vạch đen để dùng trong điều kiện hoặc ghi nhật ký.",
-    blocks: [...blockTypes(roverSensorBlocks), "kido_if", "kido_compare", "kido_log"], style: "input" },
-  "rover-flow": { label: "Lập trình Rover", category: "Robot", target: "rover", tags: "yolobit loop vòng lặp văn bản in serial",
-    description: "Lặp một chuỗi thao tác và ghi văn bản vào nhật ký Rover.", blocks: ["kido_repeat", "kido_log"], style: "drive" },
-} as const;
+  ...existingGroups,
+  "rover-movement": roverGroup("rover-movement"),
+  "rover-servo": roverGroup("rover-servo"),
+  "rover-rgb": roverGroup("rover-rgb"),
+  "rover-sensors": roverGroup("rover-sensors"),
+  "rover-flow": roverGroup("rover-flow"),
+};
 
-export function supportsExtension(id: ExtensionId, rover: boolean) {
-  return extensionGroups[id]?.target === (rover ? "rover" : "esp32");
-}
+export type ExtensionId = keyof typeof extensionGroups;
+// Keep these persisted IDs so saved preferences and backups remain compatible.
+export const extensionIds = Object.keys(extensionGroups) as ExtensionId[];

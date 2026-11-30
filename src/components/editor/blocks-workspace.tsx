@@ -1,21 +1,21 @@
 "use client";
 
 import * as Blockly from "blockly";
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Maximize2, Plus, Redo2, Undo2, X, ZoomIn, ZoomOut } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { Hand, Maximize2, Plus, Redo2, Undo2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { registerBlocks, toolbox } from "@/core/blockly/blocks";
 import { createBlockDragSounds } from "@/core/blockly/drag-sounds";
-import { darkBlocklyTheme, lightBlocklyTheme } from "@/core/blockly/theme";
+import { blocklyCategoryColors, darkBlocklyTheme, lightBlocklyTheme } from "@/core/blockly/theme";
 import { useStudioTheme } from "@/hooks/use-studio-theme";
 import { useStudioPreferences } from "@/stores/studio-preferences";
 import { ExtensionCatalog } from "@/components/extensions/extension-panel";
 import { Button } from "@/components/ui/button";
 import { Feedback } from "@/components/ui/studio-ui";
-import type { JsonObject } from "@/types/studio";
+import type { BoardId, JsonObject } from "@/types/studio";
 
-export function BlocksWorkspace({ initial, onChange, blockError, tools, rover = false, snapshotRef }: {
+export function BlocksWorkspace({ initial, onChange, blockError, tools, board, snapshotRef }: {
   snapshotRef?: RefObject<(() => JsonObject) | null>;
-  initial: JsonObject; onChange: (workspace: JsonObject) => void; blockError?: string; tools?: ReactNode; rover?: boolean;
+  initial: JsonObject; onChange: (workspace: JsonObject) => void; blockError?: string; tools?: ReactNode; board: BoardId;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const workspace = useRef<Blockly.WorkspaceSvg | null>(null);
@@ -32,11 +32,13 @@ export function BlocksWorkspace({ initial, onChange, blockError, tools, rover = 
     if (!host.current) return;
     registerBlocks();
     const surface = host.current;
+    const compact = surface.clientWidth < 500;
+    const horizontalLayout = window.matchMedia("(width < 40rem)").matches;
     const instance = Blockly.inject(surface, {
-      toolbox: toolbox(firstToolbox.current, rover), theme: firstTheme.current, renderer: "zelos", sounds: false, media: "/blockly-media/",
+      toolbox: toolbox(firstToolbox.current, board), theme: firstTheme.current, renderer: "zelos", horizontalLayout, sounds: false, media: "/blockly-media/",
       move: { scrollbars: true, drag: true, wheel: false },
-      zoom: { wheel: true, startScale: surface.clientWidth < 500 ? 0.68 : 0.85, minScale: 0.3, maxScale: 1.8 },
-      grid: { spacing: 24, length: 2, colour: "#9caec4", snap: false },
+      zoom: { wheel: true, startScale: compact ? 0.76 : 0.9, minScale: 0.3, maxScale: 1.8 },
+      grid: { spacing: 28, length: 2, colour: darkBlocklyTheme === firstTheme.current ? "#394f70" : "#afbfdf", snap: false },
     });
     workspace.current = instance;
     let loadError = "";
@@ -73,26 +75,32 @@ export function BlocksWorkspace({ initial, onChange, blockError, tools, rover = 
       instance.dispose();
       workspace.current = null;
     };
-  }, [onChange, rover, snapshotRef]);
+  }, [onChange, board, snapshotRef]);
 
-  useEffect(() => { workspace.current?.updateToolbox(toolbox(extensions, rover)); }, [extensions, rover]);
+  useEffect(() => { workspace.current?.updateToolbox(toolbox(extensions, board)); }, [extensions, board]);
   useEffect(() => { workspace.current?.setTheme(dark ? darkBlocklyTheme : lightBlocklyTheme); }, [dark]);
   useEffect(() => { workspace.current?.highlightBlock(blockError ?? null); }, [blockError]);
 
   return <div className="flex min-w-0 flex-1 flex-col">
-    <div className="flex flex-wrap items-center gap-2 border-b border-border p-2">
-      {tools}
-      <Button variant="outline" aria-haspopup="dialog" onClick={() => {
-        setShowCatalog(true);
-        extensionDialog.current?.showModal();
-      }}><Plus /> Khối lệnh mở rộng</Button>
-      <div role="toolbar" aria-label="Công cụ khối lệnh" className="flex flex-wrap gap-1">
-        <Button variant="ghost" size="icon" aria-label="Hoàn tác" onClick={() => workspace.current?.undo(false)}><Undo2 /></Button>
-        <Button variant="ghost" size="icon" aria-label="Làm lại" onClick={() => workspace.current?.undo(true)}><Redo2 /></Button>
-        <Button variant="ghost" size="icon" aria-label="Phóng to" onClick={() => workspace.current?.zoomCenter(1)}><ZoomIn /></Button>
-        <Button variant="ghost" size="icon" aria-label="Thu nhỏ" onClick={() => workspace.current?.zoomCenter(-1)}><ZoomOut /></Button>
-        <Button variant="ghost" size="icon" aria-label="Vừa màn hình" onClick={() => workspace.current?.zoomToFit()}><Maximize2 /></Button>
+    <div className="space-y-2 border-b border-border bg-linear-to-r from-indigo-50 via-sky-50 to-cyan-50 px-3 py-2.5 dark:from-indigo-950/55 dark:via-slate-900 dark:to-sky-950/55">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        {tools}
+        <Button variant="outline" className="min-h-11 border-indigo-200 bg-white text-indigo-800 hover:bg-indigo-100 dark:border-indigo-400/30 dark:bg-indigo-950 dark:text-indigo-100 dark:hover:bg-indigo-900" aria-haspopup="dialog" onClick={() => {
+          setShowCatalog(true);
+          extensionDialog.current?.showModal();
+        }}><Plus /> Khối lệnh mở rộng</Button>
+        <div role="toolbar" aria-label="Công cụ khối lệnh" className="ml-auto flex flex-wrap gap-0.5 [&_button]:size-11 [&_button:hover]:bg-indigo-100 dark:[&_button:hover]:bg-indigo-900">
+          <Button variant="ghost" size="icon" aria-label="Hoàn tác" onClick={() => workspace.current?.undo(false)}><Undo2 /></Button>
+          <Button variant="ghost" size="icon" aria-label="Làm lại" onClick={() => workspace.current?.undo(true)}><Redo2 /></Button>
+          <Button variant="ghost" size="icon" aria-label="Phóng to" onClick={() => workspace.current?.zoomCenter(1)}><ZoomIn /></Button>
+          <Button variant="ghost" size="icon" aria-label="Thu nhỏ" onClick={() => workspace.current?.zoomCenter(-1)}><ZoomOut /></Button>
+          <Button variant="ghost" size="icon" aria-label="Vừa màn hình" onClick={() => workspace.current?.zoomToFit()}><Maximize2 /></Button>
+        </div>
       </div>
+      <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
+        <Hand className="size-4 shrink-0 text-indigo-600 dark:text-indigo-300" aria-hidden />
+        Chọn nhóm, rồi kéo khối vào vùng lưới.
+      </p>
     </div>
     <dialog ref={extensionDialog} onClose={() => setShowCatalog(false)} aria-labelledby="editor-extension-title"
       className="fixed inset-0 m-auto max-h-[85dvh] w-[min(44rem,calc(100%-2rem))] overflow-auto rounded-2xl border border-border bg-background p-4 text-foreground shadow-xl backdrop:bg-black/55 sm:p-6">
@@ -100,9 +108,9 @@ export function BlocksWorkspace({ initial, onChange, blockError, tools, rover = 
         <h2 id="editor-extension-title" className="text-lg font-bold">Khối lệnh mở rộng</h2>
         <Button variant="ghost" size="icon" aria-label="Đóng danh mục tiện ích" onClick={() => extensionDialog.current?.close()}><X /></Button>
       </div>
-      {showCatalog && <ExtensionCatalog rover={rover} focusSearch />}
+      {showCatalog && <ExtensionCatalog board={board} focusSearch />}
     </dialog>
     <Feedback message={error} error />
-    <div ref={host} aria-label="Không gian khối lệnh Blockly" className="studio-blockly relative min-h-[380px] w-full flex-1" />
+    <div ref={host} aria-label="Không gian khối lệnh Blockly" style={blocklyCategoryColors as CSSProperties} className="studio-blockly relative min-h-[420px] w-full flex-1" />
   </div>;
 }

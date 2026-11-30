@@ -1,4 +1,5 @@
-import { roverBlocks, roverLightBlocks, roverMovementBlocks, roverSensorBlocks, roverServoBlocks } from "@/core/extensions/rover/blocks";
+import { roverBlockDefinitions } from "@/core/extensions/rover/blocks";
+import { standardBlockTypes } from "./toolbox-items";
 import type { JsonObject, JsonValue } from "@/types/studio";
 
 const supported = new Set([
@@ -7,11 +8,20 @@ const supported = new Set([
   "kido_gpio_mode", "kido_gpio_write", "kido_gpio_read", "kido_led", "kido_sensor",
   "kido_pwm", "kido_servo", "kido_motor", "kido_wifi", "kido_publish",
   "kido_wait_seconds", "kido_change", "kido_led_toggle", "kido_abs", "kido_minmax", "kido_logic", "kido_not",
-  ...[...roverBlocks, ...roverMovementBlocks, ...roverServoBlocks, ...roverLightBlocks, ...roverSensorBlocks].map(({ type }) => type),
+  ...standardBlockTypes,
+  ...roverBlockDefinitions.map(({ type }) => type),
 ]);
 
 function isObject(value: JsonValue | undefined): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function standardIfElseCount(state: JsonValue | undefined) {
+  if (state === undefined || state === null) return 0;
+  if (!isObject(state)) return undefined;
+  const { elseIfCount = 0, hasElse = false } = state;
+  return typeof elseIfCount === "number" && Number.isInteger(elseIfCount) && elseIfCount >= 0 && elseIfCount <= 12 &&
+    typeof hasElse === "boolean" ? elseIfCount : undefined;
 }
 
 export function isSupportedWorkspace(workspace: JsonObject) {
@@ -27,6 +37,18 @@ export function isSupportedWorkspace(workspace: JsonObject) {
     if (block.id !== undefined) {
       if (typeof block.id !== "string" || !block.id.length || block.id.length > 100 || ids.has(block.id)) return false;
       ids.add(block.id);
+    }
+    if (block.type === "controls_if") {
+      const branches = standardIfElseCount(block.extraState);
+      if (branches === undefined) return false;
+      if (isObject(block.inputs)) {
+        const hasElse = isObject(block.extraState) && block.extraState.hasElse === true;
+        for (const name of Object.keys(block.inputs)) {
+          if (name === "ELSE" && hasElse) continue;
+          const match = /^(?:IF|DO)(0|[1-9]\d*)$/.exec(name);
+          if (!match || Number(match[1]) > branches) return false;
+        }
+      }
     }
     if (block.fields !== undefined && !isObject(block.fields)) return false;
     if (block.next !== undefined) {

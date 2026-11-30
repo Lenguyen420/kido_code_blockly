@@ -7,11 +7,11 @@
 - T04 — Web Worker, LED ngoài GPIO2, đầu vào ánh sáng ảo, nhật ký và chạy/dừng/đặt lại.
 - T05 — Bốn thiết bị mẫu, kênh có kiểm tra giá trị và quyền, lịch sử giới hạn, ACK/TTL và trạng thái ngoại tuyến.
 - T06 — Bảng IoT với tám loại tiện ích, chỉnh sửa/xem, lưu vị trí/kích thước riêng theo độ rộng và dữ liệu chia sẻ với thiết bị.
-- T07 — Robot giữ để chạy/thả để dừng, tiện ích Blockly đóng gói, tùy chọn giao diện và khôi phục bản sao lưu đã kiểm tra.
+- T07 — Robot giữ để chạy/thả để dừng, tùy chọn giao diện và khôi phục bản sao lưu đã kiểm tra.
 - T08 — README hướng dẫn cài đặt, kiểm thử và Vercel. Đã qua typecheck, lint, build production, 13 ca Vitest và 9 ca Playwright trên Edge với bản production.
 - QA giao diện ở 1440 px và 390 px. Các luồng rà soát dùng tài nguyên cùng nguồn trong trình duyệt.
 - Giới hạn Giai đoạn 1: LED nhấp nháy và Đèn tự động chạy được; bốn mẫu còn lại đang chuẩn bị. PWM, servo và động cơ hỗ trợ sinh mã, mạch ảo chỉ mô phỏng GPIO số và đầu vào ánh sáng.
-- Cập nhật trình lập trình: bảng màu Blockly theo nhóm, thanh điều hướng icon bên trái, mô phỏng mở sẵn với khung rộng hơn và nút toàn màn hình.
+- Cập nhật Blockly cho học sinh tiểu học với màu và ký hiệu theo nhóm, chữ lớn hơn và vùng chạm 44 px. Màn hình hẹp cuộn nhóm theo chiều ngang, vùng kéo thả nằm trên mô phỏng.
 - Bước kế tiếp theo roadmap: Giai đoạn 2 — mở rộng bộ mô phỏng. Kết nối ESP32 thật thuộc Giai đoạn 3.
 
 ## Yolo:Bit Rover
@@ -25,6 +25,6 @@
 - Nếu Raw REPL không tương thích, lưu TX/RX và phiên bản bo/firmware để đối chiếu giao thức OhStem. Không có đường truyền thay thế trong bản này.
 
 ## Kho khối lệnh
-- Tìm và bật tiện ích ngay trong trình Blockly. Danh mục lọc theo bo mạch, tìm tiếng Việt có dấu hoặc không dấu và lưu nhóm đã thêm trong trình duyệt.
-- Rover có các nhóm đi lùi/rẽ, servo, RGB và cảm biến theo AITT-VN/yolobit_extension_rover (87851fc). Chạy thật yêu cầu xác minh API dùng trong Blockly qua USB. Chờ thử trên Rover thật.
-- Đã qua TypeScript, ESLint, build production, 22 ca Vitest và 13 ca Playwright trên Edge.
+- Extension Manager dùng danh mục đóng gói, tìm tiếng Việt, lọc ESP32/ESP32-S3/Yolo:Bit và thêm/gỡ thư viện từ Blockly. Rover có manifest, blocks, toolbox, generator và runtime riêng.
+- Dùng Blockly chuẩn (Apache-2.0) cho các khối số, văn bản, toán, logic và điều khiển đã chuyển đổi. Giữ khối cũ để mở dự án đã lưu. Rover OhStem (87851fc) chỉ được tham chiếu API do chưa thấy giấy phép rõ ràng.
+- Đã qua TypeScript, ESLint, build production, 25 ca Vitest và 15 ca Playwright trên Edge. Kiểm thử USB và Rover thật vẫn chờ.
