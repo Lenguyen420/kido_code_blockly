@@ -1,0 +1,90 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --background: #f4f7fc;
+  --foreground: #121e34;
+  --card: #ffffff;
+  --muted: #edf2fa;
+  --muted-foreground: #52627a;
+  --border: #dfe6f0;
+  --primary: #2258df;
+  --primary-foreground: #fff;
+  --ring: #285ee0;
+  --sidebar: #101b32;
+  --sidebar-foreground: #c8d4e8;
+}
+
+.dark {
+  --background: #0d1526;
+  --foreground: #edf3ff;
+  --card: #131f34;
+  --muted: #1c2b44;
+  --muted-foreground: #a7b7d1;
+  --border: #2a3954;
+  --primary: #9cbcff;
+  --primary-foreground: #0c1a35;
+  --ring: #9cbcff;
+  --sidebar: #0a1222;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --font-sans: "Segoe UI", system-ui, sans-serif;
+}
+
+body {
+  font-family: var(--font-sans);
+}
+
+button:enabled {
+  cursor: pointer;
+}
+
+main {
+  scroll-margin-top: 4rem;
+}
+
+main:focus {
+  outline: none;
+}
+
+.studio-hero {
+  background: radial-gradient(ellipse at 85% 42%, #3466dc 0%, transparent 51%),
+    linear-gradient(115deg, #142c78 0%, #1f43b5 58%, #2c55c4 100%);
+}
+
+/* Blockly renders the flyout scrollbar next to the flyout, so it needs its own visibility rule. */
+.studio-blockly .blocklyFlyout[style*="display: none"] + .blocklyFlyoutScrollbar {
+  visibility: hidden;
+}
+
+@media (width < 40rem) {
+  .studio-blockly .blocklyToolboxCategory {
+    height: auto;
+    min-height: 2.25rem;
+    padding-inline-end: 0.25rem;
+  }
+  .studio-blockly .blocklyToolboxCategoryLabel {
+    width: 4.7rem;
+    font-size: 0.8125rem;
+    line-height: 1.2;
+    white-space: normal;
+  }
+}
+
+.studio-reduce-motion *, .studio-reduce-motion *::before, .studio-reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}

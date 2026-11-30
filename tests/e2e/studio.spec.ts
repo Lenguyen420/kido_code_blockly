@@ -1,0 +1,281 @@
+import { expect, test } from "@playwright/test";
+
+test("tạo, sửa, nhân bản và xóa dự án sau khi tải lại", async ({ page }) => {
+  await page.goto("/projects");
+  await page.getByRole("button", { name: "Tạo dự án", exact: true }).click();
+  await page.getByLabel("Tên dự án").fill("Dự án kiểm thử");
+  await page.getByRole("button", { name: "Tạo và mở trình lập trình" }).click();
+  await expect(page.getByRole("heading", { name: "Dự án kiểm thử" })).toBeVisible();
+  await page.goto("/projects");
+  await page.getByRole("button", { name: "Sửa", exact: true }).click();
+  await page.getByLabel("Tên dự án").fill("Dự án đã sửa");
+  await page.getByRole("button", { name: "Lưu thay đổi" }).click();
+  await expect(page.getByRole("link", { name: "Dự án đã sửa", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Nhân bản" }).click();
+  await expect(page.getByRole("link", { name: "Dự án đã sửa (bản sao)" })).toBeVisible();
+  await page.reload();
+  const copy = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Dự án đã sửa (bản sao)" }) });
+  await expect(copy).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await copy.getByRole("button", { name: "Xóa", exact: true }).click();
+  await expect(copy).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Dự án đã sửa", exact: true })).toBeVisible();
+});
+
+test("kéo khối thật, chạy LED và giữ bản nháp Monaco sau tải lại", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/templates");
+  await page.getByRole("article").filter({ hasText: "Đèn LED nhấp nháy" }).getByRole("button", { name: "Dùng mẫu" }).click();
+  await expect(page.getByRole("heading", { name: "Đèn LED nhấp nháy" })).toBeVisible();
+  const navigation = page.getByRole("navigation", { name: "Điều hướng chính" });
+  await expect(navigation.getByRole("link", { name: "Dự án", exact: true })).toBeVisible();
+  await expect.poll(async () => (await navigation.boundingBox())?.width ?? Infinity).toBeLessThan(65);
+  await expect(page.getByRole("button", { name: "Mở điều hướng" })).toHaveCount(0);
+  const preview = page.getByRole("region", { name: "Mạch mô phỏng" });
+  await expect(preview).toBeVisible();
+  await expect(preview.getByText("Đã dừng")).toBeVisible();
+  await expect.poll(async () => (await preview.boundingBox())?.width ?? 0).toBeGreaterThan(320);
+  const workspace = page.locator(".blocklySvg");
+  await expect(workspace).toBeVisible();
+  await expect(workspace.getByText("lặp mãi", { exact: true })).toBeVisible();
+  await expect(workspace.locator(".blocklyPath")).not.toHaveCount(0);
+  await expect.poll(() => workspace.locator(".blocklyPath").evaluateAll((paths) =>
+    paths.some((path) => path.getAttribute("fill") === "#2458DD" || getComputedStyle(path).fill === "rgb(36, 88, 221)"))).toBe(true);
+  const startBlock = workspace.getByText("khi bắt đầu", { exact: true });
+  const old = await startBlock.boundingBox();
+  expect(old).toBeTruthy();
+  await page.mouse.move(old!.x + 20, old!.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(old!.x + 100, old!.y + 35, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(async () => (await startBlock.boundingBox())!.x).toBeGreaterThan(old!.x + 30);
+  await expect(page.getByText(/Đã lưu/)).toBeVisible();
+  await page.reload();
+  await expect.poll(async () => (await startBlock.boundingBox())?.x ?? 0).toBeGreaterThan(old!.x + 30);
+
+  await workspace.getByText("500", { exact: true }).first().click();
+  const delay = page.locator(".blocklyHtmlInput");
+  await expect(delay).toBeVisible();
+  await delay.fill("250");
+  await delay.press("Enter");
+  await expect(workspace.getByText("250", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Đã lưu/)).toBeVisible();
+  await page.getByRole("button", { name: "Chạy khối" }).click();
+  const led = page.getByTestId("virtual-led");
+  await expect(led).toHaveAttribute("data-state", "on");
+  await expect(led).toHaveAttribute("data-state", "off");
+  await page.getByRole("button", { name: "Dừng", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Chạy khối" })).toBeEnabled();
+  await expect(page.getByText("Đã dừng mô phỏng.")).toBeVisible();
+  await page.getByLabel("Ngôn ngữ").selectOption("javascript");
+  const monaco = page.locator(".monaco-editor").first();
+  await expect(monaco).toBeVisible();
+  await expect(monaco.locator(".view-lines")).toContainText(/delay\(250\)/);
+  await monaco.locator(".view-lines").click({ position: { x: 80, y: 9 } });
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.type("// retained draft");
+  await expect(page.getByText(/Bản nháp chỉnh sửa/)).toBeVisible();
+  await expect(page.getByText(/Đã lưu/)).toBeVisible();
+  await page.reload();
+  await expect(page.locator(".monaco-editor .view-lines")).toContainText("retained draft");
+  await expect(page.getByText(/Bản nháp chỉnh sửa/)).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("khối Blockly có âm thanh khi kéo thả và thanh cuộn nhóm biến mất", async ({ page }) => {
+  await page.addInitScript(() => {
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (time?: number) {
+      const root = document.documentElement;
+      root.dataset.dragCues = String(Number(root.dataset.dragCues ?? 0) + 1);
+      return start.call(this, time);
+    };
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/templates");
+  await page.getByRole("article").filter({ hasText: "Đèn LED nhấp nháy" }).getByRole("button", { name: "Dùng mẫu" }).click();
+  const category = page.locator(".blocklyToolboxCategory").filter({ hasText: "GPIO và LED" });
+  await category.click();
+  const flyout = page.locator(".blocklyToolboxFlyout");
+  const scrollbar = page.locator(".blocklyToolboxFlyout + .blocklyFlyoutScrollbar");
+  const block = flyout.getByText(/đọc/);
+  await expect(block).toBeVisible();
+  await expect(scrollbar).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute("data-drag-cues", /./);
+
+  const origin = (await block.boundingBox())!;
+  await page.mouse.move(origin.x + 5, origin.y + 6);
+  await page.mouse.down();
+  await page.mouse.move(origin.x + 400, origin.y + 28, { steps: 14 });
+  await page.mouse.up();
+
+  await expect(flyout).toBeHidden();
+  await expect(scrollbar).toBeHidden();
+  const placedBlock = page.locator(".blocklySvg").getByText(/đọc/);
+  await expect(placedBlock).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-drag-cues", "2");
+  const placed = (await placedBlock.boundingBox())!;
+  await page.mouse.move(placed.x + 5, placed.y + 6);
+  await page.mouse.down();
+  await page.mouse.move(placed.x + 15, placed.y + 100, { steps: 10 });
+  await page.mouse.up();
+  await expect(page.locator("html")).toHaveAttribute("data-drag-cues", "4");
+  await expect(page.locator(".blocklyMainWorkspaceScrollbar.blocklyScrollbarVertical")).toBeVisible();
+  await category.click();
+  await expect(scrollbar).toBeVisible();
+});
+
+test("điều khiển IoT nhận ACK và chia sẻ dữ liệu sau tải lại", async ({ page }) => {
+  await page.goto("/iot/demo-smart-home");
+  const light = page.getByRole("switch", { name: "Đèn phòng" });
+  await expect(light).toHaveAttribute("aria-checked", "false");
+  await light.click();
+  await expect(light).toHaveAttribute("aria-checked", "true");
+  const bar = page.getByRole("slider", { name: "Tốc độ quạt" });
+  await bar.focus();
+  await page.keyboard.press("Home");
+  await page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Tốc độ quạt" }) }).getByRole("button", { name: "Gửi giá trị" }).click();
+  await expect(page.getByText("Đã nhận ACK.")).toHaveCount(2);
+  await page.getByRole("button", { name: "Chế độ chỉnh sửa" }).click();
+  await page.getByRole("button", { name: "Thêm tiện ích" }).click();
+  await page.getByLabel("Tên tiện ích").fill("LED kiểm thử");
+  await page.getByLabel("Loại tiện ích").selectOption("led");
+  await page.getByLabel("Kênh", { exact: true }).selectOption("V3");
+  await page.getByRole("button", { name: "Lưu tiện ích" }).click();
+  await expect(page.getByRole("heading", { name: "LED kiểm thử" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "LED kiểm thử" })).toBeVisible();
+  await expect(light).toHaveAttribute("aria-checked", "true");
+  await expect(bar).toHaveValue("0");
+  await page.goto("/devices/esp32-002");
+  await expect(page.getByText(/Đèn LED · Bật · Đã xác nhận/)).toBeVisible();
+  await page.getByRole("button", { name: "Chuyển ngoại tuyến" }).click();
+  await expect(page.getByRole("button", { name: "Chuyển trực tuyến" })).toBeVisible();
+  await page.goto("/iot/demo-smart-home");
+  await expect(light).toBeDisabled();
+});
+
+test("robot dừng khi thả phím hoặc chuyển ngoại tuyến", async ({ page }) => {
+  await page.goto("/robot-control");
+  await expect(page.getByRole("button", { name: "Tiến", exact: true })).toBeEnabled();
+  const state = page.getByTestId("robot-direction");
+  await page.keyboard.down("ArrowUp");
+  await expect(state).toHaveAttribute("data-direction", "forward");
+  await page.keyboard.up("ArrowUp");
+  await expect(state).toHaveAttribute("data-direction", "stop");
+  await expect(page.getByText("Đã nhận ACK dừng.")).toBeVisible();
+  await page.goto("/devices/esp32-001");
+  await page.getByRole("button", { name: "Chuyển ngoại tuyến" }).click();
+  await expect(page.getByRole("button", { name: "Chuyển trực tuyến" })).toBeVisible();
+  await page.goto("/robot-control");
+  await expect(page.getByRole("button", { name: "Tiến", exact: true })).toBeDisabled();
+  await expect(state).toHaveAttribute("data-direction", "stop");
+});
+
+test("Rover hiện đúng khối và khóa chạy thiết bị khi chưa kết nối", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/boards");
+  const board = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Yolo:Bit Rover" }) });
+  await board.getByRole("button", { name: "Tạo dự án với bo mạch này" }).click();
+  await board.getByLabel("Tên dự án").fill("Thử Rover");
+  await board.getByRole("button", { name: "Tạo và mở trình lập trình" }).click();
+  await expect(page.getByRole("heading", { name: "Thử Rover" })).toBeVisible();
+  await page.locator(".blocklyToolboxCategory").filter({ hasText: "Rover" }).click();
+  const flyout = page.locator(".blocklyToolboxFlyout");
+  await expect(flyout.getByText("dừng Rover")).toBeVisible();
+  await expect(flyout.getByText(/trong/)).toBeVisible();
+
+  await page.evaluate(async () => {
+    const projectId = location.pathname.split("/").at(-1)!;
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open("kido-code-studio");
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction("projects", "readwrite");
+        const store = tx.objectStore("projects");
+        const request = store.get(projectId);
+        request.onsuccess = () => {
+          const project = request.result;
+          project.workspace.blocks.blocks[0].inputs = { BODY: { block: {
+            id: "rover-test-forward", type: "kido_rover_timed", fields: { SPEED: 30, SECONDS: 0.1 },
+          } } };
+          store.put(project);
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } finally { db.close(); }
+  });
+  await page.reload();
+  await page.locator(".blocklySvg").getByText("30", { exact: true }).click();
+  const speed = page.locator(".blocklyHtmlInput");
+  await speed.fill("42");
+  await speed.press("Enter");
+  await expect(page.locator(".blocklySvg").getByText("42", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Chạy khối" }).click();
+  await expect(page.getByText("Rover mô phỏng: tiến 42%.")).toBeVisible();
+  await page.getByLabel("Ngôn ngữ").selectOption("python");
+  await expect(page.locator(".monaco-editor .view-lines")).toContainText("rover.forward(42)");
+  await page.getByLabel("Chế độ chạy").selectOption("hardware");
+  await expect(page.getByLabel("Tốc độ baud")).toHaveValue("115200");
+  await expect(page.getByText("Chưa có dữ liệu USB.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Chạy trên thiết bị" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Dừng khẩn cấp" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Chạy khối" })).toHaveCount(0);
+  await page.getByLabel("Chế độ chạy").selectOption("virtual");
+  await expect(page.getByRole("heading", { name: "Mô phỏng Rover" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("tìm và thêm tiện ích ngay trong trình lập trình", async ({ page }) => {
+  await page.goto("/templates");
+  await page.getByRole("article").filter({ hasText: "Đèn LED nhấp nháy" }).getByRole("button", { name: "Dùng mẫu" }).click();
+  const open = page.getByRole("button", { name: "Khối lệnh mở rộng", exact: true });
+  await open.click();
+  const dialog = page.getByRole("dialog", { name: "Khối lệnh mở rộng" });
+  const search = dialog.getByRole("searchbox");
+  await expect(search).toBeFocused();
+  await search.fill("tri tuyet doi");
+  await expect(dialog.getByRole("heading", { name: "Toán mở rộng" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Logic mở rộng" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Thêm Toán mở rộng" }).click();
+  await expect(dialog.getByRole("button", { name: "Bỏ Toán mở rộng" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  const group = page.getByRole("treeitem", { name: "Toán mở rộng" });
+  await group.click();
+  await expect(page.getByRole("option", { name: /trị tuyệt đối/ })).toBeVisible();
+  await page.reload();
+  await expect(group).toBeVisible();
+});
+
+test("tìm và thêm nhóm phần cứng Rover trong toolbox", async ({ page }) => {
+  await page.goto("/boards");
+  const board = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Yolo:Bit Rover" }) });
+  await board.getByRole("button", { name: "Tạo dự án với bo mạch này" }).click();
+  await board.getByLabel("Tên dự án").fill("Mở rộng Rover");
+  await board.getByRole("button", { name: "Tạo và mở trình lập trình" }).click();
+  await page.getByRole("button", { name: "Khối lệnh mở rộng", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Khối lệnh mở rộng" });
+  const query = dialog.getByRole("searchbox");
+  const examples = [
+    { search: "di lui", label: "Di chuyển Rover", blocks: [/lùi với tốc độ/, /rẽ trái/, /rẽ phải/] },
+    { search: "servo", label: "Servo Rover", blocks: [/đặt servo/] },
+    { search: "neopixel", label: "LED RGB Rover", blocks: [/đặt LED RGB/] },
+    { search: "do duong", label: "Cảm biến Rover", blocks: [/khoảng cách/, /mắt dò đường/] },
+  ];
+  for (const example of examples) {
+    await query.fill(example.search);
+    await dialog.getByRole("button", { name: "Thêm " + example.label }).click();
+  }
+  await page.keyboard.press("Escape");
+  for (const example of examples) {
+    await page.getByRole("treeitem", { name: example.label }).click();
+    const flyout = page.getByRole("listbox", { name: example.label + " blocks" });
+    for (const block of example.blocks) await expect(flyout.getByRole("option", { name: block })).toBeVisible();
+  }
+});

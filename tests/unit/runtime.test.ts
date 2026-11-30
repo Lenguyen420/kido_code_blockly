@@ -1,0 +1,71 @@
+import { describe, expect, it, vi } from "vitest";
+import { workspaceToProgram } from "@/core/blockly/translate";
+import { validateProgram } from "@/core/ir/program";
+import { generateCode } from "@/core/generators/generate";
+import { runProgram } from "@/core/runtime/interpreter";
+import { templates } from "@/mocks/templates";
+
+const blink = templates[0];
+
+describe("Blockly IR and the virtual LED", () => {
+  it("generates each target from the same LED workspace and virtual pin mapping", () => {
+    const program = workspaceToProgram(blink.workspace);
+    expect(generateCode(program, "javascript", "esp32-s3")).toContain("await studio.delay(500)");
+    expect(generateCode(program, "python", "esp32-s3")).toContain("Pin(2, Pin.OUT).value(int(True))");
+    expect(generateCode(program, "cpp", "esp32-s3")).toContain("digitalWrite(2, (true) ? HIGH : LOW)");
+    expect(generateCode(workspaceToProgram(templates[1].workspace), "cpp", "esp32-s3")).toContain("analogRead(4)");
+  });
+
+  it("rejects undefined instructions and mismatched expression types", () => {
+    expect(() => validateProgram({ version: 1, startup: [{ kind: "unavailable", blockId: "block-a" }], forever: [] })).toThrow();
+    expect(() => validateProgram({ version: 1, startup: [{ kind: "write", pin: 2, blockId: "block-b", value: { kind: "number", value: 1 } }], forever: [] })).toThrow();
+  });
+
+  it("uses delays from the blocks and cancels outstanding timers", async () => {
+    vi.useFakeTimers();
+    try {
+      const write = vi.fn();
+      const controller = new AbortController();
+      const program = workspaceToProgram(blink.workspace);
+      const wait = program.forever[1];
+      if (wait.kind !== "delay" || wait.value.kind !== "number") throw new Error("Thiếu khối chờ trong mẫu.");
+      wait.value.value = 275;
+      const execution = runProgram(program, { signal: controller.signal, write, light: () => 50, log: vi.fn() });
+      const result = execution.catch(() => "stopped");
+      await vi.advanceTimersByTimeAsync(274);
+      expect(write.mock.calls).toEqual([[2, true]]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(write.mock.calls).toEqual([[2, true], [2, false]]);
+      controller.abort();
+      expect(await result).toBe("stopped");
+      await vi.advanceTimersByTimeAsync(600);
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+});
+
+it("runs the advanced math and logic blocks and generates each ESP32 target", async () => {
+  const number = (VALUE: number) => ({ shadow: { type: "kido_number", fields: { VALUE } } });
+  const program = workspaceToProgram({ blocks: { languageVersion: 0, blocks: [{
+    type: "kido_start", inputs: { BODY: { block: {
+      type: "kido_log", inputs: { VALUE: { block: {
+        type: "kido_minmax", fields: { OP: "MAX" }, inputs: {
+          A: { block: { type: "kido_abs", inputs: { A: number(-7) } } }, B: number(2),
+        },
+      } } }, next: { block: {
+        type: "kido_led", inputs: { VALUE: { block: {
+          type: "kido_not", inputs: { A: { shadow: { type: "kido_boolean", fields: { VALUE: "FALSE" } } } },
+        } } },
+      } },
+    } } },
+  }] } });
+  const write = vi.fn();
+  const log = vi.fn();
+  await runProgram(program, { signal: new AbortController().signal, write, log, light: () => 0 });
+  expect(log).toHaveBeenCalledWith("7");
+  expect(write).toHaveBeenCalledWith(2, true);
+  expect(generateCode(program, "javascript", "esp32-s3")).toContain("Math.max(Math.abs(-7), 2)");
+  expect(generateCode(program, "python", "esp32-s3")).toContain("max(abs(-7), 2)");
+  expect(generateCode(program, "cpp", "esp32-s3")).toContain("max((double)fabs(-7), (double)2)");
+});

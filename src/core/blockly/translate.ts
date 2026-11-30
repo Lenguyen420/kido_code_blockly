@@ -1,0 +1,152 @@
+import { ProgramError, validateProgram } from "@/core/ir/program";
+import type { Expr, Statement } from "@/core/ir/program";
+import type { JsonObject, JsonValue } from "@/types/studio";
+
+function object(value: JsonValue | undefined): JsonObject | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value : undefined;
+}
+function branch(block: JsonObject, name: string) {
+  const connection = object(object(block.inputs)?.[name]);
+  return object(connection?.block) ?? object(connection?.shadow);
+}
+const number = (value: number): Expr => ({ kind: "number", value });
+const blockId = (block: JsonObject) => typeof block.id === "string" ? block.id : undefined;
+const field = (block: JsonObject, key: string) => object(block.fields)?.[key];
+function roverIndex(block: JsonObject, name: string, fallback: string) {
+  const value = field(block, name);
+  const index = value === undefined ? fallback : value;
+  if (typeof index !== "string" || !/^\d$/.test(index)) throw new ProgramError("Chỉ số cổng Rover không hợp lệ.", blockId(block));
+  return Number(index);
+}
+const outputPin = (block: JsonObject) => Number(field(block, "PIN") ?? 2);
+const isDisabled = (block: JsonObject) => block.enabled === false || Array.isArray(block.disabledReasons) && block.disabledReasons.length > 0;
+
+function expression(block: JsonObject, depth: number): Expr {
+  const id = blockId(block);
+  if (depth > 35) throw new ProgramError("Biểu thức lồng quá sâu.", id);
+  const get = (name: string, fallback: Expr = number(0)) => {
+    const value = branch(block, name);
+    return value ? expression(value, depth + 1) : fallback;
+  };
+  const off: Expr = { kind: "boolean", value: false };
+  switch (block.type) {
+    case "kido_abs": return { kind: "abs", operand: get("A"), blockId: id };
+    case "kido_not": return { kind: "not", operand: get("A", off), blockId: id };
+    case "kido_minmax": return { kind: "minmax", op: field(block, "OP") === "MAX" ? "MAX" : "MIN", left: get("A"), right: get("B"), blockId: id };
+    case "kido_logic": return { kind: "logic", op: field(block, "OP") === "OR" ? "OR" : "AND", left: get("A", off), right: get("B", off), blockId: id };
+    case "kido_number": return { kind: "number", value: Number(field(block, "VALUE") ?? 0), blockId: id };
+    case "kido_boolean": return { kind: "boolean", value: field(block, "VALUE") !== "FALSE", blockId: id };
+    case "kido_text": return { kind: "text", value: String(field(block, "VALUE") ?? ""), blockId: id };
+    case "kido_variable": return { kind: "variable", name: String(field(block, "NAME") ?? "v1"), blockId: id };
+    case "kido_rover_distance": return { kind: "roverDistance", blockId: id };
+    case "kido_rover_line": return { kind: "roverLine", index: roverIndex(block, "INDEX", "1"), blockId: id };
+    case "kido_sensor": return { kind: "light", blockId: id };
+    case "kido_gpio_read": return { kind: "read", pin: outputPin(block), blockId: id };
+    case "kido_math": return { kind: "math", op: String(field(block, "OP") ?? "ADD"), left: get("A"), right: get("B"), blockId: id };
+    case "kido_compare": return { kind: "compare", op: String(field(block, "OP") ?? "LT"), left: get("A"), right: get("B"), blockId: id };
+    default: throw new ProgramError("Biểu thức chưa được hỗ trợ: " + String(block.type), id);
+  }
+}
+
+function statements(first: JsonObject | undefined, depth: number): Statement[] {
+  if (depth > 30) throw new ProgramError("Các khối lồng quá sâu.", first && blockId(first));
+  const result: Statement[] = [];
+  let current = first;
+  let inspected = 0;
+  while (current) {
+    const block = current;
+    current = object(object(block.next)?.block);
+    if (++inspected > 500) throw new ProgramError("Có quá nhiều khối trong một chuỗi.", blockId(block));
+    if (isDisabled(block)) continue;
+    const id = blockId(block);
+    const get = (key: string, fallback: Expr) => {
+      const value = branch(block, key);
+      return value ? expression(value, 0) : fallback;
+    };
+    const body = (key: string) => statements(branch(block, key), depth + 1);
+    switch (block.type) {
+      case "kido_rover_forward": case "kido_rover_timed":
+      case "kido_rover_backward": case "kido_rover_left": case "kido_rover_right": {
+        const directions = { kido_rover_backward: "backward", kido_rover_left: "turn_left", kido_rover_right: "turn_right" } as const;
+        const direction = block.type === "kido_rover_forward" || block.type === "kido_rover_timed" ? "forward" : directions[block.type];
+        const { SPEED: speed = 30, SECONDS: seconds = 1 } = object(block.fields) ?? {};
+        if (typeof speed !== "number") throw new ProgramError("Tốc độ Rover phải là số.", id);
+        let ms: number | undefined;
+        if (block.type === "kido_rover_timed") {
+          if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0.001 || seconds > 60) {
+            throw new ProgramError("Thời gian Rover phải trong khoảng 0,001–60 giây.", id);
+          }
+          ms = Math.round(seconds * 1000);
+        }
+        result.push({ kind: "roverMove", direction, speed, ms, blockId: id });
+        break;
+      }
+      case "kido_rover_servo": {
+        const { ANGLE: angle = 90 } = object(block.fields) ?? {};
+        if (typeof angle !== "number") throw new ProgramError("Góc servo Rover phải là số.", id);
+        result.push({ kind: "roverServo", port: roverIndex(block, "PORT", "1"), angle, blockId: id });
+        break;
+      }
+      case "kido_rover_rgb": {
+        const { COLOR: color = "#33CCFF" } = object(block.fields) ?? {};
+        if (typeof color !== "string") throw new ProgramError("Màu LED Rover cần có dạng #RRGGBB.", id);
+        result.push({ kind: "roverRgb", index: roverIndex(block, "INDEX", "0"), color, blockId: id });
+        break;
+      }
+      case "kido_rover_stop": result.push({ kind: "roverStop", blockId: id }); break;
+      case "kido_rover_delay": {
+        const { MS: ms = 1000 } = object(block.fields) ?? {};
+        if (typeof ms !== "number") throw new ProgramError("Thời gian chờ Rover phải là số.", id);
+        result.push({ kind: "delay", value: number(ms), blockId: id });
+        break;
+      }
+      case "kido_wait_seconds":
+        result.push({ kind: "delay", value: { kind: "math", op: "MUL", left: get("SECONDS", number(1)), right: number(1000) }, blockId: id });
+        break;
+      case "kido_delay": result.push({ kind: "delay", value: get("MS", number(500)), blockId: id }); break;
+      case "kido_log": result.push({ kind: "log", value: get("VALUE", { kind: "text", value: "" }), blockId: id }); break;
+      case "kido_gpio_mode": result.push({ kind: "mode", pin: outputPin(block), mode: field(block, "MODE") === "INPUT" ? "INPUT" : "OUTPUT", blockId: id }); break;
+      case "kido_gpio_write": result.push({ kind: "write", pin: outputPin(block), value: get("VALUE", { kind: "boolean", value: true }), blockId: id }); break;
+      case "kido_led_toggle":
+        result.push({ kind: "mode", pin: 2, mode: "OUTPUT", blockId: id });
+        result.push({ kind: "write", pin: 2, value: { kind: "not", operand: { kind: "read", pin: 2 } }, blockId: id });
+        break;
+      case "kido_led": result.push({ kind: "write", pin: 2, value: get("VALUE", { kind: "boolean", value: true }), blockId: id }); break;
+      case "kido_pwm": case "kido_servo":
+        result.push({ kind: block.type === "kido_pwm" ? "pwm" : "servo", pin: outputPin(block), value: get("VALUE", number(0)), blockId: id }); break;
+      case "kido_motor": result.push({ kind: "motor", pin: outputPin(block), reversePin: Number(field(block, "REVERSE") ?? 4), value: get("VALUE", number(0)), blockId: id }); break;
+      case "kido_wifi": result.push({ kind: "wifi", blockId: id }); break;
+      case "kido_publish": result.push({ kind: "publish", channel: String(field(block, "CHANNEL") ?? "V1"), value: get("VALUE", number(0)), blockId: id }); break;
+      case "kido_change": {
+        const name = String(field(block, "NAME") ?? "v1");
+        result.push({ kind: "set", name, value: {
+          kind: "math", op: "ADD", left: { kind: "variable", name }, right: get("VALUE", number(1)),
+        }, blockId: id });
+        break;
+      }
+      case "kido_set": result.push({ kind: "set", name: String(field(block, "NAME") ?? "v1"), value: get("VALUE", number(0)), blockId: id }); break;
+      case "kido_repeat": result.push({ kind: "repeat", value: get("COUNT", number(3)), body: body("BODY"), blockId: id }); break;
+      case "kido_if": result.push({ kind: "if", test: get("TEST", { kind: "boolean", value: true }), then: body("THEN"), otherwise: body("ELSE"), blockId: id }); break;
+      default: throw new ProgramError("Khối chưa được hỗ trợ: " + String(block.type), id);
+    }
+  }
+  return result;
+}
+
+export function workspaceToProgram(workspace: JsonObject, rover = false) {
+  const root = object(workspace.blocks)?.blocks;
+  if (root !== undefined && !Array.isArray(root)) throw new ProgramError("Workspace Blockly không hợp lệ.");
+  const startup: Statement[] = [];
+  const forever: Statement[] = [];
+  for (const value of root ?? []) {
+    const block = object(value);
+    if (!block || isDisabled(block)) continue;
+    if (rover && block.type === "kido_forever" && !branch(block, "BODY")) continue;
+    if (rover && block.type !== "kido_start") {
+      throw new ProgramError("Hãy gắn các khối Rover vào bên trong khối “khi bắt đầu”.", blockId(block));
+    }
+    if (block.type === "kido_start") startup.push(...statements(branch(block, "BODY"), 0));
+    if (block.type === "kido_forever") forever.push(...statements(branch(block, "BODY"), 0));
+  }
+  return validateProgram({ version: 1, startup, forever });
+}

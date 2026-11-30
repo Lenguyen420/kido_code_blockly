@@ -1,0 +1,144 @@
+import { compareOps, mathOps, ProgramError, type Expr, type Program, type Statement } from "@/core/ir/program";
+import type { BoardId, TextLanguage } from "@/types/studio";
+
+const variables = ["v1", "v2", "v3", "v4", "v5"];
+export const textLanguageLabels = { javascript: "JavaScript", python: "Python", cpp: "C++" };
+export const textExtensions = { javascript: "js", python: "py", cpp: "cpp" };
+
+export function generateCode(program: Program, language: TextLanguage, board: BoardId) {
+  const python = language === "python";
+  const cpp = language === "cpp";
+  const sensorPin = board === "esp32-s3" ? 4 : 34;
+  const end = python ? "" : ";";
+  let loopIndex = 0;
+  const bool = (value: boolean) => python ? value ? "True" : "False" : String(value);
+  function expression(node: Expr): string {
+    switch (node.kind) {
+      case "number": case "variable": return node.kind === "number" ? String(node.value) : node.name;
+      case "boolean": return bool(node.value);
+      case "text": return JSON.stringify(node.value);
+      case "roverDistance": case "roverLine":
+        throw new ProgramError("Khối Rover cần dự án Yolo:Bit Rover.", node.blockId);
+      case "light": return python ? "light_percent()" : cpp ? "lightPercent()" : "studio.lightPercent()";
+      case "read": return python ? "Pin(" + node.pin + ").value() == 1" : cpp ? "digitalRead(" + node.pin + ") == HIGH" : "studio.digitalRead(" + node.pin + ")";
+      case "abs": return (python ? "abs" : cpp ? "fabs" : "Math.abs") + "(" + expression(node.operand) + ")";
+      case "minmax": {
+        const name = node.op === "MIN" ? "min" : "max";
+        const cast = cpp ? "(double)" : "";
+        return (python || cpp ? name : "Math." + name) + "(" + cast + expression(node.left) + ", " + cast + expression(node.right) + ")";
+      }
+      case "not": return (python ? "(not (" : "(!(") + expression(node.operand) + "))";
+      case "logic": {
+        const operator = node.op === "AND" ? (python ? "and" : "&&") : (python ? "or" : "||");
+        return "(" + expression(node.left) + " " + operator + " " + expression(node.right) + ")";
+      }
+      case "math": return "(" + (cpp ? "(double)" : "") + expression(node.left) + " " + mathOps[node.op as keyof typeof mathOps] + " " + expression(node.right) + ")";
+      case "compare": {
+        const op = node.op === "EQ" && !python && !cpp ? "===" : node.op === "NE" && !python && !cpp ? "!==" : compareOps[node.op as keyof typeof compareOps];
+        return "(" + expression(node.left) + " " + op + " " + expression(node.right) + ")";
+      }
+    }
+  }
+  function lines(nodes: Statement[], depth: number): string[] {
+    const indent = "  ".repeat(depth);
+    if (!nodes.length) return python ? [indent + "pass"] : [];
+    const result: string[] = [];
+    for (const node of nodes) {
+      const emit = (line: string) => result.push(indent + line);
+      const val = "value" in node ? expression(node.value) : "";
+      switch (node.kind) {
+        case "mode":
+          emit(python ? "Pin(" + node.pin + ", Pin." + (node.mode === "INPUT" ? "IN" : "OUT") + ")" :
+            cpp ? "pinMode(" + node.pin + ", " + node.mode + ");" : "studio.pinMode(" + node.pin + ", " + JSON.stringify(node.mode) + ");");
+          break;
+        case "write":
+          emit(python ? "Pin(" + node.pin + ", Pin.OUT).value(int(" + val + "))" :
+            cpp ? "digitalWrite(" + node.pin + ", (" + val + ") ? HIGH : LOW);" : "studio.digitalWrite(" + node.pin + ", " + val + ");");
+          break;
+        case "delay":
+          emit(python ? "sleep_ms(max(0, int(" + val + ")))" : cpp ? "delay((unsigned long)max(0.0, (double)(" + val + ")));" : "await studio.delay(" + val + ");");
+          break;
+        case "log":
+          emit((python ? "print" : cpp ? "Serial.println" : "studio.log") + "(" + val + ")" + end);
+          break;
+        case "set": emit(node.name + " = " + val + end); break;
+        case "pwm": case "servo": {
+          const method = node.kind === "pwm" ? "pwm" : "servo";
+          emit((python ? "write_" : cpp ? "" : "studio.") + method + "(" + node.pin + ", " + val + ")" + end);
+          break;
+        }
+        case "motor": {
+          const fn = python ? "write_pwm" : cpp ? "pwm" : "studio.pwm";
+          const speed = "motorSpeed" + ++loopIndex;
+          emit((python ? "" : cpp ? "double " : "const ") + speed + " = " + val + end);
+          const max = python || cpp ? "max" : "Math.max";
+          emit(fn + "(" + node.pin + ", " + max + "(" + (cpp ? "0.0" : "0") + ", " + speed + "))" + end);
+          emit(fn + "(" + node.reversePin + ", " + max + "(" + (cpp ? "0.0" : "0") + ", -" + speed + "))" + end);
+          break;
+        }
+        case "roverMove": case "roverStop": case "roverServo": case "roverRgb":
+          throw new ProgramError("Khối Rover cần dự án Yolo:Bit Rover.", node.blockId);
+        case "wifi":
+          emit((python ? "print" : cpp ? "Serial.println" : "studio.log") + '("Wi-Fi demo: on")' + end);
+          break;
+        case "publish": {
+          const channel = JSON.stringify("IoT demo " + node.channel + ": ");
+          if (cpp) emit("Serial.print(" + channel + "); Serial.println(" + val + ");");
+          else emit(python ? "print(" + channel + " + str(" + val + "))" : "studio.log(" + channel + " + String(" + val + "));");
+          break;
+        }
+        case "repeat": {
+          const counter = "i" + ++loopIndex;
+          emit(python ? "for " + counter + " in range(max(0, int(" + val + "))):" :
+            "for (" + (cpp ? "int" : "let") + " " + counter + " = 0, n" + loopIndex + " = " +
+            (cpp ? "(int)(" + val + ")" : "Math.floor(" + val + ")") + "; " + counter + " < n" + loopIndex + "; " + counter + "++) {");
+          result.push(...lines(node.body, depth + 1));
+          if (!python) emit("}");
+          break;
+        }
+        case "if":
+          emit(python ? "if " + expression(node.test) + ":" : "if (" + expression(node.test) + ") {");
+          result.push(...lines(node.then, depth + 1));
+          if (node.otherwise.length) {
+            emit(python ? "else:" : "} else {");
+            result.push(...lines(node.otherwise, depth + 1));
+          }
+          if (!python) emit("}");
+          break;
+      }
+    }
+    return result;
+  }
+
+  if (python) return [
+    "# Kido Code · MicroPython ESP32", "from machine import ADC, PWM, Pin", "from time import sleep_ms", "",
+    "def light_percent():", "  return ADC(Pin(" + sensorPin + ")).read_u16() * 100 / 65535", "",
+    "_pwm = {}", "def pwm_output(pin, frequency):", "  if pin not in _pwm:", "    _pwm[pin] = PWM(Pin(pin))",
+    "  channel = _pwm[pin]", "  if channel.freq() != frequency:", "    channel.freq(frequency)", "  return channel", "",
+    "def write_pwm(pin, value):", "  pwm_output(pin, 1000).duty_u16(int(max(0, min(100, value)) * 65535 / 100))", "",
+    "def write_servo(pin, value):", "  pwm_output(pin, 50).duty_u16(int((0.5 + max(0, min(180, value)) / 90) * 65535 / 20))", "",
+    ...variables.map((name) => name + " = 0"), "", ...lines(program.startup, 0), "",
+    ...(program.forever.length ? ["while True:", ...lines(program.forever, 1), "  sleep_ms(1)"] : []), "",
+  ].join("\n");
+
+  if (cpp) return [
+    "// Kido Code · Arduino ESP32 (core 3.x)", "#include <Arduino.h>", "",
+    "double lightPercent() { return analogRead(" + sensorPin + ") * 100.0 / 4095; }",
+    "void pwmOutput(int pin, int frequency, int bits, uint32_t duty) {",
+    "  static int frequencies[49] = {};", "  if (frequencies[pin] != frequency) {",
+    "    if (frequencies[pin]) ledcDetach(pin);", "    if (!ledcAttach(pin, frequency, bits)) return;",
+    "    frequencies[pin] = frequency;", "  }", "  ledcWrite(pin, duty);", "}",
+    "void pwm(int pin, double value) { pwmOutput(pin, 1000, 8, constrain(value, 0.0, 100.0) * 255 / 100); }",
+    "void servo(int pin, double value) { pwmOutput(pin, 50, 14, (0.5 + constrain(value, 0.0, 180.0) / 90) * 16383 / 20); }", "",
+    ...variables.map((name) => "double " + name + " = 0;"), "",
+    "void setup() {", "  Serial.begin(115200);", ...lines(program.startup, 1), "}", "",
+    "void loop() {", ...lines(program.forever, 1), "  delay(1);", "}", "",
+  ].join("\n");
+
+  return [
+    "// Kido Code · JavaScript (API studio)", "export async function run(studio) {",
+    ...variables.map((name) => "  let " + name + " = 0;"), ...lines(program.startup, 1),
+    ...(program.forever.length ? ["  while (studio.running()) {", ...lines(program.forever, 2), "    await studio.delay(1);", "  }"] : []),
+    "}", "",
+  ].join("\n");
+}

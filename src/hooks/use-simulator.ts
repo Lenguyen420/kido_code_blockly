@@ -1,0 +1,58 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { generateRoverProgram } from "@/core/extensions/rover/generator";
+import { ProgramError } from "@/core/ir/program";
+import { workspaceToProgram } from "@/core/blockly/translate";
+import type { RuntimeRequest, RuntimeResponse } from "@/core/runtime/protocol";
+import type { JsonObject } from "@/types/studio";
+
+export function useSimulator() {
+  const active = useRef<{ worker: Worker; id: string } | null>(null);
+  const [running, setRunning] = useState(false);
+  const [pins, setPins] = useState<Record<number, boolean>>({});
+  const [light, setLight] = useState(50);
+  const [logs, setLogs] = useState<string[]>([]);
+  const [blockError, setBlockError] = useState<string>();
+  const log = (line: string) => setLogs((items) => [...items.slice(-119), line]);
+  function release() {
+    active.current?.worker.terminate();
+    active.current = null;
+    setRunning(false);
+  }
+  function stop() { release(); log("Đã dừng mô phỏng."); }
+  function reset() { release(); setPins({}); setLogs([]); setBlockError(undefined); }
+  useEffect(() => () => { active.current?.worker.terminate(); active.current = null; }, []);
+
+  function run(workspace: JsonObject, rover = false) {
+    reset();
+    try {
+      if (rover) generateRoverProgram(workspace);
+      const program = workspaceToProgram(workspace, rover);
+      const worker = new Worker(new URL("../core/runtime/simulator.worker.ts", import.meta.url));
+      const id = crypto.randomUUID();
+      active.current = { worker, id };
+      worker.onmessage = ({ data }: MessageEvent<RuntimeResponse>) => {
+        if (data.runId !== active.current?.id) return;
+        if (data.type === "pin") setPins((old) => ({ ...old, [data.pin]: data.value }));
+        if (data.type === "log") log(data.message);
+        if (data.type === "finished") { release(); log("Chương trình đã kết thúc."); }
+        if (data.type === "error") { setBlockError(data.blockId); log("Lỗi: " + data.message); release(); }
+      };
+      worker.onerror = () => { if (active.current?.id === id) { release(); log("Không thể khởi động mô phỏng."); } };
+      setRunning(true);
+      log("Đang chạy chương trình khối.");
+      worker.postMessage({ type: "run", runId: id, program, light } satisfies RuntimeRequest);
+    } catch (error) {
+      release();
+      if (error instanceof ProgramError) setBlockError(error.blockId);
+      log("Lỗi: " + (error instanceof Error ? error.message : "Không thể chạy chương trình."));
+    }
+  }
+
+  function setVirtualLight(value: number) {
+    setLight(value);
+    if (active.current) active.current.worker.postMessage({ type: "light", runId: active.current.id, value } satisfies RuntimeRequest);
+  }
+  return { running, pins, light, logs, blockError, run, stop, reset, setVirtualLight };
+}
