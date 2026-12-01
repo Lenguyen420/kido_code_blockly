@@ -38,7 +38,7 @@ export function BlocksWorkspace({ initial, onChange, blockError, tools, board, s
       toolbox: toolbox(firstToolbox.current, board), theme: firstTheme.current, renderer: "zelos", horizontalLayout, sounds: false, media: "/blockly-media/",
       move: { scrollbars: true, drag: true, wheel: false },
       zoom: { wheel: true, startScale: compact ? 0.76 : 0.9, minScale: 0.3, maxScale: 1.8 },
-      grid: { spacing: 28, length: 2, colour: darkBlocklyTheme === firstTheme.current ? "#65537d" : "#c4b8dc", snap: false },
+      grid: { spacing: 28, length: 2, colour: "var(--workspace-grid)", snap: false },
     });
     workspace.current = instance;
     let loadError = "";

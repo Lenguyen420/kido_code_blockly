@@ -43,12 +43,12 @@ export function RobotPanel() {
     <div className="grid gap-4 lg:grid-cols-2">
       <section className={panelClass + " space-y-4"}>
         <h2 className="font-bold">Robot Car · {online ? "Trực tuyến" : "Ngoại tuyến"}</h2>
-        <svg viewBox="0 0 300 220" role="img" aria-label="Hướng di chuyển của robot" className="w-full rounded-xl bg-[#0b1831]">
-          <path d="M0 55h300M0 110h300M0 165h300M75 0v220M150 0v220M225 0v220" stroke="#233759"/>
+        <svg viewBox="0 0 300 220" role="img" aria-label="Hướng di chuyển của robot" className="w-full rounded-xl bg-[var(--console)]">
+          <path d="M0 55h300M0 110h300M0 165h300M75 0v220M150 0v220M225 0v220" stroke="var(--diagram-board)"/>
           <g transform={"rotate(" + (direction === "stop" ? 0 : directions[direction].angle) + " 150 110)"}>
-            <rect x="108" y="56" width="84" height="108" rx="16" fill="#2557b6" stroke="#92b6ff" strokeWidth="2"/>
-            <path d="M110 82h-12v20h12m80-20h12v20h-12m-80 29H98v20h12m80-20h12v20h-12" stroke="#9bb6d9" strokeWidth="6"/>
-            <path d="m133 114 17-20 17 20M150 94v38" stroke={direction === "stop" ? "#d8e3f8" : "#6df1bf"} strokeWidth="5" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+            <rect x="108" y="56" width="84" height="108" rx="16" fill="var(--brand-blue)" stroke="var(--diagram-line)" strokeWidth="2"/>
+            <path d="M110 82h-12v20h12m80-20h12v20h-12m-80 29H98v20h12m80-20h12v20h-12" stroke="var(--diagram-line)" strokeWidth="6"/>
+            <path d="m133 114 17-20 17 20M150 94v38" stroke={direction === "stop" ? "var(--console-foreground)" : "var(--brand-orange)"} strokeWidth="5" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
           </g>
         </svg>
         <p data-testid="robot-direction" data-direction={direction} className="font-semibold">{direction === "stop" ? "Đã dừng" : directions[direction].label}</p>

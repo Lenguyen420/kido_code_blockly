@@ -1,7 +1,7 @@
 import * as Blockly from "blockly";
 
 const palette = {
-  program: ["#2458DD", "#1642B4", "#15378D"],
+  program: ["#1167B2", "#0A5190", "#083C6C"],
   loops: ["#007F73", "#006F65", "#005B53"],
   text: ["#A02F84", "#87206E", "#731957"],
   input: ["#547223", "#43621A", "#344D13"],
@@ -42,8 +42,8 @@ export const lightBlocklyTheme = Blockly.Theme.defineTheme("kido-light", {
   ...styles,
   name: "kido-light",
   componentStyles: {
-    workspaceBackgroundColour: "#f8f6fd", toolboxBackgroundColour: "#fff", toolboxForegroundColour: "#24183d",
-    flyoutBackgroundColour: "#f0eaff", flyoutForegroundColour: "#24183d", flyoutOpacity: 1, scrollbarColour: "#9886b7",
+    workspaceBackgroundColour: "#f3f8fc", toolboxBackgroundColour: "#fff", toolboxForegroundColour: "#102342",
+    flyoutBackgroundColour: "#e8f2fa", flyoutForegroundColour: "#102342", flyoutOpacity: 1, scrollbarColour: "#7799b5",
   },
 });
 
@@ -51,7 +51,7 @@ export const darkBlocklyTheme = Blockly.Theme.defineTheme("kido-dark", {
   ...styles,
   name: "kido-dark",
   componentStyles: {
-    workspaceBackgroundColour: "#211833", toolboxBackgroundColour: "#2a1d3e", toolboxForegroundColour: "#f5efff",
-    flyoutBackgroundColour: "#382652", flyoutForegroundColour: "#f5efff", flyoutOpacity: 0.98, scrollbarColour: "#8e79b4",
+    workspaceBackgroundColour: "#08182e", toolboxBackgroundColour: "#10253f", toolboxForegroundColour: "#edf7ff",
+    flyoutBackgroundColour: "#1a3553", flyoutForegroundColour: "#edf7ff", flyoutOpacity: 0.98, scrollbarColour: "#638bab",
   },
 });

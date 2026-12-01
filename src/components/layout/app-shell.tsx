@@ -44,7 +44,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <nav aria-label="Điều hướng chính"><StudioTiles compact pathname={pathname} onNavigate={closeDrawer} /></nav>
         </div>
       </dialog>
-      <header className="sticky top-0 z-10 border-b border-border bg-card/95 backdrop-blur">
+      <header className="stem-header sticky top-0 z-10 bg-card/95 backdrop-blur">
         <div className="mx-auto flex h-[4.25rem] max-w-7xl items-center justify-between gap-3 px-4 sm:px-8">
           <Brand />
           <nav aria-label="Lối tắt" className="hidden items-center gap-1 md:flex">

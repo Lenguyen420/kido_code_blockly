@@ -36,15 +36,15 @@ export function SimulatorPanel({ simulator, board, editor = false }: { simulator
         {simulator.running ? "Đang chạy" : "Đã dừng"}
       </span>
     </div>
-    <svg role="img" aria-label={boardProfiles[board].label + " và LED ngoài ảo"} viewBox="0 0 280 180" className="w-full rounded-2xl bg-[#211633]">
-      <rect x="29" y="35" width="121" height="110" rx="12" fill="#38265b" stroke="#a98bee" strokeWidth="2"/>
-      <rect x="67" y="63" width="48" height="47" rx="5" fill="#221735" stroke="#9b78dd"/>
+    <svg role="img" aria-label={boardProfiles[board].label + " và LED ngoài ảo"} viewBox="0 0 280 180" className="w-full rounded-2xl bg-[var(--console)]">
+      <rect x="29" y="35" width="121" height="110" rx="12" fill="var(--diagram-board)" stroke="var(--diagram-line)" strokeWidth="2"/>
+      <rect x="67" y="63" width="48" height="47" rx="5" fill="var(--diagram-oled)" stroke="var(--diagram-line)"/>
       <path d="M39 59h14m-14 13h14m-14 13h14m-14 13h14m-14 13h14m-14 13h14m70-65h16m-16 13h16m-16 13h16m-16 13h16m-16 13h16m-16 13h16" stroke="#f2ce89" strokeWidth="3"/>
-      <path d="M140 85h60v-19m-60 58h87V66" fill="none" stroke="#bca3f8" strokeWidth="2"/>
+      <path d="M140 85h60v-19m-60 58h87V66" fill="none" stroke="var(--diagram-line)" strokeWidth="2"/>
       <path d="M193 62h41v-8a20.5 20.5 0 0 0-41 0z" fill={lit ? "#70ffaf" : "#2a5361"} stroke={lit ? "#c5ffdf" : "#5d92a1"} strokeWidth="2" className={lit ? "drop-shadow-[0_0_8px_#70ffaf]" : undefined}/>
-      <rect x="21" y="73" width="13" height="30" rx="3" fill="#b9a6d9"/>
-      <text fill="#eff6ff" x="78" y="91" fontSize="10" fontWeight="bold">ESP32</text>
-      <text fill="#ded2f8" x="193" y="147" fontSize="13">GPIO2</text>
+      <rect x="21" y="73" width="13" height="30" rx="3" fill="var(--diagram-line)"/>
+      <text fill="var(--console-foreground)" x="78" y="91" fontSize="10" fontWeight="bold">ESP32</text>
+      <text fill="var(--console-foreground)" x="193" y="147" fontSize="13">GPIO2</text>
     </svg>
     <p className="text-sm font-semibold" data-testid="virtual-led" data-state={lit ? "on" : "off"}>LED ngoài ảo GPIO2 · {lit ? "Bật" : "Tắt"}</p>
     <label className="grid gap-2 text-sm">Ánh sáng ảo · {simulator.light}%

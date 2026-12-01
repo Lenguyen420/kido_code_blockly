@@ -10,12 +10,12 @@ import { templates } from "@/mocks/templates";
 import { createProject } from "@/services/project-repository";
 
 const templateArt = {
-  led: { icon: Lightbulb, tone: "amber" },
-  "auto-light": { icon: MoonStar, tone: "violet" },
+  led: { icon: Lightbulb, tone: "orange" },
+  "auto-light": { icon: MoonStar, tone: "blue" },
   weather: { icon: CloudSun, tone: "sky" },
-  servo: { icon: RotateCw, tone: "rose" },
+  servo: { icon: RotateCw, tone: "coral" },
   obstacle: { icon: Bot, tone: "mint" },
-  home: { icon: HousePlug, tone: "lilac" },
+  home: { icon: HousePlug, tone: "navy" },
 } as const;
 
 export function TemplateGallery({ category = "", starterOnly = false }: { category?: string; starterOnly?: boolean }) {

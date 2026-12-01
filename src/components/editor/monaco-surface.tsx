@@ -2,7 +2,6 @@
 
 import { useEffect, useRef } from "react";
 import * as monaco from "monaco-editor";
-import { useStudioTheme } from "@/hooks/use-studio-theme";
 import type { TextLanguage } from "@/types/studio";
 
 declare global {
@@ -18,7 +17,6 @@ export default function MonacoSurface({ value, language, onChange, readOnly = fa
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const incoming = useRef({ value, onChange, language });
   const syncing = useRef(false);
-  const { dark } = useStudioTheme();
 
   useEffect(() => { incoming.current = { value, onChange, language }; }, [value, onChange, language]);
   useEffect(() => {
@@ -39,7 +37,37 @@ export default function MonacoSurface({ value, language, onChange, readOnly = fa
     });
     return () => { subscription.dispose(); instance.dispose(); editor.current = null; };
   }, []);
-  useEffect(() => { monaco.editor.setTheme(dark ? "vs-dark" : "vs"); }, [dark]);
+  useEffect(() => {
+    const surface = container.current;
+    if (!surface) return;
+    const root = document.documentElement;
+    const applyTheme = () => {
+      const dark = root.classList.contains("dark");
+      const colors = getComputedStyle(surface);
+      const color = (token: string) => colors.getPropertyValue(token).trim();
+      const theme = dark ? "kido-code-dark" : "kido-code-light";
+      monaco.editor.defineTheme(theme, {
+        base: dark ? "vs-dark" : "vs",
+        inherit: true,
+        rules: [],
+        colors: {
+          "editor.background": color("--background"),
+          "editor.foreground": color("--foreground"),
+          "editorGutter.background": color("--card"),
+          "editorLineNumber.foreground": color("--muted-foreground"),
+          "editorLineNumber.activeForeground": color("--primary"),
+          "editorCursor.foreground": color("--primary"),
+          "editor.lineHighlightBackground": color("--muted"),
+          "editor.selectionBackground": color("--code-selection"),
+        },
+      });
+      monaco.editor.setTheme(theme);
+    };
+    const observer = new MutationObserver(applyTheme);
+    observer.observe(root, { attributes: true, attributeFilter: ["class"] });
+    applyTheme();
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     const instance = editor.current;
     if (!instance) return;

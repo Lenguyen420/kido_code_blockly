@@ -4,10 +4,10 @@ import { studioRoutes } from "@/core/navigation/routes";
 import { routeMatches } from "@/utils/route-matches";
 
 export const studioTiles = [
-  { route: "projects", tone: "violet" },
-  { route: "templates", tone: "amber" },
+  { route: "projects", tone: "blue" },
+  { route: "templates", tone: "orange" },
   { route: "boards", tone: "sky" },
-  { route: "extensions", tone: "lilac" },
+  { route: "extensions", tone: "navy" },
   { route: "settings", tone: "mint" },
 ] as const;
 
@@ -16,7 +16,7 @@ export function StudioTiles({ compact = false, pathname, onNavigate }: {
   pathname?: string;
   onNavigate?: () => void;
 }) {
-  const tiles = compact ? [{ route: "home", tone: "rose" } as const, ...studioTiles] : studioTiles;
+  const tiles = compact ? [{ route: "home", tone: "coral" } as const, ...studioTiles] : studioTiles;
   return <ul className={compact ? "grid grid-cols-2 gap-3 min-[380px]:grid-cols-3" : "grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5"}>
     {tiles.map(({ route, tone }) => {
       const { href, label, icon: Icon } = studioRoutes[route];
