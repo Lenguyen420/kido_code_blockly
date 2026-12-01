@@ -5,13 +5,14 @@ export interface ReplResult {
   stderr: string;
 }
 
-interface ReplTransport extends EventTarget {
+export interface ReplTransport extends EventTarget {
   readonly signal: AbortSignal;
   write(text: string): Promise<void>;
 }
 
 const eof = "\x04";
 const rawBanner = /raw REPL; CTRL-B to exit\r?\n>/;
+const friendlyPrompt = /(?:^|[\r\n])>>> /;
 const maxOutput = 64 * 1024;
 
 // The standard MicroPython raw REPL framing used by tools/pyboard.py.
@@ -61,6 +62,28 @@ export class MicroPythonRepl {
     await this.readUntil(/^>/, signal);
     this.synchronized = true;
     return { stdout, stderr };
+  }
+
+  async openFriendly(timeout: number) {
+    const signal = this.deadline(timeout);
+    this.resetInput();
+    await this.transport.write("\x02");
+    await this.readUntil(friendlyPrompt, signal);
+  }
+
+  async executeFriendly(command: string, expected: readonly (string | RegExp)[], timeout: number) {
+    const signal = this.deadline(timeout);
+    this.resetInput();
+    await this.transport.write(command + "\r");
+    const output: string[] = [];
+    while (output.length < expected.length) {
+      const line = (await this.readUntil(/[\r\n]/, signal)).trim();
+      if (/^(?:Traceback |[\w.]+(?:Error|Exception):|KeyboardInterrupt)/.test(line)) throw new Error(line);
+      const next = expected[output.length];
+      if (typeof next === "string" ? line === next : next.test(line)) output.push(line);
+    }
+    await this.readUntil(friendlyPrompt, signal);
+    return output;
   }
 
   async interrupt() {

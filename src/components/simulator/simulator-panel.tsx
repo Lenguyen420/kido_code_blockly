@@ -8,11 +8,17 @@ import type { BoardId } from "@/types/studio";
 
 type Simulator = ReturnType<typeof useSimulator>;
 
-export function SimulationControls({ simulator, onRun }: { simulator: Simulator; onRun: () => void }) {
+export function SimulationControls({ simulator, onRun, runDisabled = false, stopDisabled, resetDisabled = false }: {
+  simulator: Pick<Simulator, "running" | "stop" | "reset">;
+  onRun: () => void;
+  runDisabled?: boolean;
+  stopDisabled?: boolean;
+  resetDisabled?: boolean;
+}) {
   return <div className="flex flex-wrap gap-2">
-    <Button onClick={onRun} disabled={simulator.running}><Play /> Chạy khối</Button>
-    <Button variant="outline" onClick={simulator.stop} disabled={!simulator.running}><Pause /> Dừng</Button>
-    <Button variant="outline" onClick={simulator.reset}><RotateCcw /> Đặt lại</Button>
+    <Button onClick={onRun} disabled={simulator.running || runDisabled}><Play /> Chạy khối</Button>
+    <Button variant="outline" onClick={simulator.stop} disabled={stopDisabled ?? !simulator.running}><Pause /> Dừng</Button>
+    <Button variant="outline" onClick={simulator.reset} disabled={resetDisabled}><RotateCcw /> Đặt lại</Button>
   </div>;
 }
 

@@ -17,7 +17,7 @@ export function BoardCatalog() {
   const [selected, setSelected] = useState<BoardId>();
   const router = useRouter();
   return <div className="space-y-5">
-    <PageTitle title="Bo mạch" description="Chọn bo mạch cho dự án mô phỏng hoặc kết nối Rover qua USB."/>
+    <PageTitle title="Bo mạch" description="Chọn bo mạch cho dự án mô phỏng hoặc kết nối thiết bị qua USB hay Bluetooth BLE."/>
     <div className="grid gap-4 md:grid-cols-2">{boardIds.map((id) => {
       const board = boardProfiles[id];
       return <article key={id} className={panelClass}>
@@ -25,7 +25,7 @@ export function BoardCatalog() {
           ? <Image src={board.hardware.image} unoptimized width={420} height={240} alt={board.label} className="mb-3 h-36 w-full object-contain" />
           : <CircuitBoard aria-hidden className="mb-3 text-primary" size={34}/>}
         <h2 className="text-xl font-bold">{board.label}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">{board.hardware ? board.hardware.firmware + " · " + board.hardware.transport : "Hồ sơ bo mạch ảo"}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{board.hardware ? board.hardware.firmware + " · " + board.hardware.transport : "Mô phỏng · USB · Bluetooth (PING/PONG)"}</p>
         {board.hardware && <p className="mt-2 text-sm">{board.hardware.capabilities.join(" · ")}</p>}
         <dl className="my-4 space-y-2 text-sm">{board.pins.map((pin) =>
           <div className="flex flex-wrap justify-between gap-2 rounded-lg bg-muted p-3" key={pin.id}>

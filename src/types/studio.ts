@@ -1,4 +1,4 @@
-export type BoardId = "esp32-devkit-v1" | "esp32-s3" | "yolobit-rover";
+export type BoardId = "esp32-devkit-v1" | "esp32-s3" | "esp32-c3" | "yolobit-rover";
 export type Language = "blocks" | "javascript" | "python" | "cpp";
 export type TextLanguage = Exclude<Language, "blocks">;
 export type ChannelValue = number | boolean | string;

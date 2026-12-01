@@ -1,4 +1,4 @@
-import type { SerialStatus } from "@/core/boards/connection";
+import type { ConnectionEvents, SerialStatus } from "@/core/boards/connection";
 
 interface BrowserSerialPort extends EventTarget {
   readable: ReadableStream<Uint8Array> | null;
@@ -28,11 +28,6 @@ export function serialError(error: unknown) {
   return error instanceof Error ? error.message : "Lỗi cổng USB.";
 }
 
-export interface SerialEvents {
-  status(status: SerialStatus, error?: string): void;
-  traffic(direction: "TX" | "RX", text: string): void;
-}
-
 export class WebSerialConnection extends EventTarget {
   private port?: BrowserSerialPort;
   private reader?: ReadableStreamDefaultReader<Uint8Array>;
@@ -44,7 +39,7 @@ export class WebSerialConnection extends EventTarget {
   private cancelOpen = false;
   private encoder = new TextEncoder();
 
-  constructor(private readonly events: SerialEvents, private readonly lostConnectionNote = "") { super(); }
+  constructor(private readonly events: ConnectionEvents, private readonly lostConnectionNote = "") { super(); }
 
   get signal() { return this.lifetime.signal; }
   get connected() { return this.status === "connected"; }

@@ -173,7 +173,12 @@ test("robot dừng khi thả phím hoặc chuyển ngoại tuyến", async ({ pa
   await expect(state).toHaveAttribute("data-direction", "stop");
 });
 
-test("Rover hiện đúng khối và khóa chạy thiết bị khi chưa kết nối", async ({ page }) => {
+test("Rover mô phỏng bằng nút chung và giữ mô phỏng khi hủy chọn cổng USB", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "serial", { value: {
+      requestPort: async () => { throw new DOMException("Canceled", "NotFoundError"); },
+    } });
+  });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/boards");
@@ -221,13 +226,11 @@ test("Rover hiện đúng khối và khóa chạy thiết bị khi chưa kết n
   await expect(page.getByText("Rover mô phỏng: tiến 42%.")).toBeVisible();
   await page.getByLabel("Ngôn ngữ").selectOption("python");
   await expect(page.locator(".monaco-editor .view-lines")).toContainText("rover.forward(42)");
-  await page.getByLabel("Chế độ chạy").selectOption("hardware");
-  await expect(page.getByLabel("Tốc độ baud")).toHaveValue("115200");
-  await expect(page.getByText("Chưa có dữ liệu USB.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Chạy trên thiết bị" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Dừng khẩn cấp" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Chạy khối" })).toHaveCount(0);
-  await page.getByLabel("Chế độ chạy").selectOption("virtual");
+  await page.getByRole("button", { name: "Kết nối thiết bị", exact: true }).click();
+  await page.getByRole("dialog", { name: "Kết nối thiết bị" }).getByRole("button", { name: "USB", exact: true }).click();
+  await expect(page.getByRole("group", { name: "Công cụ mô phỏng và thiết bị" }).getByRole("alert")).toHaveText("Chưa chọn cổng USB.");
+  await expect(page.getByRole("button", { name: "Chạy khối" })).toBeEnabled();
+  await expect(page.getByRole("region", { name: "Thiết bị thật" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Mô phỏng Rover" })).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -264,21 +267,41 @@ test("tìm và thêm tiện ích ngay trong trình lập trình", async ({ page 
   await expect(page.getByRole("treeitem", { name: "Tính toán", exact: true })).toBeVisible();
 });
 
-test("thu gọn mô phỏng ESP32 và theo dõi USB trong trình lập trình", async ({ page }) => {
+test("mở cổng và chạy hoặc dừng ESP32 qua USB từ thanh công cụ", async ({ page }) => {
   await page.addInitScript(() => {
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+    let input: ReadableStreamDefaultController<Uint8Array>;
+    let code = "";
+    const send = (text: string) => input.enqueue(encoder.encode(text));
     const port = Object.assign(new EventTarget(), {
-      readable: new ReadableStream<Uint8Array>({ start(controller) {
-        window.addEventListener("kido-test-serial", (event) => {
-          controller.enqueue(new TextEncoder().encode((event as CustomEvent<string>).detail));
-        });
+      readable: new ReadableStream<Uint8Array>({ start(controller) { input = controller; } }),
+      writable: new WritableStream<Uint8Array>({ write(bytes) {
+        const text = decoder.decode(bytes);
+        if (text === "\x01") {
+          code = "";
+          send("raw REPL; CTRL-B to exit\r\n>");
+        } else if (text === "\x04") {
+          const marker = code.match(/KIDO_STOP_[a-f\d-]+/)?.[0];
+          if (code.includes("_kido_deadline =")) {
+            document.documentElement.dataset.usbProgram = code;
+            send("OKESP32 running\r\n");
+          } else {
+            if (code.includes("_kido_cleanup()")) document.documentElement.dataset.usbStopped = "true";
+            send(`OK${marker}\r\n\x04\x04>`);
+          }
+          code = "";
+        } else if (!text.includes("\x03") && text !== "\x02") code += text;
       } }),
-      writable: new WritableStream<Uint8Array>(),
       async open({ baudRate }: { baudRate: number }) {
         if (baudRate !== 115200) throw new Error("Unexpected baud rate");
       },
-      async close() {},
+      async close() { document.documentElement.dataset.usbClosed = "true"; },
     });
-    Object.defineProperty(navigator, "serial", { value: { requestPort: async () => port } });
+    Object.defineProperty(navigator, "serial", { value: { requestPort: async () => {
+      if (!navigator.userActivation.isActive) throw new DOMException("Missing user activation", "SecurityError");
+      return port;
+    } } });
   });
   await page.goto("/templates");
   await page.getByRole("article").filter({ hasText: "Đèn LED nhấp nháy" }).getByRole("button", { name: "Dùng mẫu" }).click();
@@ -293,17 +316,32 @@ test("thu gọn mô phỏng ESP32 và theo dõi USB trong trình lập trình", 
   await expect(simulation).toBeVisible();
 
   const usb = page.getByRole("region", { name: "Thiết bị thật" });
-  await page.getByRole("button", { name: "Thiết bị USB" }).click();
+  const run = page.getByRole("button", { name: "Chạy khối", exact: true });
+  const stop = page.getByRole("button", { name: "Dừng", exact: true });
+  const connected = page.getByRole("button", { name: "Đã kết nối", exact: true });
+  const connection = page.getByRole("button", { name: "Kết nối thiết bị" });
+  await connection.click();
+  const dialog = page.getByRole("dialog", { name: "Kết nối thiết bị" });
+  await expect(dialog.getByRole("button", { name: /WiFi/ })).toBeDisabled();
+  await dialog.getByRole("button", { name: "USB", exact: true }).click();
+  await expect(connected).toBeVisible();
+  await expect(run).toBeEnabled();
   await expect(usb.getByRole("heading", { name: "ESP32 DevKit V1 · USB" })).toBeVisible();
-  await usb.getByRole("button", { name: "Kết nối USB", exact: true }).click();
-  await expect(usb.getByRole("status")).toHaveText("USB đã kết nối");
+  await expect(usb.getByRole("button", { name: /kết nối/i })).toHaveCount(0);
   await page.getByRole("button", { name: "Mở mô phỏng", exact: true }).click();
   await expect(simulation).toBeVisible();
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent("kido-test-serial", { detail: "ESP32 ready\n" })));
-  await page.getByRole("button", { name: "Thiết bị USB" }).click();
-  await expect(usb.getByText("RX ESP32 ready")).toBeVisible();
-  await usb.getByRole("button", { name: "Ngắt kết nối" }).click();
-  await expect(usb.getByRole("status")).toHaveText("Chưa kết nối");
+  await run.click();
+  await expect(page.locator("html")).toHaveAttribute("data-usb-program", /_kido_pin\(2, Pin\.OUT\)\.value\(int\(True\)\)/);
+  await expect(usb.getByText(/ESP32 running/)).toBeVisible();
+  await expect(run).toBeDisabled();
+  await stop.click();
+  await expect(page.locator("html")).toHaveAttribute("data-usb-stopped", "true");
+  await expect(run).toBeEnabled();
+  await connected.click();
+  await expect(page.locator("html")).toHaveAttribute("data-usb-closed", "true");
+  await expect(connection).toBeVisible();
+  await run.click();
+  await expect(page.getByTestId("virtual-led")).toHaveAttribute("data-state", "on");
 });
 
 test("cài một lần để mở toàn bộ khối Rover trong một nhóm", async ({ page }) => {

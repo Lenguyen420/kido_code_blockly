@@ -4,14 +4,14 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Cable, ChevronLeft, ChevronRight, Download, MonitorPlay } from "lucide-react";
+import { ArrowLeft, Bluetooth, Cable, Check, ChevronLeft, ChevronRight, Download, MonitorPlay } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Feedback, PageTitle, fieldClass, panelClass } from "@/components/ui/studio-ui";
 import { LoadingState } from "@/components/layout/loading-state";
 import { FullscreenButton } from "@/components/layout/fullscreen-button";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { boardProfiles } from "@/core/boards/profiles";
-import type { DeviceMode } from "@/core/boards/connection";
+import type { RoverBluetoothOptions } from "@/core/connection/web-bluetooth";
 import { extensionForBoard } from "@/core/extensions/manager";
 import { ProgramError } from "@/core/ir/program";
 import { workspaceToProgram } from "@/core/blockly/translate";
@@ -24,8 +24,9 @@ import { exportProject, projectRepository, updateProject } from "@/services/proj
 import { downloadText, safeName } from "@/utils/download";
 import { SimulationConsole, SimulationControls, SimulatorPanel } from "@/components/simulator/simulator-panel";
 import { BlocksWorkspace } from "./blocks-workspace";
-import { BoardUsb } from "./board-usb";
-import { RoverHardware } from "./rover-hardware";
+import { DeviceConnectionDialog } from "./device-connection-dialog";
+import { SerialMonitor } from "./serial-monitor";
+import { useDeviceConnection, type DeviceTransport } from "./use-device-connection";
 import type { JsonObject, Language, Project, TextLanguage } from "@/types/studio";
 
 const MonacoSurface = dynamic(() => import("./monaco-surface"), {
@@ -51,24 +52,35 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
   const latest = useRef(initial);
   const workspaceSnapshot = useRef<(() => JsonObject) | null>(null);
   const simulatorButton = useRef<HTMLButtonElement>(null);
+  const connectionDialog = useRef<HTMLDialogElement>(null);
   const saveQueue = useRef(Promise.resolve());
   const saveRevision = useRef(0);
   const mounted = useRef(true);
   const [saveStatus, setSaveStatus] = useState("Đã lưu");
   const [message, setMessage] = useState("");
   const [showSimulation, setShowSimulation] = useState(true);
+  const [showSerial, setShowSerial] = useState(false);
   const simulation = useSimulator();
+  const board = boardProfiles[project.boardId];
+  const device = useDeviceConnection(project.boardId, board.hardware?.baudRate ?? 115200);
+  const { usb } = device;
+  const usbConnected = usb.status === "connected";
+  const connected = device.status === "connected";
+  const connectionBusy = usb.disconnecting || device.status === "connecting" || device.status === "closing";
+  const bluetooth = device.transport === "bluetooth";
+  const roverBoard = project.boardId === "yolobit-rover";
+  const roverBluetooth = roverBoard && bluetooth && connected;
+  const canShowRoverBleLog = roverBoard && bluetooth && (connected || device.traffic.length > 0);
   const extension = extensionForBoard(project.boardId);
   const rover = extension?.manifest.id === "rover";
-  const [deviceMode, setDeviceMode] = useState<DeviceMode>("virtual");
-  const hardware = deviceMode === "hardware";
-  const showPanel = hardware || showSimulation;
+  const serialShown = showSerial && (connected || (bluetooth && (connectionBusy || device.traffic.length > 0)));
+  const showPanel = serialShown || showSimulation;
   const language = rover && project.language !== "blocks" ? "python" : project.language;
   const roverPreview = useMemo(() => {
     if (!extension) return;
     try {
       const plan = extension.generator(project.workspace);
-      return { source: plan.source, required: plan.empty ? undefined : plan.required };
+      return { source: plan.source };
     }
     catch (error) {
       return { source: "", error: error instanceof Error ? error.message : "Không thể tạo mã Rover.",
@@ -116,14 +128,35 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
     </select>
   );
 
-  function changeMode(mode: DeviceMode) {
-    if (rover && mode === "hardware") simulation.reset();
-    setDeviceMode(mode);
+  function connectDevice(transport: DeviceTransport, options?: RoverBluetoothOptions) {
+    setShowSerial(true);
+    device.connect(transport, options);
+  }
+
+  function toggleDevice() {
+    if (connected) device.disconnect();
+    else connectionDialog.current?.showModal();
+  }
+
+  function runBlocks() {
+    const workspace = workspaceSnapshot.current?.() ?? latest.current.workspace;
+    if (usbConnected) {
+      if (simulation.running) simulation.stop();
+      setShowSerial(true);
+      usb.run(workspace);
+    } else if (roverBluetooth) {
+      if (simulation.running) simulation.stop();
+      void device.runRover(workspace);
+    } else {
+      setShowSerial(false);
+      setShowSimulation(true);
+      simulation.run(workspace, project.boardId);
+    }
   }
 
   function toggleSimulation() {
-    if (hardware) {
-      changeMode("virtual");
+    if (serialShown) {
+      setShowSerial(false);
       setShowSimulation(true);
     } else {
       setShowSimulation((visible) => !visible);
@@ -135,11 +168,16 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
     simulatorButton.current?.focus();
   }
 
-  const board = boardProfiles[project.boardId];
-  const simulatorShown = !hardware && showSimulation;
-  const hardwareError = hardware || language === "python" ? roverPreview?.error : undefined;
+  const simulatorShown = !serialShown && showSimulation;
+  const hardwareError = usbConnected || language === "python" ? roverPreview?.error : undefined;
+  const deviceLabel = usb.disconnecting || device.status === "closing" ? "Đang ngắt kết nối…"
+    : device.status === "connecting" ? "Đang kết nối…" : connected ? "Đã kết nối" : "Kết nối thiết bị";
+  const canStopUsb = !connectionBusy && (usb.phase === "running" || usb.phase === "stop-unconfirmed" || (rover && usb.phase === "ready"));
+  const roverBusy = device.roverPhase === "running" || device.roverPhase === "stopping";
+  const canStopRover = ["ready", "running", "stop-unconfirmed"].includes(device.roverPhase);
 
   return <div className="flex min-w-0 flex-1 flex-col gap-3">
+    <DeviceConnectionDialog dialog={connectionDialog} onConnect={connectDevice} rover={roverBoard} />
     <header className="editor-heading flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-3 py-3 sm:px-4">
       <div className="flex min-w-0 items-center gap-3">
         <Button asChild variant="outline" size="icon" className="rounded-xl text-primary">
@@ -157,33 +195,36 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
       </div>
     </header>
     <div role="group" aria-label="Công cụ mô phỏng và thiết bị" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card p-2 max-sm:[&_button]:px-2.5">
-      {(!rover || !hardware) && (
-        <SimulationControls simulator={simulation} onRun={() => {
-          changeMode("virtual");
-          setShowSimulation(true);
-          simulation.run(workspaceSnapshot.current?.() ?? latest.current.workspace, project.boardId);
-        }} />
-      )}
+      <SimulationControls simulator={usbConnected ? { running: usb.phase === "running", stop: usb.stop, reset: simulation.reset }
+        : roverBluetooth ? { running: roverBusy, stop: device.stopRover, reset: simulation.reset } : simulation}
+        onRun={runBlocks}
+        runDisabled={connectionBusy || (usbConnected && usb.phase !== "ready") || (connected && bluetooth && (!roverBoard || device.roverPhase !== "ready"))}
+        stopDisabled={usbConnected ? !canStopUsb : roverBluetooth ? !canStopRover : undefined} resetDisabled={usbConnected || roverBluetooth || connectionBusy} />
       <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+        {canShowRoverBleLog && !serialShown && <Button variant="outline" className="rounded-xl" onClick={() => setShowSerial(true)}>
+          <Bluetooth /> Nhật ký BLE
+        </Button>}
         <Button ref={simulatorButton} variant="outline" className="rounded-xl" aria-expanded={simulatorShown} aria-controls="editor-simulator" onClick={toggleSimulation}>
           <MonitorPlay /> {simulatorShown ? "Ẩn mô phỏng" : "Mở mô phỏng"}
         </Button>
-        <Button variant={hardware ? "default" : "outline"} className="rounded-xl" aria-expanded={hardware} aria-controls="editor-usb"
-          onClick={() => changeMode(hardware ? "virtual" : "hardware")}>
-          <Cable /> Thiết bị USB
+        <Button variant={connected ? "default" : "outline"} className="rounded-xl" disabled={connectionBusy || roverBusy}
+          aria-haspopup={!connected ? "dialog" : undefined}
+          title={connected ? `Ngắt kết nối ${bluetooth ? "Bluetooth" : "USB"}` : deviceLabel} onClick={toggleDevice}>
+          {connected ? <Check /> : bluetooth ? <Bluetooth /> : <Cable />} {deviceLabel}
         </Button>
-        {rover && <select aria-label="Chế độ chạy" className={fieldClass} value={deviceMode} onChange={(event) => changeMode(event.target.value as DeviceMode)}>
-          <option value="virtual">Chế độ mô phỏng</option>
-          <option value="hardware">Chế độ thiết bị thật</option>
-        </select>}
       </div>
+      {device.feedback.text && <div className="basis-full px-2 pb-1"><Feedback message={device.feedback.text} error={device.feedback.error} /></div>}
     </div>
     <div data-testid="editor-workspace" className={"editor-workspace grid flex-1 overflow-hidden rounded-2xl border border-border bg-card " + (showPanel ? "lg:grid-cols-[clamp(21rem,26vw,26rem)_minmax(0,1fr)]" : "lg:grid-cols-[1.65rem_minmax(0,1fr)]")}>
       <div hidden={!showPanel} className="editor-dock relative min-w-0 border-border lg:border-r">
-        <div id="editor-usb" hidden={!hardware}>
-          {rover ? hardware && <RoverHardware required={roverPreview?.required} getWorkspace={() => workspaceSnapshot.current?.()} />
-            : <BoardUsb board={board.label} visible={hardware} />}
-        </div>
+        {serialShown && <div id="editor-serial-monitor"><SerialMonitor board={board.label} traffic={device.traffic} onClear={device.clearTraffic} bluetooth={bluetooth}
+          copyLog={bluetooth && roverBoard}
+          action={bluetooth && connected && (roverBoard
+            ? device.roverPhase === "blocked" && <Button type="button" variant="outline" onClick={device.retryRover}>Kiểm tra lại</Button>
+            : <Button type="button" variant="outline" disabled={device.pinging} onClick={() => void device.ping()}>Gửi PING</Button>)} />
+          {canShowRoverBleLog && <button className="editor-dock-toggle absolute top-[40%] right-0 z-[2] grid" type="button"
+            aria-label="Thu gọn nhật ký BLE" aria-controls="editor-serial-monitor" onClick={() => { setShowSerial(false); setShowSimulation(false); }}><ChevronLeft aria-hidden /></button>}
+        </div>}
         <div id="editor-simulator" hidden={!simulatorShown} className="mx-auto max-w-md lg:max-w-none">
           <SimulatorPanel simulator={simulation} board={project.boardId} editor />
           <SimulationConsole logs={simulation.logs}/>
@@ -192,9 +233,10 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
           aria-label="Thu gọn bảng mô phỏng" aria-controls="editor-simulator" onClick={toggleSimulationFromDock}><ChevronLeft aria-hidden /></button>}
       </div>
       {!showPanel && <div className="editor-dock hidden items-center justify-center border-r border-border lg:flex">
-        <button className="editor-dock-toggle grid" type="button" aria-label="Mở bảng mô phỏng" aria-controls="editor-simulator" onClick={toggleSimulationFromDock}><ChevronRight aria-hidden /></button>
+        {canShowRoverBleLog ? <button className="editor-dock-toggle grid" type="button" aria-label="Mở nhật ký BLE" aria-controls="editor-serial-monitor" onClick={() => setShowSerial(true)}><ChevronRight aria-hidden /></button>
+          : <button className="editor-dock-toggle grid" type="button" aria-label="Mở bảng mô phỏng" aria-controls="editor-simulator" onClick={toggleSimulationFromDock}><ChevronRight aria-hidden /></button>}
       </div>}
-      <div className={"flex min-w-0 flex-col" + (!hardware ? " order-first lg:order-none" : "")}>
+      <div className={"flex min-w-0 flex-col" + (!serialShown ? " order-first lg:order-none" : "")}>
         {language !== "blocks" && <div className="flex flex-wrap items-center gap-2 border-b border-border p-2">
           {languageSelect}
           {!rover && <Button variant="outline" onClick={() => regenerate(language)}>Tạo lại từ khối</Button>}
@@ -208,7 +250,7 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
           <Feedback message={message} />
         </div>}
         {hardwareError && <Feedback error message={hardwareError} />}
-        <div className={language === "blocks" ? "flex min-w-0 flex-1 flex-col" : "hidden"}><BlocksWorkspace initial={initial.workspace} onChange={onBlocks} board={project.boardId} snapshotRef={workspaceSnapshot} blockError={hardware ? roverPreview?.blockId : simulation.blockError} tools={language === "blocks" ? languageSelect : null}/></div>
+        <div className={language === "blocks" ? "flex min-w-0 flex-1 flex-col" : "hidden"}><BlocksWorkspace initial={initial.workspace} onChange={onBlocks} board={project.boardId} snapshotRef={workspaceSnapshot} blockError={usbConnected ? roverPreview?.blockId : simulation.blockError} tools={language === "blocks" ? languageSelect : null}/></div>
         {language !== "blocks" && <MonacoSurface key={language} language={language} value={codeFor(language)} readOnly={rover} onChange={(value) => {
           persist({ editedCode: { ...latest.current.editedCode, [language]: value } });
         }}/>}

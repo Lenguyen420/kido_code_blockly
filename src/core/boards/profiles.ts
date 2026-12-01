@@ -3,7 +3,7 @@ import type { BoardProfile } from "@/types/studio";
 import { yolobitRover } from "./yolobit";
 
 export const virtualBoardIds = ["esp32-devkit-v1", "esp32-s3"] as const;
-export const boardIds = [...virtualBoardIds, yolobitRover.id] as const;
+export const boardIds = [...virtualBoardIds, "esp32-c3", yolobitRover.id] as const;
 export const boardProfiles: Record<(typeof boardIds)[number], BoardProfile> = {
   [yolobitRover.id]: yolobitRover,
   "esp32-devkit-v1": {
@@ -14,6 +14,11 @@ export const boardProfiles: Record<(typeof boardIds)[number], BoardProfile> = {
   "esp32-s3": {
     id: "esp32-s3", label: "ESP32-S3", virtual: true,
     pins: [{ id: "GPIO2", capabilities: ["Đầu ra số"] }, { id: "GPIO4", capabilities: ["Đầu vào mẫu"] }],
+    demoMapping: { GPIO2: "LED ngoài ảo", GPIO4: "Cảm biến ánh sáng ảo" },
+  },
+  "esp32-c3": {
+    id: "esp32-c3", label: "ESP32-C3", virtual: true,
+    pins: [{ id: "GPIO2", capabilities: ["Đầu ra số mô phỏng"] }, { id: "GPIO4", capabilities: ["Đầu vào mẫu"] }],
     demoMapping: { GPIO2: "LED ngoài ảo", GPIO4: "Cảm biến ánh sáng ảo" },
   },
 };

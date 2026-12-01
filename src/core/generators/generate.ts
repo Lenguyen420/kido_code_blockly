@@ -5,14 +5,17 @@ const variables = ["v1", "v2", "v3", "v4", "v5"];
 export const textLanguageLabels = { javascript: "JavaScript", python: "Python", cpp: "C++" };
 export const textExtensions = { javascript: "js", python: "py", cpp: "cpp" };
 
-export function generateCode(program: Program, language: TextLanguage, board: BoardId) {
+export function generateCode(program: Program, language: TextLanguage, board: BoardId, execution: "file" | "usb" = "file") {
   if (program.events?.length) throw new ProgramError("Khối hồng ngoại Rover cần dự án Yolo:Bit Rover.", program.events[0].blockId);
   const python = language === "python";
+  const usb = python && execution === "usb";
   const cpp = language === "cpp";
-  const sensorPin = board === "esp32-s3" ? 4 : 34;
+  const sensorPin = board === "esp32-s3" || board === "esp32-c3" ? 4 : 34;
   const end = python ? "" : ";";
   let loopIndex = 0;
   const bool = (value: boolean) => python ? value ? "True" : "False" : String(value);
+  const pinFunction = usb ? "_kido_pin" : "Pin";
+  const logFunction = usb ? "_kido_log" : "print";
   function expression(node: Expr): string {
     switch (node.kind) {
       case "number": case "variable": return node.kind === "number" ? String(node.value) : node.name;
@@ -56,18 +59,18 @@ export function generateCode(program: Program, language: TextLanguage, board: Bo
       const val = "value" in node ? expression(node.value) : "";
       switch (node.kind) {
         case "mode":
-          emit(python ? "Pin(" + node.pin + ", Pin." + (node.mode === "INPUT" ? "IN" : "OUT") + ")" :
+          emit(python ? pinFunction + "(" + node.pin + ", Pin." + (node.mode === "INPUT" ? "IN" : "OUT") + ")" :
             cpp ? "pinMode(" + node.pin + ", " + node.mode + ");" : "studio.pinMode(" + node.pin + ", " + JSON.stringify(node.mode) + ");");
           break;
         case "write":
-          emit(python ? "Pin(" + node.pin + ", Pin.OUT).value(int(" + val + "))" :
+          emit(python ? pinFunction + "(" + node.pin + ", Pin.OUT).value(int(" + val + "))" :
             cpp ? "digitalWrite(" + node.pin + ", (" + val + ") ? HIGH : LOW);" : "studio.digitalWrite(" + node.pin + ", " + val + ");");
           break;
         case "delay":
-          emit(python ? "sleep_ms(max(0, int(" + val + ")))" : cpp ? "delay((unsigned long)max(0.0, (double)(" + val + ")));" : "await studio.delay(" + val + ");");
+          emit(python ? usb ? "_kido_wait(" + val + ")" : "sleep_ms(max(0, int(" + val + ")))" : cpp ? "delay((unsigned long)max(0.0, (double)(" + val + ")));" : "await studio.delay(" + val + ");");
           break;
         case "log":
-          emit((python ? "print" : cpp ? "Serial.println" : "studio.log") + "(" + val + ")" + end);
+          emit((python ? logFunction : cpp ? "Serial.println" : "studio.log") + "(" + val + ")" + end);
           break;
         case "set": emit(node.name + " = " + val + end); break;
         case "pwm": case "servo": {
@@ -92,7 +95,7 @@ export function generateCode(program: Program, language: TextLanguage, board: Bo
         case "publish": {
           const channel = JSON.stringify("IoT demo " + node.channel + ": ");
           if (cpp) emit("Serial.print(" + channel + "); Serial.println(" + val + ");");
-          else emit(python ? "print(" + channel + " + str(" + val + "))" : "studio.log(" + channel + " + String(" + val + "));");
+          else emit(python ? logFunction + "(" + channel + " + str(" + val + "))" : "studio.log(" + channel + " + String(" + val + "));");
           break;
         }
         case "repeat": {
@@ -100,6 +103,7 @@ export function generateCode(program: Program, language: TextLanguage, board: Bo
           emit(python ? "for " + counter + " in range(max(0, int(" + val + "))):" :
             "for (" + (cpp ? "int" : "let") + " " + counter + " = 0, n" + loopIndex + " = " +
             (cpp ? "(int)(" + val + ")" : "Math.floor(" + val + ")") + "; " + counter + " < n" + loopIndex + "; " + counter + "++) {");
+          if (usb) result.push(indent + "  if _kido_remaining() <= 0:", indent + "    break");
           result.push(...lines(node.body, depth + 1));
           if (!python) emit("}");
           break;
@@ -125,8 +129,11 @@ export function generateCode(program: Program, language: TextLanguage, board: Bo
     "  channel = _pwm[pin]", "  if channel.freq() != frequency:", "    channel.freq(frequency)", "  return channel", "",
     "def write_pwm(pin, value):", "  pwm_output(pin, 1000).duty_u16(int(max(0, min(100, value)) * 65535 / 100))", "",
     "def write_servo(pin, value):", "  pwm_output(pin, 50).duty_u16(int((0.5 + max(0, min(180, value)) / 90) * 65535 / 20))", "",
-    ...variables.map((name) => name + " = 0"), "", ...lines(program.startup, 0), "",
-    ...(program.forever.length ? ["while True:", ...lines(program.forever, 1), "  sleep_ms(1)"] : []), "",
+    ...variables.map((name) => name + " = 0"), "",
+    ...(usb ? [...usbPythonSetup, "try:", ...lines(program.startup, 1),
+      ...(program.forever.length ? ["  while _kido_remaining() > 0:", ...lines(program.forever, 2), "    _kido_wait(1)"] : []),
+      "finally:", "  _kido_cleanup()"] : [...lines(program.startup, 0), "",
+      ...(program.forever.length ? ["while True:", ...lines(program.forever, 1), "  sleep_ms(1)"] : [])]), "",
   ].join("\n");
 
   if (cpp) return [
@@ -150,3 +157,39 @@ export function generateCode(program: Program, language: TextLanguage, board: Bo
     "}", "",
   ].join("\n");
 }
+
+const usbPythonSetup = [
+  "from time import ticks_ms, ticks_add, ticks_diff",
+  "_kido_deadline = ticks_add(ticks_ms(), 60000)",
+  "_kido_outputs = set()",
+  "_kido_log_bytes = 0",
+  "def _kido_remaining():",
+  "  return ticks_diff(_kido_deadline, ticks_ms())",
+  "def _kido_wait(ms):",
+  "  sleep_ms(max(0, min(int(ms), _kido_remaining())))",
+  "def _kido_log(value):",
+  "  global _kido_log_bytes",
+  "  if _kido_log_bytes <= 8192:",
+  "    text = str(value).replace(chr(4), '')",
+  "    _kido_log_bytes += len(text.encode()) + 2",
+  "    if _kido_log_bytes <= 8192:",
+  "      print(text)",
+  "def _kido_pin(pin, mode):",
+  "  if pin in _pwm:",
+  "    _pwm[pin].deinit()",
+  "    del _pwm[pin]",
+  "  channel = Pin(pin, mode)",
+  "  if mode == Pin.OUT:",
+  "    _kido_outputs.add(pin)",
+  "  else:",
+  "    _kido_outputs.discard(pin)",
+  "  return channel",
+  "def _kido_cleanup():",
+  "  for pin in list(_pwm):",
+  "    _pwm[pin].deinit()",
+  "    del _pwm[pin]",
+  "    _kido_outputs.add(pin)",
+  "  for pin in list(_kido_outputs):",
+  "    Pin(pin, Pin.OUT).value(0)",
+  "    _kido_outputs.discard(pin)", "",
+];

@@ -1,0 +1,255 @@
+#include <algorithm>
+#include <array>
+#include <cinttypes>
+#include <cstdlib>
+#include <cstring>
+
+#include "esp_err.h"
+#include "esp_log.h"
+#include "esp_random.h"
+#include "esp_timer.h"
+#include "nvs_flash.h"
+#include "sdkconfig.h"
+
+extern "C" {
+#include "host/ble_hs.h"
+#include "host/ble_sm.h"
+#include "host/util/util.h"
+#include "nimble/nimble_port.h"
+#include "nimble/nimble_port_freertos.h"
+#include "os/os_mbuf.h"
+#include "services/gap/ble_svc_gap.h"
+#include "services/gatt/ble_svc_gatt.h"
+}
+
+namespace {
+// Wire format and canonical UUIDs are recorded in docs/BLE-PROTOCOL.md.
+constexpr char tag[] = "kido_ble";
+constexpr char name[] = "KIDO-ESP32";
+constexpr size_t frame_size = 20;
+constexpr size_t header_size = 8;
+constexpr size_t max_payload = 256;
+constexpr size_t nonce_size = 16;
+constexpr int64_t fragment_timeout_us = 3'000'000;
+constexpr uint8_t version = 1, ping = 1, pong = 2, nack = 127;
+constexpr uint16_t no_connection = 0xffff;
+
+#if defined(CONFIG_IDF_TARGET_ESP32)
+constexpr uint8_t board_code = 1;
+#elif defined(CONFIG_IDF_TARGET_ESP32S3)
+constexpr uint8_t board_code = 2;
+#elif defined(CONFIG_IDF_TARGET_ESP32C3)
+constexpr uint8_t board_code = 3;
+#else
+#error Choose esp32, esp32s3 or esp32c3 with idf.py set-target.
+#endif
+
+constexpr ble_uuid128_t uuid(uint8_t part) {
+    return {{BLE_UUID_TYPE_128}, {0x7e, 0x2f, 0x46, 0xec, 0x6b, 0x2f, 0x49, 0xb1,
+                                 0x62, 0x46, 0xb8, 0x4d, part, 0x00, 0xa1, 0x7d}};
+}
+const auto service_uuid = uuid(1);
+const auto receive_uuid = uuid(2);
+const auto notify_uuid = uuid(3);
+ble_gatt_chr_def characteristics[3]{};
+ble_gatt_svc_def services[2]{};
+uint16_t notify_handle = 0;
+uint16_t connection = no_connection;
+uint8_t address_type = 0;
+bool notifications = false;
+
+struct Incoming {
+    uint16_t id = 0;
+    uint16_t total = 0;
+    uint16_t received = 0;
+    uint8_t opcode = 0;
+    int64_t expires_at = 0;
+    std::array<uint8_t, max_payload> payload{};
+};
+Incoming incoming;
+
+uint16_t get_u16(const uint8_t* value) {
+    return value[0] | (static_cast<uint16_t>(value[1]) << 8);
+}
+
+void put_u16(uint8_t* target, uint16_t value) {
+    target[0] = value & 0xff;
+    target[1] = value >> 8;
+}
+
+bool authenticated(uint16_t handle) {
+    ble_gap_conn_desc peer{};
+    return ble_gap_conn_find(handle, &peer) == 0 && peer.sec_state.encrypted && peer.sec_state.authenticated;
+}
+
+void respond(uint16_t handle, uint8_t opcode, uint16_t id, const uint8_t* payload, uint16_t length) {
+    for (uint16_t offset = 0; offset < length;) {
+        std::array<uint8_t, frame_size> frame{version, opcode};
+        const auto count = std::min<size_t>(length - offset, frame_size - header_size);
+        put_u16(frame.data() + 2, id);
+        put_u16(frame.data() + 4, length);
+        put_u16(frame.data() + 6, offset);
+        std::memcpy(frame.data() + header_size, payload + offset, count);
+        auto* packet = ble_hs_mbuf_from_flat(frame.data(), header_size + count);
+        if (!packet) {
+            ESP_LOGW(tag, "Notification allocation failed");
+            return;
+        }
+        const int result = ble_gatts_notify_custom(handle, notify_handle, packet);
+        if (result != 0) {
+            ESP_LOGW(tag, "GATT notify failed: %d", result);
+            return;
+        }
+        offset += count;
+    }
+}
+
+int receive(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
+    if (context->op != BLE_GATT_ACCESS_OP_WRITE_CHR) return BLE_ATT_ERR_READ_NOT_PERMITTED;
+    if (handle != connection || !authenticated(handle)) return BLE_ATT_ERR_INSUFFICIENT_AUTHEN;
+    if (!notifications) return BLE_ATT_ERR_UNLIKELY;
+    const size_t length = OS_MBUF_PKTLEN(context->om);
+    if (length <= header_size || length > frame_size) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    std::array<uint8_t, frame_size> frame{};
+    if (os_mbuf_copydata(context->om, 0, length, frame.data()) != 0) return BLE_ATT_ERR_UNLIKELY;
+
+    const uint16_t id = get_u16(frame.data() + 2);
+    const uint16_t total = get_u16(frame.data() + 4);
+    const uint16_t offset = get_u16(frame.data() + 6);
+    const size_t count = length - header_size;
+    if (!id) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    const auto reject = [handle, id](uint8_t reason) {
+        incoming = {};
+        respond(handle, nack, id, &reason, 1);
+        return 0;
+    };
+    if (frame[0] != version) return reject(1);
+    if (!total || total > max_payload || offset + count > total) return reject(2);
+    if (frame[1] != ping) return reject(3);
+    if (total != nonce_size) return reject(2);
+    const int64_t now = esp_timer_get_time();
+    if (now >= incoming.expires_at) incoming = {};
+    if (offset == 0 && incoming.id == 0) {
+        incoming.id = id;
+        incoming.total = total;
+        incoming.opcode = frame[1];
+    }
+    if (incoming.id != id || incoming.opcode != frame[1] || incoming.total != total || incoming.received != offset) return reject(2);
+    std::memcpy(incoming.payload.data() + offset, frame.data() + header_size, count);
+    incoming.received += count;
+    incoming.expires_at = now + fragment_timeout_us;
+    if (incoming.received == incoming.total) {
+        incoming.payload[nonce_size] = board_code;
+        respond(handle, pong, id, incoming.payload.data(), nonce_size + 1);
+        ESP_LOGI(tag, "PING/PONG id=%u target=%s", id, CONFIG_IDF_TARGET);
+        incoming = {};
+    }
+    return 0;
+}
+
+void advertise();
+
+int gap_event(ble_gap_event* event, void*) {
+    switch (event->type) {
+        case BLE_GAP_EVENT_CONNECT:
+            if (event->connect.status == 0) connection = event->connect.conn_handle;
+            else advertise();
+            break;
+        case BLE_GAP_EVENT_DISCONNECT:
+            connection = no_connection;
+            incoming = {};
+            notifications = false;
+            advertise();
+            break;
+        case BLE_GAP_EVENT_ADV_COMPLETE:
+            if (connection == no_connection) advertise();
+            break;
+        case BLE_GAP_EVENT_SUBSCRIBE:
+            if (event->subscribe.conn_handle == connection && event->subscribe.attr_handle == notify_handle) {
+                notifications = event->subscribe.cur_notify;
+                if (!notifications) incoming = {};
+            }
+            break;
+        case BLE_GAP_EVENT_PASSKEY_ACTION: {
+            if (event->passkey.params.action != BLE_SM_IOACT_DISP) {
+                ble_gap_terminate(event->passkey.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+                break;
+            }
+            ble_sm_io passkey{};
+            passkey.action = BLE_SM_IOACT_DISP;
+            passkey.passkey = esp_random() % 1'000'000;
+            ESP_LOGI(tag, "BLE pairing passkey: %06" PRIu32, passkey.passkey);
+            if (ble_sm_inject_io(event->passkey.conn_handle, &passkey) != 0) {
+                ble_gap_terminate(event->passkey.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
+            }
+            break;
+        }
+        default: break;
+    }
+    return 0;
+}
+
+void advertise() {
+    ble_hs_adv_fields fields{};
+    fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
+    fields.uuids128 = &service_uuid;
+    fields.num_uuids128 = 1;
+    fields.uuids128_is_complete = 1;
+    ble_hs_adv_fields response{};
+    response.name = reinterpret_cast<const uint8_t*>(name);
+    response.name_len = sizeof(name) - 1;
+    response.name_is_complete = 1;
+    ble_gap_adv_params parameters{};
+    parameters.conn_mode = BLE_GAP_CONN_MODE_UND;
+    parameters.disc_mode = BLE_GAP_DISC_MODE_GEN;
+    if (ble_gap_adv_set_fields(&fields) != 0 || ble_gap_adv_rsp_set_fields(&response) != 0 ||
+        ble_gap_adv_start(address_type, nullptr, BLE_HS_FOREVER, &parameters, gap_event, nullptr) != 0) {
+        ESP_LOGE(tag, "Could not advertise Kido BLE service");
+    }
+}
+
+void sync_host() {
+    if (ble_hs_util_ensure_addr(0) == 0 && ble_hs_id_infer_auto(0, &address_type) == 0) advertise();
+    else ESP_LOGE(tag, "BLE address setup failed");
+}
+
+void host_task(void*) {
+    nimble_port_run();
+    nimble_port_freertos_deinit();
+}
+
+void check_host(int result) {
+    if (result != 0) {
+        ESP_LOGE(tag, "NimBLE setup failed: %d", result);
+        std::abort();
+    }
+}
+} // namespace
+
+extern "C" void app_main() {
+    ESP_ERROR_CHECK(nvs_flash_init());
+    ESP_ERROR_CHECK(nimble_port_init());
+    ble_svc_gap_init();
+    ble_svc_gatt_init();
+    check_host(ble_svc_gap_device_name_set(name));
+
+    characteristics[0].uuid = &receive_uuid.u;
+    characteristics[0].access_cb = receive;
+    characteristics[0].flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_WRITE_AUTHEN;
+    characteristics[1].uuid = &notify_uuid.u;
+    characteristics[1].flags = BLE_GATT_CHR_F_NOTIFY;
+    characteristics[1].val_handle = &notify_handle;
+    characteristics[1].access_cb = receive;
+    services[0].type = BLE_GATT_SVC_TYPE_PRIMARY;
+    services[0].uuid = &service_uuid.u;
+    services[0].characteristics = characteristics;
+    check_host(ble_gatts_count_cfg(services));
+    check_host(ble_gatts_add_svcs(services));
+
+    ble_hs_cfg.sync_cb = sync_host;
+    ble_hs_cfg.sm_io_cap = BLE_HS_IO_DISPLAY_ONLY;
+    ble_hs_cfg.sm_sc = 1;
+    ble_hs_cfg.sm_mitm = 1;
+    ble_hs_cfg.sm_bonding = 0;
+    nimble_port_freertos_init(host_task);
+}
