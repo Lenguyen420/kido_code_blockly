@@ -10,7 +10,8 @@ export const yolobitRover = {
     transport: "Web Serial",
     firmware: "MicroPython",
     baudRate: 115200,
-    image: "https://docs.ohstem.vn/en/latest/_images/rover_1.1.png",
+    // Local WebP of the Rover photo from OhStem's Rover documentation.
+    image: "/boards/yolobit-rover.webp",
     capabilities: ["USB", "Di chuyển và dừng", "Servo S1/S2", "LED RGB", "Cảm biến khoảng cách và dò đường"],
   },
 } as const satisfies BoardProfile;

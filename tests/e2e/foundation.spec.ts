@@ -18,6 +18,11 @@ test("menu chính và các trang chi tiết", async ({ page }) => {
   for (const label of ["Dự án", "Mẫu dự án", "Bo mạch", "Tiện ích mở rộng", "Cài đặt"]) {
     await activities.getByRole("link", { name: label, exact: true }).click();
     await expect(page.getByRole("heading", { name: label, level: 1 })).toBeVisible();
+    if (label === "Bo mạch") {
+      const rover = page.getByRole("img", { name: "Yolo:Bit Rover", exact: true });
+      await expect(rover).toHaveAttribute("src", "/boards/yolobit-rover.webp");
+      await expect.poll(() => rover.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+    }
     await menu.click();
     await expect(nav.getByRole("link", { name: label, exact: true })).toHaveAttribute("aria-current", "page");
     await nav.getByRole("link", { name: "Trang chủ", exact: true }).click();
