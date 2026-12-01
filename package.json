@@ -1,6 +1,9 @@
 {
   "name": "kido-code-platform",
   "version": "0.1.0",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "test": "vitest run",
     "dev": "next dev",

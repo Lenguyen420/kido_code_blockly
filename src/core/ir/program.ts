@@ -3,7 +3,9 @@ import { z } from "zod";
 const metadata = { blockId: z.string().max(100).optional() };
 const pin = z.number().int().min(0).max(48);
 const variable = z.string().regex(/^v[1-5]$/);
-const roverDirections = ["forward", "backward", "turn_left", "turn_right"] as const;
+export const roverDirections = ["forward", "backward", "turn_left", "turn_right"] as const;
+const roverWheelSpeed = z.number().int().min(-100).max(100);
+const roverBit = z.number().int().min(0).max(1);
 export type Expr = ({ blockId?: string } & (
   | { kind: "number"; value: number }
   | { kind: "boolean"; value: boolean }
@@ -12,6 +14,9 @@ export type Expr = ({ blockId?: string } & (
   | { kind: "light" }
   | { kind: "roverDistance" }
   | { kind: "roverLine"; index: number }
+  | { kind: "roverLineValue"; index: number }
+  | { kind: "roverIrReceived"; code: number }
+  | { kind: "roverLinePattern"; pattern: [number, number, number, number] }
   | { kind: "read"; pin: number }
   | { kind: "abs" | "not"; operand: Expr }
   | { kind: "minmax"; op: "MIN" | "MAX"; left: Expr; right: Expr }
@@ -26,7 +31,12 @@ export type Statement = ({ blockId?: string } & (
   | { kind: "roverMove"; direction: (typeof roverDirections)[number]; speed: number; ms?: number }
   | { kind: "roverStop" }
   | { kind: "roverServo"; port: number; angle: number }
+  | { kind: "roverServo360"; port: number; speed: number }
+  | { kind: "roverSpeedRatio"; left: number; right: number; save: boolean }
+  | { kind: "roverIrClear" }
   | { kind: "roverRgb"; index: number; color: string }
+  | { kind: "roverWheels"; left: number; right: number }
+  | { kind: "roverWhiteLed"; index: number; state: number }
   | { kind: "wifi" }
   | { kind: "publish"; channel: string; value: Expr }
   | { kind: "delay" | "log"; value: Expr }
@@ -38,7 +48,7 @@ export interface Program {
   version: 1;
   startup: Statement[];
   forever: Statement[];
-  events?: [];
+  events?: { variable: string; body: Statement[]; blockId?: string }[];
 }
 export const mathOps = { ADD: "+", SUB: "-", MUL: "*", DIV: "/", POWER: "**" } as const;
 export const compareOps = { LT: "<", LE: "<=", EQ: "==", GE: ">=", GT: ">", NE: "!=" } as const;
@@ -51,6 +61,9 @@ const expr: z.ZodType<Expr> = z.lazy(() => z.discriminatedUnion("kind", [
   z.object({ ...metadata, kind: z.literal("light") }),
   z.object({ ...metadata, kind: z.literal("roverDistance") }),
   z.object({ ...metadata, kind: z.literal("roverLine"), index: z.number().int().min(1).max(4) }),
+  z.object({ ...metadata, kind: z.literal("roverLineValue"), index: z.number().int().min(1).max(4) }),
+  z.object({ ...metadata, kind: z.literal("roverIrReceived"), code: z.number().int().min(0).max(255) }),
+  z.object({ ...metadata, kind: z.literal("roverLinePattern"), pattern: z.tuple([roverBit, roverBit, roverBit, roverBit]) }),
   z.object({ ...metadata, kind: z.literal("read"), pin }),
   z.object({ ...metadata, kind: z.literal("abs"), operand: expr }),
   z.object({ ...metadata, kind: z.literal("not"), operand: expr }),
@@ -71,7 +84,12 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion("kind"
   z.object({ ...metadata, kind: z.literal("roverMove"), direction: z.enum(roverDirections), speed: z.number().int().min(0).max(100), ms: z.number().int().min(1).max(60_000).optional() }),
   z.object({ ...metadata, kind: z.literal("roverStop") }),
   z.object({ ...metadata, kind: z.literal("roverServo"), port: z.number().int().min(1).max(2), angle: z.number().int().min(0).max(180) }),
+  z.object({ ...metadata, kind: z.literal("roverServo360"), port: z.number().int().min(1).max(2), speed: roverWheelSpeed }),
+  z.object({ ...metadata, kind: z.literal("roverSpeedRatio"), left: z.number().min(0).max(100), right: z.number().min(0).max(100), save: z.boolean() }),
+  z.object({ ...metadata, kind: z.literal("roverIrClear") }),
   z.object({ ...metadata, kind: z.literal("roverRgb"), index: z.number().int().min(0).max(6), color: z.string().regex(/^#[0-9a-f]{6}$/i) }),
+  z.object({ ...metadata, kind: z.literal("roverWheels"), left: roverWheelSpeed, right: roverWheelSpeed }),
+  z.object({ ...metadata, kind: z.literal("roverWhiteLed"), index: z.number().int().min(0).max(2), state: roverBit }),
   z.object({ ...metadata, kind: z.literal("wifi") }),
   z.object({ ...metadata, kind: z.literal("publish"), channel: z.string().regex(/^[a-zA-Z0-9_-]{1,30}$/), value: expr }),
   z.object({ ...metadata, kind: z.literal("delay"), value: expr }),
@@ -81,7 +99,8 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion("kind"
   z.object({ ...metadata, kind: z.literal("if"), test: expr, then: z.array(statement), otherwise: z.array(statement) }),
 ]));
 const schema = z.object({
-  version: z.literal(1), startup: z.array(statement), forever: z.array(statement), events: z.tuple([]).optional(),
+  version: z.literal(1), startup: z.array(statement), forever: z.array(statement),
+  events: z.array(z.object({ ...metadata, variable, body: z.array(statement) })).max(8).optional(),
 }).strict();
 
 export class ProgramError extends Error {
@@ -116,17 +135,17 @@ function expressionType(node: Expr): "number" | "boolean" | "text" {
     }
   }
   if (node.kind === "text") return "text";
-  return ["boolean", "read", "compare", "roverLine"].includes(node.kind) ? "boolean" : "number";
+  return ["boolean", "read", "compare", "roverLine", "roverLinePattern", "roverIrReceived"].includes(node.kind) ? "boolean" : "number";
 }
 
 function checkTypes(nodes: Statement[]) {
   for (const node of nodes) {
-    if (node.kind === "mode" || node.kind === "wifi" || node.kind === "roverMove" || node.kind === "roverStop" || node.kind === "roverServo" || node.kind === "roverRgb") continue;
     if (node.kind === "if") {
       if (expressionType(node.test) !== "boolean") throw new ProgramError("Điều kiện phải là đúng hoặc sai.", node.blockId);
       checkTypes(node.then); checkTypes(node.otherwise);
       continue;
     }
+    if (!("value" in node)) continue;
     const expected = node.kind === "write" ? "boolean" : "number";
     if (expressionType(node.value) !== expected && node.kind !== "log" && node.kind !== "publish") {
       throw new ProgramError(expected === "number" ? "Khối này cần giá trị số." : "Khối này cần giá trị đúng hoặc sai.", node.blockId);
@@ -161,5 +180,6 @@ export function validateProgram(input: unknown): Program {
   }
   checkTypes(parsed.data.startup);
   checkTypes(parsed.data.forever);
+  for (const event of parsed.data.events ?? []) checkTypes(event.body);
   return parsed.data;
 }

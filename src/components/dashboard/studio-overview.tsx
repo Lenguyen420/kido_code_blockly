@@ -1,45 +1,43 @@
-import { CodeXml } from "lucide-react";
+import { ArrowRight, Blocks, Play, Sparkles } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { QuickCreate } from "./quick-create";
 import { RecentProjects } from "./recent-projects";
-import { studioRoutes } from "@/core/navigation/routes";
-import { studioPreview } from "@/mocks/studio-preview";
-import { cn } from "@/lib/utils";
+import { StudioTiles } from "@/components/layout/studio-tiles";
+import { TemplateGallery } from "@/components/projects/template-catalog";
 
 export function StudioOverview() {
-  return (
-    <div className="space-y-7">
-      <section className="studio-hero relative isolate overflow-hidden rounded-3xl border border-white/10 px-6 py-9 text-white sm:px-10 sm:py-12">
-        <Image src="/studio-board.svg" alt="" width={510} height={340} priority
-          className="pointer-events-none absolute inset-y-0 right-0 -z-10 hidden h-full w-[51%] object-cover object-left md:block" />
-        <div className="max-w-full md:max-w-[53%]">
-          <p className="mb-4 flex items-center gap-2 text-sm font-semibold text-blue-100">
-            <CodeXml className="size-5" aria-hidden="true" /> STEM · Robotics · IoT
-          </p>
-          <h1 className="text-4xl leading-tight font-bold tracking-tight text-balance sm:text-5xl">Bắt đầu với<br className="hidden sm:block" /> Kido Code Studio</h1>
-          <p className="mt-4 max-w-sm text-base leading-7 text-blue-50">Một không gian để học lập trình, khám phá bo mạch và thử nghiệm ý tưởng Robotics, IoT.</p>
+  return <div className="space-y-10 sm:space-y-12">
+    <section className="studio-hero relative isolate overflow-hidden rounded-[1.75rem] text-white">
+      <div className="relative z-10 px-6 pt-8 pb-3 sm:px-10 sm:pt-10 md:max-w-[57%] md:py-12 lg:px-12">
+        <p className="mb-3 flex items-center gap-2 text-sm font-bold text-[#f5e8ff]"><Sparkles className="size-4 text-[#ffdd78]" aria-hidden /> Lập trình khối · STEM & Robotics</p>
+        <h1 className="text-[clamp(2rem,5.5vw,4.5rem)] leading-[1.06] font-black tracking-[-0.04em] text-balance">
+          Xưởng sáng tạo <span className="block text-[#ffdc76]">robot của em</span>
+        </h1>
+        <p className="mt-4 max-w-[30rem] text-sm leading-relaxed text-[#f5eaff] sm:text-base">Kéo thả khối lệnh, bật sáng đèn và lập trình cho robot chạy.</p>
+        <div className="mt-6 flex flex-wrap items-center gap-3">
           <QuickCreate />
+          <Link href="/templates" className="stem-hero-secondary"><Play className="size-4" aria-hidden /> Thử dự án mẫu</Link>
         </div>
-      </section>
+      </div>
+      <div className="studio-hero-art relative h-[12rem] sm:h-64 md:absolute md:inset-y-0 md:right-0 md:h-full md:w-[57%]">
+        <Image src="/stem-rover.webp" alt="" fill priority sizes="(min-width: 1280px) 700px, (min-width: 768px) 57vw, 100vw" className="object-cover object-[center_55%] md:object-[center_47%]" />
+      </div>
+    </section>
 
-      <section aria-labelledby="explore-title">
-        <h2 id="explore-title" className="mb-3 text-xl font-bold tracking-tight">Khám phá Studio</h2>
-        <div className="grid gap-3 md:grid-cols-3">
-          {studioPreview.map(({ route, description, tone }) => {
-            const { href, label, icon: Icon } = studioRoutes[route];
-            return (
-              <Link key={route} href={href} className="group rounded-2xl border border-border bg-card p-5 transition-colors hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring">
-                <span className={cn("mb-3 grid size-10 place-items-center rounded-lg", tone)}><Icon className="size-5" aria-hidden="true" /></span>
-                <h3 className="font-semibold group-hover:text-primary">{label}</h3>
-                <p className="mt-1 text-sm leading-6 text-muted-foreground">{description}</p>
-              </Link>
-            );
-          })}
-        </div>
-      </section>
+    <section aria-labelledby="explore-title" className="space-y-4">
+      <h2 id="explore-title" className="stem-section-title"><Blocks aria-hidden /> Em muốn làm gì?</h2>
+      <nav aria-label="Hoạt động STEM"><StudioTiles /></nav>
+    </section>
 
-      <RecentProjects />
-    </div>
-  );
+    <RecentProjects />
+
+    <section aria-labelledby="starter-title" className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="starter-title" className="stem-section-title"><Sparkles aria-hidden /> Thử thách đầu tiên</h2>
+        <Link href="/templates" className="stem-text-link">Tất cả mẫu <ArrowRight className="size-4" aria-hidden /></Link>
+      </div>
+      <TemplateGallery starterOnly />
+    </section>
+  </div>;
 }

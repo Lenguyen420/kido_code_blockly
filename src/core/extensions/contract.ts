@@ -1,4 +1,4 @@
-import type { toolboxBlock, toolboxCategory } from "@/core/blockly/toolbox-items";
+import type { toolboxCategory } from "@/core/blockly/toolbox-items";
 import type { Program } from "@/core/ir/program";
 import type { BoardId, JsonObject } from "@/types/studio";
 
@@ -21,10 +21,7 @@ export interface BundledExtension<Manifest extends ExtensionManifest, Plan, Hard
   manifest: Manifest;
   blocks: readonly { type: string }[];
   featureIds: readonly string[];
-  toolbox: {
-    base: readonly ReturnType<typeof toolboxCategory>[];
-    features: Record<string, readonly ReturnType<typeof toolboxBlock>[]>;
-  };
+  toolbox: ReturnType<typeof toolboxCategory>;
   generator(workspace: JsonObject): Plan;
   runtime: { prepareSimulation(workspace: JsonObject): Program; simulation: Simulation; hardware: Hardware };
 }

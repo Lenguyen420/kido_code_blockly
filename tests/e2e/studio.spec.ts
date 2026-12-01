@@ -29,8 +29,8 @@ test("kéo khối thật, chạy LED và giữ bản nháp Monaco sau tải lạ
   await page.getByRole("article").filter({ hasText: "Đèn LED nhấp nháy" }).getByRole("button", { name: "Dùng mẫu" }).click();
   await expect(page.getByRole("heading", { name: "Đèn LED nhấp nháy" })).toBeVisible();
   const navigation = page.getByRole("navigation", { name: "Điều hướng chính" });
-  await expect(navigation.getByRole("link", { name: "Dự án", exact: true })).toBeVisible();
-  await expect.poll(async () => (await navigation.boundingBox())?.width ?? Infinity).toBeLessThan(65);
+  await expect(navigation).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Quay lại", exact: true })).toHaveAttribute("href", "/templates");
   await expect(page.getByRole("button", { name: "Mở điều hướng" })).toHaveCount(0);
   const preview = page.getByRole("region", { name: "Mạch mô phỏng" });
   await expect(preview).toBeVisible();
@@ -182,10 +182,10 @@ test("Rover hiện đúng khối và khóa chạy thiết bị khi chưa kết n
   await board.getByLabel("Tên dự án").fill("Thử Rover");
   await board.getByRole("button", { name: "Tạo và mở trình lập trình" }).click();
   await expect(page.getByRole("heading", { name: "Thử Rover" })).toBeVisible();
-  await page.locator(".blocklyToolboxCategory").filter({ hasText: "Rover" }).click();
-  const flyout = page.locator(".blocklyToolboxFlyout");
-  await expect(flyout.getByText("dừng Rover")).toBeVisible();
-  await expect(flyout.getByText(/trong/)).toBeVisible();
+  await expect(page.getByRole("treeitem", { name: "Rover", exact: true })).toHaveCount(0);
+  for (const name of ["Chương trình", "Vòng lặp", "Logic", "Tính toán", "Văn bản", "Biến", "Đầu vào", "GPIO và LED"]) {
+    await expect(page.getByRole("treeitem", { name, exact: true })).toBeVisible();
+  }
 
   await page.evaluate(async () => {
     const projectId = location.pathname.split("/").at(-1)!;
@@ -236,24 +236,77 @@ test("tìm và thêm tiện ích ngay trong trình lập trình", async ({ page 
   await page.goto("/templates");
   await page.getByRole("article").filter({ hasText: "Đèn LED nhấp nháy" }).getByRole("button", { name: "Dùng mẫu" }).click();
   const open = page.getByRole("button", { name: "Khối lệnh mở rộng", exact: true });
+  const group = page.getByRole("treeitem", { name: "ESP32 DevKit V1", exact: true });
+  await expect(group).toHaveCount(0);
   await open.click();
   const dialog = page.getByRole("dialog", { name: "Khối lệnh mở rộng" });
   const search = dialog.getByRole("searchbox");
   await expect(search).toBeFocused();
   await search.fill("tri tuyet doi");
-  await expect(dialog.getByRole("heading", { name: "Toán mở rộng" })).toBeVisible();
-  await expect(dialog.getByRole("heading", { name: "Logic mở rộng" })).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Thêm Toán mở rộng" }).click();
-  await expect(dialog.getByRole("button", { name: "Bỏ Toán mở rộng" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Thư viện ESP32 DevKit V1" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Thư viện ESP32-S3" })).toHaveCount(0);
+  await expect(dialog.getByRole("heading", { name: "Thư viện Rover" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Thêm Thư viện ESP32 DevKit V1" }).click();
+  await expect(dialog.getByRole("button", { name: "Bỏ Thư viện ESP32 DevKit V1" })).toBeVisible();
   await page.keyboard.press("Escape");
-  const group = page.getByRole("treeitem", { name: "Toán mở rộng" });
   await group.click();
-  await expect(page.getByRole("option", { name: /trị tuyệt đối/ })).toBeVisible();
+  const flyout = page.getByRole("listbox", { name: "ESP32 DevKit V1 blocks" });
+  for (const section of ["PWM và servo", "Động cơ", "Wi-Fi và IoT mẫu", "Toán mở rộng", "Logic mở rộng"]) {
+    await expect(flyout.getByRole("option", { name: `${section}, heading`, exact: true })).toHaveCount(1);
+  }
+  await expect(flyout.getByRole("option", { name: /trị tuyệt đối/ })).toBeVisible();
   await page.reload();
   await expect(group).toBeVisible();
+  await open.click();
+  await dialog.getByRole("button", { name: "Bỏ Thư viện ESP32 DevKit V1" }).click();
+  await page.keyboard.press("Escape");
+  await expect(group).toHaveCount(0);
+  await expect(page.getByRole("treeitem", { name: "Tính toán", exact: true })).toBeVisible();
 });
 
-test("tìm và thêm nhóm phần cứng Rover trong toolbox", async ({ page }) => {
+test("thu gọn mô phỏng ESP32 và theo dõi USB trong trình lập trình", async ({ page }) => {
+  await page.addInitScript(() => {
+    const port = Object.assign(new EventTarget(), {
+      readable: new ReadableStream<Uint8Array>({ start(controller) {
+        window.addEventListener("kido-test-serial", (event) => {
+          controller.enqueue(new TextEncoder().encode((event as CustomEvent<string>).detail));
+        });
+      } }),
+      writable: new WritableStream<Uint8Array>(),
+      async open({ baudRate }: { baudRate: number }) {
+        if (baudRate !== 115200) throw new Error("Unexpected baud rate");
+      },
+      async close() {},
+    });
+    Object.defineProperty(navigator, "serial", { value: { requestPort: async () => port } });
+  });
+  await page.goto("/templates");
+  await page.getByRole("article").filter({ hasText: "Đèn LED nhấp nháy" }).getByRole("button", { name: "Dùng mẫu" }).click();
+  const simulation = page.getByRole("region", { name: "Mạch mô phỏng" });
+  const workspace = page.getByLabel("Không gian khối lệnh Blockly");
+  await expect(simulation).toBeVisible();
+  const original = (await workspace.boundingBox())!.width;
+  await page.getByRole("button", { name: "Thu gọn bảng mô phỏng" }).click();
+  await expect(simulation).toBeHidden();
+  await expect.poll(async () => (await workspace.boundingBox())?.width ?? 0).toBeGreaterThan(original + 200);
+  await page.getByRole("button", { name: "Mở bảng mô phỏng" }).click();
+  await expect(simulation).toBeVisible();
+
+  const usb = page.getByRole("region", { name: "Thiết bị thật" });
+  await page.getByRole("button", { name: "Thiết bị USB" }).click();
+  await expect(usb.getByRole("heading", { name: "ESP32 DevKit V1 · USB" })).toBeVisible();
+  await usb.getByRole("button", { name: "Kết nối USB", exact: true }).click();
+  await expect(usb.getByRole("status")).toHaveText("USB đã kết nối");
+  await page.getByRole("button", { name: "Mở mô phỏng", exact: true }).click();
+  await expect(simulation).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("kido-test-serial", { detail: "ESP32 ready\n" })));
+  await page.getByRole("button", { name: "Thiết bị USB" }).click();
+  await expect(usb.getByText("RX ESP32 ready")).toBeVisible();
+  await usb.getByRole("button", { name: "Ngắt kết nối" }).click();
+  await expect(usb.getByRole("status")).toHaveText("Chưa kết nối");
+});
+
+test("cài một lần để mở toàn bộ khối Rover trong một nhóm", async ({ page }) => {
   await page.goto("/boards");
   const board = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Yolo:Bit Rover" }) });
   await board.getByRole("button", { name: "Tạo dự án với bo mạch này" }).click();
@@ -261,22 +314,13 @@ test("tìm và thêm nhóm phần cứng Rover trong toolbox", async ({ page }) 
   await board.getByRole("button", { name: "Tạo và mở trình lập trình" }).click();
   await page.getByRole("button", { name: "Khối lệnh mở rộng", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Khối lệnh mở rộng" });
-  const query = dialog.getByRole("searchbox");
-  const examples = [
-    { search: "di lui", label: "Di chuyển Rover", blocks: [/lùi với tốc độ/, /rẽ trái/, /rẽ phải/] },
-    { search: "servo", label: "Servo Rover", blocks: [/đặt servo/] },
-    { search: "neopixel", label: "LED RGB Rover", blocks: [/đặt LED RGB/] },
-    { search: "do duong", label: "Cảm biến Rover", blocks: [/khoảng cách/, /mắt dò đường/] },
-  ];
-  for (const example of examples) {
-    await query.fill(example.search);
-    await dialog.getByRole("button", { name: "Thêm " + example.label }).click();
-  }
+  await dialog.getByRole("searchbox").fill("hong ngoai");
+  await dialog.getByRole("button", { name: "Thêm Thư viện Rover" }).click();
   await page.keyboard.press("Escape");
-  for (const example of examples) {
-    await page.getByRole("treeitem", { name: example.label }).click();
-    const flyout = page.getByRole("listbox", { name: example.label + " blocks" });
-    for (const block of example.blocks) await expect(flyout.getByRole("option", { name: block })).toBeVisible();
+  await page.getByRole("treeitem", { name: "Rover", exact: true }).click();
+  const flyout = page.getByRole("listbox", { name: "Rover blocks" });
+  for (const name of [/tốc độ bánh trái/, /lưu tỉ lệ tốc độ/, /quay servo 360/, /giá trị mắt dò đường/, /đặt màu từng LED RGB/, /khi nhận mã hồng ngoại/]) {
+    await expect(flyout.getByRole("option", { name })).toHaveCount(1);
   }
 });
 
@@ -311,29 +355,35 @@ test("lọc bo mạch và thêm hoặc gỡ cả thư viện Rover", async ({ pa
   await page.goto("/extensions");
   await page.getByLabel("Bo mạch tương thích").selectOption("esp32-s3");
   await expect(page.getByRole("heading", { name: "Thư viện Rover" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "PWM và servo" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Thư viện ESP32-S3" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Thư viện ESP32 DevKit V1" })).toHaveCount(0);
   await page.getByLabel("Bo mạch tương thích").selectOption("yolobit-rover");
+  await expect(page.locator('main a[href*="github.com"]')).toHaveCount(0);
+  const search = page.getByPlaceholder("Tìm theo tên hoặc chức năng");
+  await search.fill("https://github.com/AITT-VN/yolobit_extension_rover.git");
+  await expect(page.getByText("Không tìm thấy tiện ích phù hợp.")).toBeVisible();
+  await search.fill("Thư viện Rover");
   await page.getByRole("button", { name: "Thêm Thư viện Rover" }).click();
   await page.goto("/boards");
   const board = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Yolo:Bit Rover" }) });
   await board.getByRole("button", { name: "Tạo dự án với bo mạch này" }).click();
   await board.getByLabel("Tên dự án").fill("Dự án thư viện Rover");
   await board.getByRole("button", { name: "Tạo và mở trình lập trình" }).click();
-  await page.getByRole("treeitem", { name: "Lập trình Rover" }).click();
-  const flyout = page.getByRole("listbox", { name: "Lập trình Rover blocks" });
-  const repeat = flyout.getByRole("option", { name: /lặp/i });
-  await expect(repeat).toBeVisible();
-  const from = (await repeat.boundingBox())!;
+  await page.getByRole("treeitem", { name: "Rover", exact: true }).click();
+  const flyout = page.getByRole("listbox", { name: "Rover blocks" });
+  const stop = flyout.getByRole("option", { name: /dừng Rover/i });
+  await expect(stop).toBeVisible();
+  const from = (await stop.boundingBox())!;
   await page.mouse.move(from.x + 15, from.y + 14);
   await page.mouse.down();
   await page.mouse.move(from.x + 400, from.y + 54, { steps: 12 });
   await page.mouse.up();
-  await expect(page.locator(".blocklySvg").getByText(/lặp/i).first()).toBeVisible();
+  await expect(page.locator(".blocklySvg").getByText("dừng Rover", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Khối lệnh mở rộng", exact: true }).click();
   await page.getByRole("button", { name: "Bỏ Thư viện Rover" }).click();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("treeitem", { name: "Lập trình Rover" })).toHaveCount(0);
-  await expect(page.getByRole("treeitem", { name: "Rover", exact: true })).toBeVisible();
-  await expect(page.locator(".blocklySvg").getByText(/lặp/i).first()).toBeVisible();
+  await expect(page.getByRole("treeitem", { name: "Rover", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("treeitem", { name: "Vòng lặp", exact: true })).toBeVisible();
+  await expect(page.locator(".blocklySvg").getByText("dừng Rover", { exact: true })).toBeVisible();
   await expect(page.locator(".blocklySvg").getByText("khi bắt đầu", { exact: true })).toBeVisible();
 });

@@ -1,20 +1,26 @@
 import type { BlockGroup } from "./theme";
+import type * as Blockly from "blockly";
 
 export const standardBlockTypes = [
   "math_number", "logic_boolean", "text", "math_arithmetic", "logic_compare",
   "logic_operation", "logic_negate", "controls_repeat_ext", "controls_if",
 ] as const;
 
-export const toolboxBlock = (type: string, inputs?: object, extraState?: object) => ({ kind: "block", type, inputs, extraState });
+export const toolboxBlock = (type: string, inputs?: Blockly.utils.toolbox.BlockInfo["inputs"], extraState?: object) =>
+  ({ kind: "block", type, inputs, extraState });
 const shadow = (type: string, field: string, value: string | number) => ({ shadow: { type, fields: { [field]: value } } });
 export const numberShadow = (value: number) => shadow("math_number", "NUM", value);
 export const booleanShadow = (value = true) => shadow("logic_boolean", "BOOL", value ? "TRUE" : "FALSE");
 
-export function toolboxCategory(name: string, categorystyle: BlockGroup, contents: ReturnType<typeof toolboxBlock>[]) {
+export function toolboxCategory(name: string, categorystyle: BlockGroup, contents: Blockly.utils.toolbox.FlyoutItemInfo[]) {
   return {
     kind: "category", name, categorystyle, contents,
     cssconfig: { icon: "studio-category-icon-" + categorystyle },
   };
+}
+
+export function toolboxSection(text: string, blocks: ReturnType<typeof toolboxBlock>[]): Blockly.utils.toolbox.FlyoutItemInfo[] {
+  return [{ kind: "label", text, id: undefined }, ...blocks];
 }
 
 export const sharedBlocks = {

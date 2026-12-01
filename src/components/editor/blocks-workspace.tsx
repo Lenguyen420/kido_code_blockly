@@ -38,7 +38,7 @@ export function BlocksWorkspace({ initial, onChange, blockError, tools, board, s
       toolbox: toolbox(firstToolbox.current, board), theme: firstTheme.current, renderer: "zelos", horizontalLayout, sounds: false, media: "/blockly-media/",
       move: { scrollbars: true, drag: true, wheel: false },
       zoom: { wheel: true, startScale: compact ? 0.76 : 0.9, minScale: 0.3, maxScale: 1.8 },
-      grid: { spacing: 28, length: 2, colour: darkBlocklyTheme === firstTheme.current ? "#394f70" : "#afbfdf", snap: false },
+      grid: { spacing: 28, length: 2, colour: darkBlocklyTheme === firstTheme.current ? "#65537d" : "#c4b8dc", snap: false },
     });
     workspace.current = instance;
     let loadError = "";
@@ -82,14 +82,14 @@ export function BlocksWorkspace({ initial, onChange, blockError, tools, board, s
   useEffect(() => { workspace.current?.highlightBlock(blockError ?? null); }, [blockError]);
 
   return <div className="flex min-w-0 flex-1 flex-col">
-    <div className="space-y-2 border-b border-border bg-linear-to-r from-indigo-50 via-sky-50 to-cyan-50 px-3 py-2.5 dark:from-indigo-950/55 dark:via-slate-900 dark:to-sky-950/55">
+    <div className="space-y-1.5 border-b border-border bg-muted px-3 py-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         {tools}
-        <Button variant="outline" className="min-h-11 border-indigo-200 bg-white text-indigo-800 hover:bg-indigo-100 dark:border-indigo-400/30 dark:bg-indigo-950 dark:text-indigo-100 dark:hover:bg-indigo-900" aria-haspopup="dialog" onClick={() => {
+        <Button variant="outline" className="min-h-11 rounded-xl text-primary" aria-haspopup="dialog" onClick={() => {
           setShowCatalog(true);
           extensionDialog.current?.showModal();
         }}><Plus /> Khối lệnh mở rộng</Button>
-        <div role="toolbar" aria-label="Công cụ khối lệnh" className="ml-auto flex flex-wrap gap-0.5 [&_button]:size-11 [&_button:hover]:bg-indigo-100 dark:[&_button:hover]:bg-indigo-900">
+        <div role="toolbar" aria-label="Công cụ khối lệnh" className="ml-auto flex flex-wrap gap-0.5 [&_button]:size-11 [&_button:hover]:bg-card">
           <Button variant="ghost" size="icon" aria-label="Hoàn tác" onClick={() => workspace.current?.undo(false)}><Undo2 /></Button>
           <Button variant="ghost" size="icon" aria-label="Làm lại" onClick={() => workspace.current?.undo(true)}><Redo2 /></Button>
           <Button variant="ghost" size="icon" aria-label="Phóng to" onClick={() => workspace.current?.zoomCenter(1)}><ZoomIn /></Button>
@@ -97,8 +97,8 @@ export function BlocksWorkspace({ initial, onChange, blockError, tools, board, s
           <Button variant="ghost" size="icon" aria-label="Vừa màn hình" onClick={() => workspace.current?.zoomToFit()}><Maximize2 /></Button>
         </div>
       </div>
-      <p className="flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
-        <Hand className="size-4 shrink-0 text-indigo-600 dark:text-indigo-300" aria-hidden />
+      <p className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
+        <Hand className="size-4 shrink-0 text-primary" aria-hidden />
         Chọn nhóm, rồi kéo khối vào vùng lưới.
       </p>
     </div>

@@ -1,5 +1,6 @@
-import { ProgramError, validateProgram } from "@/core/ir/program";
-import type { Expr, Statement } from "@/core/ir/program";
+import { ProgramError, roverDirections, validateProgram } from "@/core/ir/program";
+import type { Expr, Program, Statement } from "@/core/ir/program";
+import { roverRemoteCodes } from "@/core/extensions/rover/remote";
 import type { JsonObject, JsonValue } from "@/types/studio";
 import { standardIfElseCount } from "./workspace-schema";
 
@@ -20,6 +21,21 @@ function roverIndex(block: JsonObject, name: string, fallback: string) {
   const index = value === undefined ? fallback : value;
   if (typeof index !== "string" || !/^\d$/.test(index)) throw new ProgramError("Chỉ số cổng Rover không hợp lệ.", blockId(block));
   return Number(index);
+}
+function roverNumber(block: JsonObject, name: string, fallback: number) {
+  const value = field(block, name) ?? fallback;
+  if (typeof value !== "number" || !Number.isFinite(value)) throw new ProgramError("Giá trị Rover phải là số.", blockId(block));
+  return value;
+}
+function roverColor(block: JsonObject, name: string, fallback: string) {
+  const color = field(block, name) ?? fallback;
+  if (typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color)) throw new ProgramError("Màu LED Rover cần có dạng #RRGGBB.", blockId(block));
+  return color;
+}
+function remoteCode(block: JsonObject) {
+  const button = field(block, "BUTTON") ?? "A";
+  if (typeof button !== "string" || !Object.hasOwn(roverRemoteCodes, button)) throw new ProgramError("Nút hồng ngoại không hợp lệ.", blockId(block));
+  return roverRemoteCodes[button as keyof typeof roverRemoteCodes];
 }
 const outputPin = (block: JsonObject) => Number(field(block, "PIN") ?? 2);
 const isDisabled = (block: JsonObject) => block.enabled === false || Array.isArray(block.disabledReasons) && block.disabledReasons.length > 0;
@@ -52,6 +68,20 @@ function expression(block: JsonObject, depth: number): Expr {
     case "kido_variable": return { kind: "variable", name: String(field(block, "NAME") ?? "v1"), blockId: id };
     case "kido_rover_distance": return { kind: "roverDistance", blockId: id };
     case "kido_rover_line": return { kind: "roverLine", index: roverIndex(block, "INDEX", "1"), blockId: id };
+    case "kido_rover_line_value": return { kind: "roverLineValue", index: roverIndex(block, "INDEX", "1"), blockId: id };
+    case "kido_rover_ir_button": return { kind: "number", value: remoteCode(block), blockId: id };
+    case "kido_rover_ir_received": return { kind: "roverIrReceived", code: remoteCode(block), blockId: id };
+    case "kido_rover_line_pattern": {
+      const [s1, s2, s3, s4] = [1, 2, 3, 4].map((index) => roverIndex(block, "S" + index, "1"));
+      return { kind: "roverLinePattern", pattern: [s1, s2, s3, s4], blockId: id };
+    }
+    case "kido_rover_distance_check": {
+      const { OP: op = "LT", CM: cm = 10 } = object(block.fields) ?? {};
+      if ((op !== "LT" && op !== "GT" && op !== "EQ") || typeof cm !== "number" || !Number.isFinite(cm) || cm < 0 || cm > 400) {
+        throw new ProgramError("Chọn phép so sánh và khoảng cách từ 0 đến 400 cm.", id);
+      }
+      return { kind: "compare", op, left: { kind: "roverDistance", blockId: id }, right: number(cm), blockId: id };
+    }
     case "kido_sensor": return { kind: "light", blockId: id };
     case "kido_gpio_read": return { kind: "read", pin: outputPin(block), blockId: id };
     case "kido_math": return { kind: "math", op: String(field(block, "OP") ?? "ADD"), left: get("A"), right: get("B"), blockId: id };
@@ -78,13 +108,18 @@ function statements(first: JsonObject | undefined, depth: number): Statement[] {
     const body = (key: string) => statements(branch(block, key), depth + 1);
     switch (block.type) {
       case "kido_rover_forward": case "kido_rover_timed":
+      case "kido_rover_move": case "kido_rover_move_timed":
       case "kido_rover_backward": case "kido_rover_left": case "kido_rover_right": {
         const directions = { kido_rover_backward: "backward", kido_rover_left: "turn_left", kido_rover_right: "turn_right" } as const;
-        const direction = block.type === "kido_rover_forward" || block.type === "kido_rover_timed" ? "forward" : directions[block.type];
+        const selected = block.type === "kido_rover_move" || block.type === "kido_rover_move_timed"
+          ? field(block, "DIRECTION") ?? "forward"
+          : block.type === "kido_rover_forward" || block.type === "kido_rover_timed" ? "forward" : directions[block.type];
+        const direction = roverDirections.find((item) => item === selected);
+        if (!direction) throw new ProgramError("Hướng di chuyển Rover không hợp lệ.", id);
         const { SPEED: speed = 30, SECONDS: seconds = 1 } = object(block.fields) ?? {};
         if (typeof speed !== "number") throw new ProgramError("Tốc độ Rover phải là số.", id);
         let ms: number | undefined;
-        if (block.type === "kido_rover_timed") {
+        if (block.type === "kido_rover_timed" || block.type === "kido_rover_move_timed") {
           if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0.001 || seconds > 60) {
             throw new ProgramError("Thời gian Rover phải trong khoảng 0,001–60 giây.", id);
           }
@@ -99,12 +134,33 @@ function statements(first: JsonObject | undefined, depth: number): Statement[] {
         result.push({ kind: "roverServo", port: roverIndex(block, "PORT", "1"), angle, blockId: id });
         break;
       }
-      case "kido_rover_rgb": {
-        const { COLOR: color = "#33CCFF" } = object(block.fields) ?? {};
-        if (typeof color !== "string") throw new ProgramError("Màu LED Rover cần có dạng #RRGGBB.", id);
-        result.push({ kind: "roverRgb", index: roverIndex(block, "INDEX", "0"), color, blockId: id });
+      case "kido_rover_servo360":
+        result.push({ kind: "roverServo360", port: roverIndex(block, "PORT", "1"), speed: roverNumber(block, "SPEED", 0), blockId: id });
+        break;
+      case "kido_rover_speed_ratio": case "kido_rover_save_ratio":
+        result.push({ kind: "roverSpeedRatio", left: roverNumber(block, "LEFT", 1), right: roverNumber(block, "RIGHT", 1),
+          save: block.type === "kido_rover_save_ratio", blockId: id });
+        break;
+      case "kido_rover_ir_clear": result.push({ kind: "roverIrClear", blockId: id }); break;
+      case "kido_rover_wheels": {
+        const { LEFT: left = 30, RIGHT: right = 30 } = object(block.fields) ?? {};
+        if (typeof left !== "number" || typeof right !== "number") throw new ProgramError("Tốc độ bánh xe phải là số.", id);
+        result.push({ kind: "roverWheels", left, right, blockId: id });
         break;
       }
+      case "kido_rover_white_led":
+        result.push({ kind: "roverWhiteLed", index: roverIndex(block, "INDEX", "0"), state: roverIndex(block, "STATE", "1"), blockId: id });
+        break;
+      case "kido_rover_rgb": case "kido_rover_rgb_all": {
+        const index = block.type === "kido_rover_rgb_all" ? 0 : roverIndex(block, "INDEX", "0");
+        result.push({ kind: "roverRgb", index, color: roverColor(block, "COLOR", "#33CCFF"), blockId: id });
+        break;
+      }
+      case "kido_rover_rgb_array":
+        for (let index = 1; index <= 6; index++) {
+          result.push({ kind: "roverRgb", index, color: roverColor(block, "COLOR" + index, "#000000"), blockId: id });
+        }
+        break;
       case "kido_rover_stop": result.push({ kind: "roverStop", blockId: id }); break;
       case "kido_rover_delay": {
         const { MS: ms = 1000 } = object(block.fields) ?? {};
@@ -164,15 +220,17 @@ export function workspaceToProgram(workspace: JsonObject, rover = false) {
   if (root !== undefined && !Array.isArray(root)) throw new ProgramError("Workspace Blockly không hợp lệ.");
   const startup: Statement[] = [];
   const forever: Statement[] = [];
+  const events: NonNullable<Program["events"]> = [];
   for (const value of root ?? []) {
     const block = object(value);
     if (!block || isDisabled(block)) continue;
-    if (rover && block.type === "kido_forever" && !branch(block, "BODY")) continue;
-    if (rover && block.type !== "kido_start") {
-      throw new ProgramError("Hãy gắn các khối Rover vào bên trong khối “khi bắt đầu”.", blockId(block));
-    }
     if (block.type === "kido_start") startup.push(...statements(branch(block, "BODY"), 0));
-    if (block.type === "kido_forever") forever.push(...statements(branch(block, "BODY"), 0));
+    else if (block.type === "kido_forever") forever.push(...statements(branch(block, "BODY"), 0));
+    else if (block.type === "kido_rover_ir_event" && rover) {
+      events.push({ variable: String(field(block, "VARIABLE") ?? "v1"), body: statements(branch(block, "BODY"), 0), blockId: blockId(block) });
+    } else if (rover || block.type === "kido_rover_ir_event") {
+      throw new ProgramError(rover ? "Hãy gắn khối Rover vào “khi bắt đầu”, “lặp mãi” hoặc sự kiện hồng ngoại." : "Khối hồng ngoại Rover cần dự án Yolo:Bit Rover.", blockId(block));
+    }
   }
-  return validateProgram({ version: 1, startup, forever });
+  return validateProgram({ version: 1, startup, forever, ...(events.length ? { events } : {}) });
 }

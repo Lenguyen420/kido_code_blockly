@@ -5,8 +5,9 @@ import type { BoardId } from "@/types/studio";
 
 import type { BlockGroup } from "./theme";
 import type { ExtensionId } from "@/core/extensions/catalog";
-import { extensionForBoard, extensionToolbox, managedBlockDefinitions } from "@/core/extensions/manager";
+import { extensionToolbox, managedBlockDefinitions } from "@/core/extensions/manager";
 import { booleanShadow as truth, numberShadow as numeric, sharedBlocks, toolboxBlock as block, toolboxCategory as category } from "./toolbox-items";
+import { RoverColorField } from "./rover-color-field";
 
 const pin = { type: "field_number", name: "PIN", value: 2, min: 0, max: 48, precision: 1 };
 const value = (name: string, check?: string) => ({ type: "input_value", name, check });
@@ -22,6 +23,7 @@ let initialized = false;
 export function registerBlocks() {
   if (initialized) return;
   Blockly.setLocale(Object.fromEntries(Object.entries(vi).filter((entry): entry is [string, string] => typeof entry[1] === "string")));
+  Blockly.fieldRegistry.register("kido_field_rover_color", RoverColorField);
   Blockly.common.defineBlocksWithJsonArray([
     ...managedBlockDefinitions,
     // Legacy Kido definitions keep existing projects and templates editable.
@@ -61,8 +63,6 @@ export function registerBlocks() {
 
 export function toolbox(extensions: readonly ExtensionId[], board: BoardId): Blockly.utils.toolbox.ToolboxDefinition {
   const extra = extensionToolbox(extensions, board);
-  const library = extensionForBoard(board);
-  if (library) return { kind: "categoryToolbox", contents: [...library.toolbox.base, ...extra] };
   return { kind: "categoryToolbox", contents: [
     category("Chương trình", "program", [block("kido_start"), block("kido_delay", { MS: numeric(500) }), block("kido_wait_seconds", { SECONDS: numeric(1) })]),
     category("Vòng lặp", "loops", [block("kido_forever"), sharedBlocks.repeat]),

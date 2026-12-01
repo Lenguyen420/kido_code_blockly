@@ -6,6 +6,7 @@ export const textLanguageLabels = { javascript: "JavaScript", python: "Python", 
 export const textExtensions = { javascript: "js", python: "py", cpp: "cpp" };
 
 export function generateCode(program: Program, language: TextLanguage, board: BoardId) {
+  if (program.events?.length) throw new ProgramError("Khối hồng ngoại Rover cần dự án Yolo:Bit Rover.", program.events[0].blockId);
   const python = language === "python";
   const cpp = language === "cpp";
   const sensorPin = board === "esp32-s3" ? 4 : 34;
@@ -17,7 +18,7 @@ export function generateCode(program: Program, language: TextLanguage, board: Bo
       case "number": case "variable": return node.kind === "number" ? String(node.value) : node.name;
       case "boolean": return bool(node.value);
       case "text": return JSON.stringify(node.value);
-      case "roverDistance": case "roverLine":
+      case "roverDistance": case "roverLine": case "roverLineValue": case "roverLinePattern": case "roverIrReceived":
         throw new ProgramError("Khối Rover cần dự án Yolo:Bit Rover.", node.blockId);
       case "light": return python ? "light_percent()" : cpp ? "lightPercent()" : "studio.lightPercent()";
       case "read": return python ? "Pin(" + node.pin + ").value() == 1" : cpp ? "digitalRead(" + node.pin + ") == HIGH" : "studio.digitalRead(" + node.pin + ")";
@@ -83,7 +84,7 @@ export function generateCode(program: Program, language: TextLanguage, board: Bo
           emit(fn + "(" + node.reversePin + ", " + max + "(" + (cpp ? "0.0" : "0") + ", -" + speed + "))" + end);
           break;
         }
-        case "roverMove": case "roverStop": case "roverServo": case "roverRgb":
+        case "roverMove": case "roverStop": case "roverServo": case "roverServo360": case "roverSpeedRatio": case "roverRgb": case "roverWheels": case "roverWhiteLed": case "roverIrClear":
           throw new ProgramError("Khối Rover cần dự án Yolo:Bit Rover.", node.blockId);
         case "wifi":
           emit((python ? "print" : cpp ? "Serial.println" : "studio.log") + '("Wi-Fi demo: on")' + end);

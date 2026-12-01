@@ -1,19 +1,14 @@
-import { sharedBlocks, toolboxBlock, toolboxCategory } from "@/core/blockly/toolbox-items";
-import type { RoverFeatureId } from "./manifest";
-import { roverBlocks, roverLightBlocks, roverMovementBlocks, roverSensorBlocks, roverServoBlocks } from "./blocks";
+import { toolboxBlock, toolboxCategory, toolboxSection } from "@/core/blockly/toolbox-items";
+import { roverLightBlocks, roverMovementBlocks, roverRemoteBlocks, roverSensorBlocks, roverServoBlocks } from "./blocks";
 
-const blocks = (definitions: { type: string }[]) => definitions.map(({ type }) => toolboxBlock(type));
+function section(text: string, definitions: { type: string }[]) {
+  return toolboxSection(text, definitions.map(({ type }) => toolboxBlock(type)));
+}
 
-export const roverToolbox = {
-  base: [
-    toolboxCategory("Chương trình", "program", [toolboxBlock("kido_start")]),
-    toolboxCategory("Rover", "drive", blocks(roverBlocks)),
-  ],
-  features: {
-    "rover-movement": blocks(roverMovementBlocks),
-    "rover-servo": blocks(roverServoBlocks),
-    "rover-rgb": blocks(roverLightBlocks),
-    "rover-sensors": [...blocks(roverSensorBlocks), sharedBlocks.condition, sharedBlocks.compare, sharedBlocks.log],
-    "rover-flow": [sharedBlocks.repeat, sharedBlocks.log],
-  } satisfies Record<RoverFeatureId, ReturnType<typeof toolboxBlock>[]>,
-} as const;
+export const roverToolbox = toolboxCategory("Rover", "drive", [
+  ...section("Di chuyển", roverMovementBlocks),
+  ...section("Servo", roverServoBlocks),
+  ...section("Cảm biến", roverSensorBlocks),
+  ...section("Đèn LED", roverLightBlocks),
+  ...section("Điều khiển hồng ngoại", roverRemoteBlocks),
+]);

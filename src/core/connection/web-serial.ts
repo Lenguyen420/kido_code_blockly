@@ -44,7 +44,7 @@ export class WebSerialConnection extends EventTarget {
   private cancelOpen = false;
   private encoder = new TextEncoder();
 
-  constructor(private readonly events: SerialEvents) { super(); }
+  constructor(private readonly events: SerialEvents, private readonly lostConnectionNote = "") { super(); }
 
   get signal() { return this.lifetime.signal; }
   get connected() { return this.status === "connected"; }
@@ -128,9 +128,7 @@ export class WebSerialConnection extends EventTarget {
     return this.closing;
   }
 
-  private onDisconnect = () => {
-    void this.disconnect("Đã mất kết nối USB. Chưa xác nhận Rover đã dừng.");
-  };
+  private onDisconnect = () => { void this.disconnect("Đã mất kết nối USB." + this.lostConnectionNote); };
 
   private setStatus(status: SerialStatus, error?: string) {
     this.status = status;
@@ -152,7 +150,7 @@ export class WebSerialConnection extends EventTarget {
     } catch (failure) {
       error = serialError(failure);
     } finally {
-      if (this.connected) void this.disconnect(error + " Chưa xác nhận Rover đã dừng.");
+      if (this.connected) void this.disconnect(error + this.lostConnectionNote);
     }
   }
 }

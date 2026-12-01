@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { firstMotorTest, generateRoverProgram } from "@/core/extensions/rover/generator";
 import { missingRoverApis, readRoverCapabilities, requireDeviceOutput, verifyRover } from "@/core/extensions/rover/adapter";
 import { MicroPythonRepl } from "@/core/micropython/repl";
+import { runProgram } from "@/core/runtime/interpreter";
 import type { JsonObject } from "@/types/studio";
 
 function workspace(...blocks: JsonObject[]): JsonObject {
@@ -35,6 +36,8 @@ describe("Rover MicroPython", () => {
       { type: "kido_rover_servo", fields: { PORT: "1", ANGLE: 181 } },
       { type: "kido_rover_rgb", fields: { INDEX: "7", COLOR: "#000000" } },
       { type: "kido_rover_rgb", fields: { INDEX: "0", COLOR: "blue" } },
+      { type: "kido_rover_wheels", fields: { LEFT: -101 } },
+      { type: "kido_rover_white_led", fields: { INDEX: "3" } },
       { type: "kido_gpio_mode" },
     ];
     for (const block of invalid) {
@@ -135,6 +138,81 @@ it("tracks every OhStem API used by the generated program, including nested sens
   ]);
 });
 
+it("generates and simulates the AITT-VN wheel and white LED blocks", async () => {
+  const plan = generateRoverProgram(workspace(
+    { type: "kido_rover_wheels", fields: { LEFT: -20, RIGHT: 35 } },
+    { type: "kido_rover_white_led", fields: { INDEX: "2", STATE: "0" } },
+  ));
+  expect(plan.source).toContain("rover.set_wheel_speed(-20, 35)\n    rover.show_led(2, 0)");
+  expect(plan.moves).toBe(true);
+  expect(plan.required).toEqual(["set_wheel_speed", "show_led"]);
+  expect(generateRoverProgram(workspace({ type: "kido_rover_wheels", fields: { LEFT: 0, RIGHT: 0 } })).moves).toBe(false);
+
+  const log = vi.fn();
+  await runProgram(plan.program, { signal: new AbortController().signal, log, light: () => 0, write: vi.fn() });
+  expect(log.mock.calls).toEqual([
+    ["Rover mô phỏng: bánh trái -20%, bánh phải 35%."],
+    ["Rover mô phỏng: đèn trắng bên phải → tắt."],
+    ["Rover mô phỏng: dừng."],
+  ]);
+});
+
+it("generates the Rover sensor conditions and rejects invalid values", () => {
+  const condition = (block: JsonObject): JsonObject => ({ type: "kido_if", inputs: { TEST: { block } } });
+  const pattern = { type: "kido_rover_line_pattern", fields: { S1: "0", S4: "0" } };
+  const distance = { type: "kido_rover_distance_check", fields: { OP: "GT", CM: 12.5 } };
+  const plan = generateRoverProgram(workspace(condition(pattern), condition(distance)));
+  expect(plan.source).toContain("if (rover.read_line_sensors() == (0, 1, 1, 0)):");
+  expect(plan.source).toContain("if (rover.ultrasonic.distance_cm() > 12.5):");
+  expect(plan.required).toEqual(["read_line_pattern", "distance_cm"]);
+  expect(() => generateRoverProgram(workspace(condition({ ...pattern, fields: { S2: "2" } })))).toThrow();
+  expect(() => generateRoverProgram(workspace(condition({ ...distance, fields: { CM: -1 } })))).toThrow();
+});
+
+it("generates Rover calibration, timed turns, servo 360 and individually colored LEDs", () => {
+  const plan = generateRoverProgram(workspace(
+    { type: "kido_rover_speed_ratio", fields: { LEFT: 0.75, RIGHT: 1 } },
+    { type: "kido_rover_save_ratio" },
+    { type: "kido_rover_move_timed", fields: { DIRECTION: "turn_left", SPEED: 25, SECONDS: 0.5 } },
+    { type: "kido_rover_servo360", fields: { PORT: "2", SPEED: -20 } },
+    { type: "kido_rover_rgb_all", fields: { COLOR: "#ff0000" } },
+    { type: "kido_rover_rgb_array", fields: { COLOR1: "#00ff00", COLOR6: "#0000ff" } },
+  ));
+  expect(plan.savesRatio).toBe(true);
+  expect(plan.moves).toBe(true);
+  expect(plan.source).toContain("rover.speed_ratio(0.75, 1)\n    rover.save_speed_ratio(1, 1)");
+  expect(plan.source).toContain("rover.turn_left(25)\n    time.sleep_ms(500)");
+  expect(plan.source).toContain("rover.servo360_write(2, -20)");
+  expect(plan.source).toContain("rover.show_rgb_led(0, (255, 0, 0))");
+  expect(plan.source).toContain("rover.show_rgb_led(1, (0, 255, 0))");
+  expect(plan.source).toContain("rover.show_rgb_led(6, (0, 0, 255))");
+  expect(plan.required).toEqual(["speed_ratio", "save_speed_ratio", "turn_left", "servo360_write", "show_rgb_led"]);
+  expect(plan.cleanup).toBe("rover.stop()\nrover.servo360_write(2, 0)");
+  expect(plan.source).toContain("finally:\n    rover.stop()\n    rover.servo360_write(2, 0)");
+});
+
+it("generates an IR handler and the common forever loop with a hardware deadline", async () => {
+  const program: JsonObject = { blocks: { languageVersion: 0, blocks: [
+    { type: "kido_forever", inputs: { BODY: { block: { type: "kido_rover_stop" } } } },
+    { type: "kido_rover_ir_event", id: "handler", fields: { VARIABLE: "v2" }, inputs: { BODY: { block: {
+      type: "kido_if", inputs: {
+        TEST: { block: { type: "kido_rover_ir_received", fields: { BUTTON: "A" } } },
+        THEN: { block: { type: "kido_log", inputs: { VALUE: { block: { type: "kido_rover_ir_button", fields: { BUTTON: "UP" } } } } } },
+      }, next: { block: { type: "kido_rover_ir_clear" } },
+    } } } },
+  ] } };
+  const plan = generateRoverProgram(program);
+  expect(plan.required).toEqual(["ir_receiver"]);
+  expect(plan.source).toContain("_kido_deadline = time.ticks_add(time.ticks_ms(), 60000)");
+  expect(plan.source).toContain("while _kido_remaining() > 0:");
+  expect(plan.source).toContain("_kido_event_code = v2 = _kido_code");
+  expect(plan.source).toContain("else rover_ir_rx.get_code()) == 69");
+  expect(plan.source).toContain("_kido_log(64)");
+  expect(plan.cleanup).toBe("rover.stop()\nrover_ir_rx.stop()");
+  await expect(runProgram(plan.program, { signal: new AbortController().signal, log: vi.fn(), light: () => 0, write: vi.fn() }))
+    .rejects.toMatchObject({ blockId: "handler" });
+});
+
 it("verifies optional APIs without calling actuators", async () => {
   const execute = vi.fn(async (source: string) => {
     if (source.includes("KIDO_OK")) return { stdout: "KIDO_OK\r\n", stderr: "" };
@@ -143,7 +221,8 @@ it("verifies optional APIs without calling actuators", async () => {
   });
   expect(await verifyRover({ enter: vi.fn(), execute })).toEqual(["backward", "distance_cm"]);
   const probe = execute.mock.calls[1][0];
-  expect(probe).not.toMatch(/rover\.(forward|backward|turn_left|turn_right|servo_write|show_rgb_led)\(/);
+  expect(probe).not.toMatch(/rover\.(forward|backward|turn_left|turn_right|servo_write|show_rgb_led|set_wheel_speed|show_led)\(/);
+  expect(probe).toContain("pattern = rover.read_line_sensors()");
   expect(probe).toContain("rover.ultrasonic.distance_cm()");
   expect(probe).toContain("getattr(rover, 'pcf', None) is not None");
   expect(() => readRoverCapabilities({ stdout: "nonce:servo_write\r\n", stderr: "" }, "nonce")).toThrow();

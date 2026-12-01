@@ -7,11 +7,14 @@ export const roverStop = "rover.stop()";
 export const roverCapabilityLabels = {
   backward: "đi lùi", turn_left: "rẽ trái", turn_right: "rẽ phải",
   servo_write: "servo", show_rgb_led: "LED RGB", distance_cm: "cảm biến khoảng cách",
-  read_line_sensors: "cảm biến dò đường",
+  read_line_sensors: "cảm biến dò đường", set_wheel_speed: "tốc độ từng bánh",
+  show_led: "đèn trắng", read_line_pattern: "mẫu bốn mắt dò đường",
+  speed_ratio: "cài tỉ lệ tốc độ", save_speed_ratio: "lưu tỉ lệ tốc độ",
+  servo360_write: "servo 360°", ir_receiver: "điều khiển hồng ngoại",
 } as const;
 export type RoverCapability = keyof typeof roverCapabilityLabels;
-const actuatorMethods = ["backward", "turn_left", "turn_right", "servo_write", "show_rgb_led"] as const;
-const capabilities = [...actuatorMethods, "distance_cm", "read_line_sensors"] as const;
+const actuatorMethods = ["backward", "turn_left", "turn_right", "servo_write", "show_rgb_led", "set_wheel_speed", "speed_ratio", "save_speed_ratio", "servo360_write"] as const;
+const capabilities = [...actuatorMethods, "distance_cm", "read_line_sensors", "show_led", "read_line_pattern", "ir_receiver"] as const;
 
 export function missingRoverApis(required: readonly RoverCapability[], verified: readonly RoverCapability[]) {
   return required.filter((method) => !verified.includes(method)).map((method) => roverCapabilityLabels[method]);
@@ -48,6 +51,10 @@ export async function verifyRover(repl: Pick<MicroPythonRepl, "enter" | "execute
         "if callable(getattr(rover, " + JSON.stringify(method) + ", None)):",
         "    " + emit(method),
       ]),
+      "if getattr(rover, 'pcf', None) is not None and callable(getattr(rover, 'show_led', None)):",
+      "    " + emit("show_led"),
+      "if all(callable(getattr(globals().get('rover_ir_rx'), name, None)) for name in ('start', 'stop', 'get_code', 'clear_code')):",
+      "    " + emit("ir_receiver"),
       "try:",
       "    distance = rover.ultrasonic.distance_cm()",
       "    if isinstance(distance, (int, float)) and distance >= 0 and distance < float('inf'):",
@@ -59,6 +66,13 @@ export async function verifyRover(repl: Pick<MicroPythonRepl, "enter" | "execute
       "        " + emit("read_line_sensors"),
       "except Exception as error:",
       "    print('read_line_sensors:', error)",
+      "try:",
+      "    if getattr(rover, 'pcf', None) is not None:",
+      "        pattern = rover.read_line_sensors()",
+      "        if isinstance(pattern, tuple) and len(pattern) == 4 and all(bit in (0, 1) for bit in pattern):",
+      "            " + emit("read_line_pattern"),
+      "except Exception as error:",
+      "    print('read_line_pattern:', error)",
       "print(" + JSON.stringify(token) + ")",
       "",
     ].join("\n"), 5000);

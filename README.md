@@ -13,6 +13,14 @@ npm run dev
 
 Mở [Kido Code tại localhost](http://localhost:3000). Trong **Mẫu dự án**, chọn **Đèn LED nhấp nháy** hoặc **Đèn tự động**, sau đó chọn **Chạy khối**. Các bản nháp JavaScript, Python và C++ được lưu riêng theo ngôn ngữ. Các dự án và tệp sao lưu có thể xuất sang JSON.
 
+## Khối Rover từ AITT-VN
+
+Mọi bo mạch có cùng các nhóm Blockly mặc định. Trong dự án **Yolo:Bit Rover**, mở **Khối lệnh mở rộng**, tìm `Thư viện Rover` rồi chọn **Thêm Thư viện Rover**. Một mục **Rover** sẽ xuất hiện với các mục con trong bảng khối gồm Di chuyển, Servo, Cảm biến, Đèn LED và Điều khiển hồng ngoại. Các khối đọc cảm biến và nhận hồng ngoại cần Rover thật có API tương ứng. [Repo Rover của AITT-VN](https://github.com/AITT-VN/yolobit_extension_rover/tree/87851fccc9fe8ee5e94b3214043d8abbcf78610b)
+
+## Khối ESP32
+
+Trong **Khối lệnh mở rộng**, chọn **Thư viện ESP32 DevKit V1** hoặc **Thư viện ESP32-S3** theo bo mạch của dự án. Mỗi thư viện có mục riêng để thêm hoặc gỡ độc lập, gồm các khối PWM và servo, động cơ, Wi-Fi và IoT mẫu, toán và logic mở rộng.
+
 ## Kiểm tra
 
 ```bash
@@ -28,11 +36,15 @@ Playwright mặc định mở máy chủ phát triển ở cổng 3100. Đặt `
 
 ## Triển khai lên Vercel
 
-Nhập kho mã nguồn vào Vercel, chọn preset **Next.js**, để thư mục gốc trỏ tới thư mục chứa `package.json` và chọn Node.js 24. Vercel cài phụ thuộc, chạy script `postinstall` để sao chép tài nguyên Blockly và chạy `npm run build`. Ứng dụng dùng bundle và worker cùng nguồn, dữ liệu IndexedDB được lưu riêng theo origin. [Tài liệu Next.js trên Vercel](https://vercel.com/docs/frameworks/full-stack/nextjs) và [cấu hình phiên bản Node.js](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions).
+1. Đưa phiên bản muốn triển khai lên GitHub. Trong Vercel, chọn **Add New → Project** rồi nhập kho `Lenguyen420/kido_code_blockly`.
+2. Dùng preset **Next.js** và giữ **Root Directory** ở thư mục gốc của repo. `package.json` đặt Node.js 24. `vercel.json` cấu hình `npm ci --include=dev` và `npm run build`. Bước `postinstall` tự sao chép tài nguyên Blockly. [Next.js trên Vercel](https://vercel.com/docs/frameworks/full-stack/nextjs) · [Cấu hình Node.js](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions)
+3. Chọn **Deploy**. Ứng dụng hiện chạy với dữ liệu cục bộ và không yêu cầu biến môi trường trên Vercel.
+
+Dự án và tuỳ chọn lưu trong IndexedDB theo từng địa chỉ trang. Nếu chuyển dữ liệu từ localhost sang tên miền Vercel, xuất bản sao lưu ở địa chỉ cũ rồi nhập tại **Cài đặt** trên địa chỉ mới.
 
 ## Phạm vi Giai đoạn 1
 
 - Bộ mô phỏng thực thi IR tạo từ Blockly trong Web Worker. Mạch ảo hỗ trợ GPIO số, LED ngoài GPIO2 và đầu vào ánh sáng. PWM, servo và động cơ có thể sinh mã nhưng mạch ảo chưa mô phỏng các đầu ra này.
 - Chỉ hai mẫu LED và đèn tự động có chương trình chạy được. Trạm thời tiết, servo, robot tránh vật cản và nhà thông minh có thẻ mẫu đang chuẩn bị. Bảng IoT Nhà thông minh và Robot Car có dữ liệu mẫu tương tác riêng.
 - Bản nháp tự nhập được lưu dưới dạng văn bản. Chạy mô phỏng dựa trên chương trình khối. Mã sinh cho MicroPython và Arduino ESP32 cần được kiểm tra trên bo mạch và toolchain phù hợp trước khi sử dụng.
-- Wi-Fi và IoT dùng dữ liệu mô phỏng cục bộ. Kết nối thiết bị thật, firmware, Web Serial, MQTT và triển khai dịch vụ là các giai đoạn sau. Bản sao lưu có thể chứa nội dung mã người dùng đã nhập, nên cần giữ tệp ở nơi phù hợp.
+- Wi-Fi và IoT dùng dữ liệu mô phỏng cục bộ. Kết nối USB dùng Web Serial trong trình duyệt hỗ trợ, qua HTTPS hoặc localhost. ESP32 hỗ trợ đọc Serial Monitor, còn Rover hỗ trợ chạy MicroPython qua USB khi đã xác minh thư viện trên thiết bị. Bản sao lưu có thể chứa mã người dùng đã nhập.

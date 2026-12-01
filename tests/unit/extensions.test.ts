@@ -1,25 +1,75 @@
 import { expect, it, vi } from "vitest";
+import * as Blockly from "blockly";
 import { workspaceToProgram } from "@/core/blockly/translate";
+import { registerBlocks, toolbox } from "@/core/blockly/blocks";
 import { generateCode } from "@/core/generators/generate";
 import { runProgram } from "@/core/runtime/interpreter";
 import { isSupportedWorkspace } from "@/core/blockly/workspace-schema";
 import { extensionCatalog, extensionForBoard, extensionInstalled, extensionToolbox, setExtensionInstalled } from "@/core/extensions/manager";
 import type { JsonObject } from "@/types/studio";
 
+it("keeps saved Rover hex colors and uses Vietnamese labels for preset values", () => {
+  registerBlocks();
+  const workspace = new Blockly.Workspace();
+  try {
+    const block = Blockly.serialization.blocks.append({ type: "kido_rover_rgb", fields: { COLOR: "#12ab34" } }, workspace);
+    const color = block.getField("COLOR")!;
+    expect(color.getText()).toBe("Màu #12AB34");
+    expect(block.getFieldValue("COLOR")).toBe("#12AB34");
+    color.setValue("#ffff00");
+    expect(color.getText()).toBe("Vàng");
+    expect(Blockly.serialization.blocks.save(block)?.fields?.COLOR).toBe("#FFFF00");
+    const all = workspace.newBlock("kido_rover_rgb_all");
+    const array = workspace.newBlock("kido_rover_rgb_array");
+    expect(all.getField("COLOR")?.getText()).toBe("Xanh da trời");
+    expect(array.getField("COLOR6")?.getText()).toBe("Tắt");
+  } finally {
+    workspace.dispose();
+  }
+});
+
 it("filters the static catalog and installs and removes Rover features as one library", () => {
   for (const board of ["esp32-devkit-v1", "esp32-s3"] as const) {
-    expect(extensionCatalog(board).map(({ id }) => id)).toContain("signals");
-    expect(extensionCatalog(board).map(({ id }) => id)).not.toContain("rover");
+    expect(extensionCatalog(board).map(({ id }) => id)).toEqual([board]);
     expect(setExtensionInstalled(["signals"], "rover", true, board)).toEqual(["signals"]);
   }
   const selection = setExtensionInstalled(["signals", "rover-servo"], "rover", true, "yolobit-rover");
   expect(extensionInstalled("rover", selection)).toBe(true);
-  expect(extensionToolbox(selection, "yolobit-rover")).toHaveLength(5);
-  expect(extensionToolbox(selection, "esp32-s3").map(({ name }) => name)).toEqual(["PWM và servo"]);
+  expect(extensionToolbox(selection, "yolobit-rover").map(({ name }) => name)).toEqual(["Rover"]);
+  expect(extensionInstalled("rover", ["rover-servo"])).toBe(true);
+  expect(extensionToolbox(["rover-servo"], "yolobit-rover")).toEqual(extensionToolbox(selection, "yolobit-rover"));
+  expect(extensionToolbox(selection, "esp32-s3").map(({ name }) => name)).toEqual(["ESP32-S3"]);
   const removed = setExtensionInstalled(selection, "rover", false, "yolobit-rover");
   expect(removed).toEqual(["signals"]);
   expect(extensionInstalled("rover", removed)).toBe(false);
-  expect(extensionForBoard("yolobit-rover")?.toolbox.base.map(({ name }) => name)).toContain("Rover");
+  expect(extensionToolbox(removed, "yolobit-rover")).toEqual([]);
+  expect(toolbox([], "yolobit-rover")).toEqual(toolbox([], "esp32-devkit-v1"));
+  expect(toolbox([], "yolobit-rover")).toEqual(toolbox([], "esp32-s3"));
+  const contents = extensionForBoard("yolobit-rover")?.toolbox.contents ?? [];
+  expect(contents.filter(({ kind }) => kind === "label").map((item) => "text" in item && item.text))
+    .toEqual(["Di chuyển", "Servo", "Cảm biến", "Đèn LED", "Điều khiển hồng ngoại"]);
+  expect(contents.filter(({ kind }) => kind === "block")).toHaveLength(20);
+});
+
+it("installs the two ESP32 libraries independently and preserves shared legacy selections", () => {
+  const legacy = ["network", "rover-sensors"] as const;
+  const installed = setExtensionInstalled(["rover-sensors"], "esp32-devkit-v1", true, "esp32-devkit-v1");
+  expect(installed).toEqual(["rover-sensors", "esp32-devkit-v1"]);
+  expect(extensionToolbox(installed, "esp32-s3")).toEqual([]);
+  expect(extensionInstalled("esp32-devkit-v1", legacy)).toBe(true);
+  expect(extensionInstalled("esp32-s3", legacy)).toBe(true);
+  const onlyS3 = setExtensionInstalled(legacy, "esp32-devkit-v1", false, "esp32-devkit-v1");
+  expect(onlyS3).toEqual(["rover-sensors", "esp32-s3"]);
+  expect(extensionToolbox(onlyS3, "esp32-devkit-v1")).toEqual([]);
+  expect(extensionToolbox(onlyS3, "esp32-s3").map(({ name }) => name)).toEqual(["ESP32-S3"]);
+  const [group] = extensionToolbox(installed, "esp32-devkit-v1");
+  expect(group.name).toBe("ESP32 DevKit V1");
+  expect(group.contents.filter(({ kind }) => kind === "label").map((item) => "text" in item && item.text))
+    .toEqual(["PWM và servo", "Động cơ", "Wi-Fi và IoT mẫu", "Toán mở rộng", "Logic mở rộng"]);
+  expect(group.contents.filter(({ kind }) => kind === "block")).toHaveLength(9);
+  expect(extensionCatalog("yolobit-rover").map(({ id }) => id)).toEqual(["rover"]);
+  expect(setExtensionInstalled([], "esp32-devkit-v1", true, "esp32-s3")).toEqual([]);
+  expect(setExtensionInstalled([], "esp32-s3", true, "yolobit-rover")).toEqual([]);
 });
 
 it("normalizes stock Blockly control blocks into a Rover program and rejects hidden input branches", () => {

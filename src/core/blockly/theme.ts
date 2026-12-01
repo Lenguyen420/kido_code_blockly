@@ -42,8 +42,8 @@ export const lightBlocklyTheme = Blockly.Theme.defineTheme("kido-light", {
   ...styles,
   name: "kido-light",
   componentStyles: {
-    workspaceBackgroundColour: "#f8fbff", toolboxBackgroundColour: "#eef4ff", toolboxForegroundColour: "#183157",
-    flyoutBackgroundColour: "#e7efff", flyoutForegroundColour: "#183157", flyoutOpacity: 1, scrollbarColour: "#8297ba",
+    workspaceBackgroundColour: "#f8f6fd", toolboxBackgroundColour: "#fff", toolboxForegroundColour: "#24183d",
+    flyoutBackgroundColour: "#f0eaff", flyoutForegroundColour: "#24183d", flyoutOpacity: 1, scrollbarColour: "#9886b7",
   },
 });
 
@@ -51,7 +51,7 @@ export const darkBlocklyTheme = Blockly.Theme.defineTheme("kido-dark", {
   ...styles,
   name: "kido-dark",
   componentStyles: {
-    workspaceBackgroundColour: "#101a2e", toolboxBackgroundColour: "#172641", toolboxForegroundColour: "#e6efff",
-    flyoutBackgroundColour: "#203354", flyoutForegroundColour: "#e6efff", flyoutOpacity: 0.98, scrollbarColour: "#748ab0",
+    workspaceBackgroundColour: "#211833", toolboxBackgroundColour: "#2a1d3e", toolboxForegroundColour: "#f5efff",
+    flyoutBackgroundColour: "#382652", flyoutForegroundColour: "#f5efff", flyoutOpacity: 0.98, scrollbarColour: "#8e79b4",
   },
 });

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { editorHref } from "@/core/navigation/routes";
 import { Button } from "@/components/ui/button";
 import { Feedback, PageTitle, fieldClass, labelClass, panelClass } from "@/components/ui/studio-ui";
 import { useLocalQuery } from "@/hooks/use-local-query";
@@ -26,7 +27,7 @@ export function Sandbox() {
         {projects.value?.length ? <optgroup label="Dự án cục bộ">{projects.value.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</optgroup> : null}
       </select></label>
       <SimulationControls simulator={simulation} onRun={() => { if (workspace) simulation.run(workspace); }} />
-      {project && <Button asChild variant="outline"><Link href={"/editor/" + project.id}>Mở dự án</Link></Button>}
+      {project && <Button asChild variant="outline"><Link href={editorHref(project.id, "simulator")}>Mở dự án</Link></Button>}
     </div>
     <Feedback message={projects.error} error/>
     <div className={panelClass + " grid p-0 md:grid-cols-[300px_minmax(0,1fr)]"}>

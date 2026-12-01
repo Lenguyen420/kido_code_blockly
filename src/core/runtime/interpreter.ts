@@ -21,6 +21,7 @@ export function wait(ms: number, signal: AbortSignal) {
 
 export async function runProgram(input: unknown, runtime: Runtime) {
   const program = validateProgram(input);
+  if (program.events?.length) throw new ProgramError("Hãy kết nối Rover thật để nhận sự kiện hồng ngoại.", program.events[0].blockId);
   const pins = new Map<number, boolean>();
   const pinModes = new Map<number, "INPUT" | "OUTPUT">();
   const variables = new Map<string, number>();
@@ -32,7 +33,7 @@ export async function runProgram(input: unknown, runtime: Runtime) {
   function expression(node: Expr): ChannelValue {
     switch (node.kind) {
       case "number": case "boolean": case "text": return node.value;
-      case "roverDistance": case "roverLine":
+      case "roverDistance": case "roverLine": case "roverLineValue": case "roverLinePattern": case "roverIrReceived":
         return rover.read(node);
       case "light": return runtime.light();
       case "read": return pins.get(node.pin) ?? false;
@@ -95,7 +96,10 @@ export async function runProgram(input: unknown, runtime: Runtime) {
           if (node.body.length) for (let index = 0; index < count; index++) await execute(node.body);
           break;
         }
-        case "roverMove": case "roverServo": case "roverRgb": case "roverStop": await rover.execute(node); break;
+        case "roverMove": case "roverServo": case "roverServo360": case "roverSpeedRatio": case "roverRgb": case "roverStop": case "roverWheels": case "roverWhiteLed":
+          await rover.execute(node);
+          break;
+        case "roverIrClear": throw new ProgramError("Hãy kết nối Rover thật để đọc dữ liệu hồng ngoại.", node.blockId);
         case "wifi":
           if (logCount++ < 30) runtime.log("Wi-Fi mẫu: đã bật.");
           break;

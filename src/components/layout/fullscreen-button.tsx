@@ -12,7 +12,7 @@ function subscribe(listener: () => void) {
 function getFullscreen() { return Boolean(document.fullscreenElement); }
 function serverSnapshot() { return false; }
 
-export function FullscreenButton({ className }: { className?: string }) {
+export function FullscreenButton() {
   const fullscreen = useSyncExternalStore(subscribe, getFullscreen, serverSnapshot);
   const supported = useSyncExternalStore(subscribe, () => document.fullscreenEnabled, serverSnapshot);
   const [error, setError] = useState("");
@@ -23,7 +23,7 @@ export function FullscreenButton({ className }: { className?: string }) {
   const label = fullscreen ? "Thoát toàn màn hình" : "Toàn màn hình";
 
   return <>
-    <Button type="button" variant={className ? "ghost" : "outline"} className={className} size="icon" aria-label={label} title={label} onClick={async () => {
+    <Button type="button" variant="outline" size="icon" aria-label={label} title={label} onClick={async () => {
       setError("");
       try {
         if (document.fullscreenElement) await document.exitFullscreen();

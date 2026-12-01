@@ -17,10 +17,14 @@ export const studioRoutes = {
   settings: { href: "/settings", label: "Cài đặt", icon: Settings },
 } as const;
 
-export const sidebarGroups = [
-  { label: "Không gian làm việc", routes: ["home", "projects", "templates", "boards", "simulator"] },
-  { label: "Robotics và IoT", routes: ["devices", "iot", "robot"] },
-  { label: "Hệ thống", routes: ["extensions", "settings"] },
-] as const satisfies ReadonlyArray<{ label: string; routes: ReadonlyArray<keyof typeof studioRoutes> }>;
+const editorSources = ["home", "projects", "templates", "boards", "simulator"] as const;
+type EditorSource = (typeof editorSources)[number];
 
-export type PendingRoute = Exclude<keyof typeof studioRoutes, "home" | "settings">;
+export function editorHref(projectId: string, source: EditorSource) {
+  return `${studioRoutes.editor.href}/${encodeURIComponent(projectId)}?from=${source}`;
+}
+
+export function editorReturnHref(source: string | null) {
+  const route = editorSources.find((key) => key === source) ?? "projects";
+  return studioRoutes[route].href;
+}

@@ -7,6 +7,7 @@ import { CircuitBoard } from "lucide-react";
 import { PageTitle, panelClass } from "@/components/ui/studio-ui";
 import { Button } from "@/components/ui/button";
 import { boardIds, boardProfiles } from "@/core/boards/profiles";
+import { editorHref } from "@/core/navigation/routes";
 
 import { createProject } from "@/services/project-repository";
 import type { BoardId } from "@/types/studio";
@@ -32,7 +33,7 @@ export function BoardCatalog() {
           </div>)}</dl>
         {selected === id ? <ProjectForm board={id} onCancel={() => setSelected(undefined)} onSave={async (name, boardId, description) => {
           const project = await createProject(name, boardId, description);
-          router.push("/editor/" + project.id);
+          router.push(editorHref(project.id, "boards"));
         }}/> : <Button onClick={() => setSelected(id)}>Tạo dự án với bo mạch này</Button>}
       </article>;
     })}</div>

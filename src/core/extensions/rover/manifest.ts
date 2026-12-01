@@ -4,13 +4,13 @@ import type { ExtensionManifest } from "../contract";
 export const roverManifest = {
   id: "rover",
   label: "Thư viện Rover",
-  version: "1.0.0",
+  version: "1.2.0",
   boardIds: [yolobitRover.id],
   category: "Robot",
-  tags: "yolobit ohstem rover di chuyển servo rgb ultrasonic dò đường",
-  description: "Thêm tất cả nhóm Rover vào hộp công cụ Blockly.",
+  tags: "di chuyển servo rgb ultrasonic dò đường hồng ngoại điều khiển từ xa",
+  description: "Thêm một nhóm Rover với đủ khối di chuyển, servo, cảm biến, LED và điều khiển hồng ngoại.",
   capabilities: {
-    simulation: "Mô phỏng lệnh điều khiển qua nhật ký. Cảm biến cần thiết bị thật.",
+    simulation: "Mô phỏng lệnh điều khiển qua nhật ký. Cảm biến và mắt nhận hồng ngoại cần thiết bị thật.",
     hardware: "MicroPython qua USB. Thiết bị phải có thư viện rover và vượt qua kiểm tra API.",
   },
   upstream: {
@@ -20,20 +20,6 @@ export const roverManifest = {
   },
 } as const satisfies ExtensionManifest;
 
-export const roverFeatures = {
-  "rover-movement": { label: "Di chuyển Rover", category: "Robot",
-    tags: "di chuyển đi lùi rẽ trái phải backward turn động cơ motor",
-    description: "Đi lùi, xoay trái và xoay phải theo tốc độ đã chọn." },
-  "rover-servo": { label: "Servo Rover", category: "Robot", tags: "servo góc S1 S2",
-    description: "Đặt góc servo từ 0 đến 180° ở cổng S1 hoặc S2." },
-  "rover-rgb": { label: "LED RGB Rover", category: "Tín hiệu và LED", tags: "rgb màu đèn neopixel",
-    description: "Đặt màu #RRGGBB cho một đèn hoặc cả sáu đèn." },
-  "rover-sensors": { label: "Cảm biến Rover", category: "Cảm biến",
-    tags: "khoảng cách siêu âm dò đường dò line vạch đen distance ultrasonic",
-    description: "Đọc khoảng cách và mắt dò vạch đen để dùng trong điều kiện hoặc ghi nhật ký." },
-  "rover-flow": { label: "Lập trình Rover", category: "Robot", tags: "yolobit loop vòng lặp văn bản in serial",
-    description: "Lặp một chuỗi thao tác và ghi văn bản vào nhật ký Rover." },
-} as const;
-
-export type RoverFeatureId = keyof typeof roverFeatures;
-export const roverFeatureIds = Object.keys(roverFeatures) as RoverFeatureId[];
+// Keep accepting preferences saved by versions that installed Rover in separate groups.
+export const roverFeatureIds = ["rover-movement", "rover-servo", "rover-rgb", "rover-sensors", "rover-flow"] as const;
+export type RoverFeatureId = (typeof roverFeatureIds)[number];

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Feedback, PageTitle, fieldClass, panelClass } from "@/components/ui/studio-ui";
 import { LoadingState } from "@/components/layout/loading-state";
 import { boardIds, boardProfiles } from "@/core/boards/profiles";
+import { editorHref } from "@/core/navigation/routes";
 import { useLocalQuery } from "@/hooks/use-local-query";
 import { cloneProject, createProject, exportProject, importProject, PROJECT_LIMIT, projectRepository, updateProject } from "@/services/project-repository";
 import { downloadText, safeName } from "@/utils/download";
@@ -58,7 +59,7 @@ export function ProjectList() {
         onCancel={() => setEditing(null)} onSave={async (name, boardId, description) => {
           if (editing === "new") {
             const project = await createProject(name, boardId, description);
-            router.push("/editor/" + project.id);
+            router.push(editorHref(project.id, "projects"));
           } else {
             await updateProject(editing.id, { name, boardId, description });
             setEditing(null);
@@ -78,7 +79,7 @@ export function ProjectList() {
     <ul className="grid gap-3">
       {projects?.map((project) => <li className={panelClass + " flex flex-wrap items-center justify-between gap-4"} key={project.id}>
         <div className="min-w-0">
-          <Link className="flex items-center gap-2 break-all font-semibold text-primary hover:underline" href={"/editor/" + project.id}><FolderOpen size={17}/> {project.name}</Link>
+          <Link className="flex items-center gap-2 break-all font-semibold text-primary hover:underline" href={editorHref(project.id, "projects")}><FolderOpen size={17}/> {project.name}</Link>
           <p className="mt-1 text-sm text-muted-foreground">{boardProfiles[project.boardId].label}</p>
           {project.description && <p className="mt-1 break-words text-sm">{project.description}</p>}
         </div>

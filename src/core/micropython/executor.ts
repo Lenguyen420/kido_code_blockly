@@ -30,6 +30,7 @@ export class MicroPythonExecutor {
   private closing = false;
   private active?: { cancel: AbortController; result: Promise<void> };
   private stopping?: Promise<boolean>;
+  private stopCode = hardware.stopCode;
 
   constructor(private readonly events: HardwareEvents) {
     this.usb = new WebSerialConnection({
@@ -38,6 +39,7 @@ export class MicroPythonExecutor {
         if (status === "disconnected") {
           this.ready = this.verified = this.tested = false;
           this.capabilities = [];
+          this.stopCode = hardware.stopCode;
           events.capabilities(this.capabilities);
           this.repl?.dispose();
           this.repl = undefined;
@@ -45,7 +47,7 @@ export class MicroPythonExecutor {
         }
         events.status(status, error);
       },
-    });
+    }, " Chưa xác nhận Rover đã dừng.");
   }
 
   async connect(baudRate: number) {
@@ -69,14 +71,14 @@ export class MicroPythonExecutor {
     }
   }
 
-  async run(workspace: JsonObject | undefined, confirmTest: () => boolean) {
+  async run(workspace: JsonObject | undefined, confirmTest: () => boolean, confirmSave: () => boolean) {
     const repl = this.repl;
     if (!repl || !this.canRun()) return;
     let plan: ReturnType<typeof rover.generator>;
     try {
       if (!workspace) throw new Error("Blockly chưa mở được workspace Rover.");
       plan = rover.generator(workspace);
-      if (plan.empty) throw new Error("Hãy thêm ít nhất một lệnh vào khối “khi bắt đầu”.");
+      if (plan.empty) throw new Error("Hãy thêm ít nhất một lệnh vào chương trình.");
       const missing = hardware.missingApis(plan.required, this.capabilities);
       if (missing.length) throw new Error("Chưa xác minh API Rover cần dùng: " + missing.join(", ") + ".");
     } catch (error) {
@@ -85,14 +87,17 @@ export class MicroPythonExecutor {
     }
     const first = plan.moves && !this.tested;
     if (first && !confirmTest()) return;
+    if (!first && plan.savesRatio && !confirmSave()) return;
     if (!this.canRun()) return;
     const cancel = new AbortController();
+    this.stopCode = first ? hardware.stopCode : plan.cleanup;
     const active = { cancel, result: this.runConfirmed(repl, first ? hardware.firstMotorTest : plan.source, first ? 5_000 : 75_000, cancel.signal) };
     this.active = active;
     this.events.phase("running", first ? "Đang chạy thử động cơ ở 30% trong 1 giây…" : "Đang chạy chương trình trên Rover…");
     try {
       await active.result;
       if (cancel.signal.aborted || this.repl !== repl || !this.usb.connected) return;
+      this.stopCode = hardware.stopCode;
       if (first) this.tested = true;
       this.events.phase("ready", first
         ? "Đã hoàn tất chạy thử. Rover xác nhận lệnh dừng. Bấm Chạy trên thiết bị để chạy các khối."
@@ -123,7 +128,8 @@ export class MicroPythonExecutor {
 
           await repl.enter(4000, false);
         }
-        await this.runConfirmed(repl, hardware.importCode + "\n" + hardware.stopCode + "\n", 4000);
+        await this.runConfirmed(repl, hardware.importCode + "\n" + this.stopCode + "\n", 4000);
+        this.stopCode = hardware.stopCode;
         this.ready = true;
         this.events.phase("ready", (failure ? failure + "\n" : "") + "Rover xác nhận đã thực thi lệnh dừng.", !!failure);
         return true;

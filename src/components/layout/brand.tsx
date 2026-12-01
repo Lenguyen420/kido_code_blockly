@@ -1,15 +1,15 @@
 import Link from "next/link";
-import { SquareCode } from "lucide-react";
+import { Bot } from "lucide-react";
 
-export function Brand({ onNavigate }: { onNavigate?: () => void }) {
+export function Brand() {
   return (
-    <Link href="/" onClick={onNavigate} aria-label="Kido Code trang chủ" className="flex w-fit items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-300">
-      <span className="grid size-10 place-items-center rounded-xl bg-blue-600 text-white shadow-md shadow-blue-950/40">
-        <SquareCode className="size-5" aria-hidden="true" />
+    <Link href="/" aria-label="Kido Code trang chủ" className="flex w-fit shrink-0 items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
+      <span className="grid size-10 -rotate-6 place-items-center rounded-[0.85rem] bg-[#6237d2] text-white shadow-[0_3px_0_#422193]">
+        <Bot className="size-6" aria-hidden />
       </span>
       <span>
-        <span className="block text-lg leading-tight font-bold tracking-tight text-white">Kido Code</span>
-        <span className="block text-xs text-slate-400">Không gian STEM</span>
+        <span className="block text-lg leading-tight font-black tracking-tight">Kido Code</span>
+        <span className="block text-xs font-semibold text-muted-foreground">STEM & Robotics</span>
       </span>
     </Link>
   );

@@ -59,9 +59,231 @@ main:focus {
   outline: none;
 }
 
+.stem-shell {
+  --background: #f8f6ff;
+  --foreground: #21163d;
+  --border: #e7def5;
+  --muted: #eee9f9;
+  --muted-foreground: #625678;
+  --primary: #5630bc;
+  --ring: #6237d2;
+  background-image: radial-gradient(ellipse at top, #f0e9ff 0%, transparent 34rem);
+}
+
+.dark .stem-shell {
+  --background: #171125;
+  --foreground: #f5efff;
+  --card: #221830;
+  --border: #3b2b51;
+  --muted: #322443;
+  --muted-foreground: #c7b9db;
+  --primary: #cbb5ff;
+  --primary-foreground: #271343;
+  --ring: #cbb5ff;
+  background-image: radial-gradient(ellipse at top, #271943 0%, transparent 35rem);
+}
+
+.stem-shortcut, .stem-text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  border-radius: 0.75rem;
+  padding: 0.625rem 0.85rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.stem-shortcut[aria-current="page"], .stem-shortcut:hover, .stem-text-link:hover { background: var(--muted); color: var(--primary); }
+.stem-text-link { color: var(--primary); }
+
 .studio-hero {
-  background: radial-gradient(ellipse at 85% 42%, #3466dc 0%, transparent 51%),
-    linear-gradient(115deg, #142c78 0%, #1f43b5 58%, #2c55c4 100%);
+  background: radial-gradient(circle at 1px 1px, #d0aaff42 1px, transparent 1.5px) 0 0 / 21px 21px, #471fa4;
+  box-shadow: 0 7px 0 #35157d, 0 15px 30px #4e2c9a25;
+}
+
+.studio-hero-art::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, #471fa4, transparent 38%);
+  content: "";
+  pointer-events: none;
+}
+
+@media (width >= 48rem) {
+  .studio-hero-art::after { background: linear-gradient(to right, #471fa4, transparent 32%); }
+}
+
+.stem-hero-primary, .stem-hero-secondary {
+  display: inline-flex;
+  min-height: 2.85rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0.85rem;
+  padding: 0.6rem 0.95rem;
+  font-size: 0.9rem;
+  font-weight: 800;
+}
+
+.stem-hero-primary { background: #ffda70; color: #32185f; box-shadow: 0 3px 0 #cc9738; }
+.stem-hero-primary:hover { background: #ffe496; }
+.stem-hero-secondary { border: 1px solid #fff7; background: #ffffff18; color: #fff; }
+.stem-hero-secondary:hover { background: #ffffff30; }
+.stem-hero-primary:focus-visible, .stem-hero-secondary:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
+
+.stem-section-title {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: clamp(1.4rem, 2.65vw, 2rem);
+  font-weight: 900;
+  letter-spacing: -0.035em;
+}
+
+.stem-section-title svg { width: 1.25em; height: 1.25em; color: var(--primary); flex: none; }
+
+[data-tone="violet"] { --tile-paper: #ece1ff; --tile-ink: #6433cf; --tile-depth: #40218e; }
+[data-tone="amber"] { --tile-paper: #fff0c9; --tile-ink: #a95612; --tile-depth: #733809; }
+[data-tone="mint"] { --tile-paper: #d8f7e9; --tile-ink: #087763; --tile-depth: #075144; }
+[data-tone="sky"] { --tile-paper: #e0f1ff; --tile-ink: #2168bc; --tile-depth: #174a88; }
+[data-tone="rose"] { --tile-paper: #ffe2ed; --tile-ink: #b63574; --tile-depth: #822451; }
+[data-tone="lilac"] { --tile-paper: #e8e6ff; --tile-ink: #5345bc; --tile-depth: #382d87; }
+
+.stem-tile {
+  position: relative;
+  display: flex;
+  aspect-ratio: 1;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 0.8rem;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid color-mix(in srgb, var(--tile-ink) 20%, var(--border));
+  border-radius: clamp(1.15rem, 3vw, 1.7rem);
+  padding: 1rem 0.6rem;
+  background: var(--tile-paper);
+  color: #281b41;
+  box-shadow: 0 4px 0 color-mix(in srgb, var(--tile-ink) 30%, var(--tile-paper));
+  transition: transform 150ms ease, box-shadow 150ms ease;
+}
+
+.dark .stem-tile {
+  background: color-mix(in srgb, var(--tile-paper) 16%, var(--card));
+  color: var(--foreground);
+  box-shadow: 0 4px 0 color-mix(in srgb, var(--tile-ink) 45%, var(--background));
+}
+
+.stem-tile:hover { transform: translateY(-3px); }
+.stem-tile-compact { border-radius: 1.15rem; gap: 0.55rem; }
+.stem-tile:focus-visible, .stem-shortcut:focus-visible, .stem-text-link:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; }
+.stem-tile[aria-current="page"] { outline: 2px solid var(--ring); outline-offset: -3px; }
+.stem-tile-label { font-size: clamp(0.85rem, 1.8vw, 1.1rem); font-weight: 800; line-height: 1.3; text-align: center; text-wrap: balance; }
+.stem-tile-compact .stem-tile-label { font-size: 0.825rem; }
+.stem-tile-arrow { position: absolute; top: 0.75rem; right: 0.75rem; width: 1.05rem; height: 1.05rem; opacity: 0.78; }
+
+.stem-tile-art { position: relative; display: grid; place-items: center; }
+.stem-tile-art::before {
+  position: absolute;
+  width: 145%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 1px 1px, var(--tile-ink) 1px, transparent 1.5px) 0 0 / 9px 9px;
+  opacity: 0.22;
+  content: "";
+}
+
+.stem-tile-icon {
+  position: relative;
+  display: grid;
+  width: clamp(2.8rem, 6vw, 4.65rem);
+  aspect-ratio: 1;
+  place-items: center;
+  transform: rotate(-10deg);
+  border: 1px solid #fff6;
+  border-radius: 26%;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--tile-ink) 84%, white), var(--tile-ink));
+  color: white;
+  box-shadow: 0 5px 0 var(--tile-depth), 0 9px 15px #29134d30;
+}
+
+.stem-tile-icon svg { width: 53%; height: 53%; stroke-width: 2; }
+.stem-tile-compact .stem-tile-icon { width: 2.75rem; }
+.stem-tile-sparkle { position: absolute; z-index: 1; top: -0.35rem; right: -0.7rem; width: 1.15rem; color: white; fill: white; stroke: var(--tile-depth); }
+
+@media (width < 30rem) {
+  .stem-tile-compact { gap: 0.45rem; padding: 0.55rem 0.35rem; }
+  .stem-tile-compact .stem-tile-icon { width: 2.25rem; }
+  .stem-tile-compact .stem-tile-label { font-size: 0.75rem; }
+  .stem-tile-compact .stem-tile-arrow { top: 0.45rem; right: 0.45rem; width: 0.85rem; height: 0.85rem; }
+}
+
+.stem-template-art {
+  position: relative;
+  display: grid;
+  min-height: 8.25rem;
+  place-items: center;
+  overflow: hidden;
+  background: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--tile-ink) 34%, transparent) 1px, transparent 1.5px) 0 0 / 16px 16px, var(--tile-paper);
+}
+
+.stem-template-art .stem-tile-icon { width: 4.15rem; }
+.stem-template-orbit { position: absolute; width: 10.5rem; height: 4rem; transform: rotate(-19deg); border: 2px dashed var(--tile-ink); border-radius: 50%; opacity: 0.45; }
+.stem-template-sparkles { position: absolute; z-index: 1; width: 1.4rem; transform: translate(3.4rem, -1.9rem); color: var(--tile-ink); }
+
+@media (prefers-reduced-motion: reduce) {
+  .stem-tile { transition: none; }
+  .stem-tile:hover { transform: none; }
+}
+
+.editor-heading { box-shadow: 0 2px 0 var(--border); }
+
+.editor-panel-icon {
+  width: 2.35rem;
+  height: 2.35rem;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 0.75rem;
+  background: var(--muted);
+  color: var(--primary);
+}
+
+.editor-dock { background: color-mix(in srgb, var(--card) 82%, var(--muted)); }
+.editor-dock-toggle {
+  width: 1.6rem;
+  min-height: 3.6rem;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  background: var(--muted);
+  color: var(--primary);
+}
+
+.editor-dock-toggle:hover { background: var(--primary); color: var(--primary-foreground); }
+.editor-dock-toggle:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.editor-dock-toggle svg { width: 1rem; height: 1rem; }
+
+.editor-console {
+  overflow: auto;
+  border-radius: 0.75rem;
+  background: #211633;
+  padding: 0.75rem;
+  color: #eee6ff;
+  white-space: pre-wrap;
+}
+
+.kido-color-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.kido-color-swatch {
+  width: 1rem;
+  height: 1rem;
+  border: 1px solid #777;
+  border-radius: 0.25rem;
 }
 
 /* Blockly renders the flyout scrollbar next to the flyout, so it needs its own visibility rule. */
@@ -88,7 +310,7 @@ main:focus {
 }
 
 .studio-blockly .blocklyToolboxCategory:not(.blocklyToolboxSelected):hover {
-  background-color: color-mix(in srgb, var(--card) 78%, transparent);
+  background-color: var(--muted);
 }
 
 .studio-blockly [role="treeitem"]:focus-visible > .blocklyToolboxCategory {

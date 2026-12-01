@@ -1,21 +1,16 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Bot, Calculator, Check, GitBranch, Lightbulb, Plus, Radar, Radio, Search, SlidersHorizontal, Workflow } from "lucide-react";
+import { Bot, Check, CircuitBoard, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fieldClass, PageTitle, panelClass } from "@/components/ui/studio-ui";
 import { boardIds, boardProfiles } from "@/core/boards/profiles";
-import { extensionCatalog, extensionInstalled, getExtension, type CatalogId } from "@/core/extensions/manager";
+import { extensionCatalog, extensionInstalled, type CatalogId } from "@/core/extensions/manager";
 import type { BoardId } from "@/types/studio";
 import { useStudioPreferences } from "@/stores/studio-preferences";
 
-const roverManifest = getExtension("rover").manifest;
-
 const icons = {
-  rover: Bot,
-  signals: SlidersHorizontal, drive: Bot, network: Radio,
-  "math-tools": Calculator, "logic-tools": GitBranch, "rover-flow": Workflow,
-  "rover-movement": Bot, "rover-servo": SlidersHorizontal, "rover-rgb": Lightbulb, "rover-sensors": Radar,
+  rover: Bot, "esp32-devkit-v1": CircuitBoard, "esp32-s3": CircuitBoard,
 } satisfies Record<CatalogId, typeof Bot>;
 
 function searchable(text: string) {
@@ -38,7 +33,7 @@ export function ExtensionCatalog({ board: contextualBoard, focusSearch = false }
   const terms = searchable(query).trim().split(/\s+/).filter(Boolean);
 
   const shown = available.filter(({ entry: extension }) => {
-    const text = searchable([extension.label, extension.category, extension.tags, extension.description].join(" "));
+    const text = searchable([extension.label, extension.tags, extension.description].join(" "));
     return (category === "Tất cả" || extension.category === category) && terms.every((term) => text.includes(term));
   });
 
@@ -53,7 +48,7 @@ export function ExtensionCatalog({ board: contextualBoard, focusSearch = false }
       <span className="sr-only">Tìm tiện ích mở rộng</span>
       <Search className="pointer-events-none absolute left-3 top-3.5 size-4 text-muted-foreground" aria-hidden />
       <input ref={search} id={searchId} type="search" className={fieldClass + " w-full pl-9"}
-        placeholder="Tìm theo tên, chức năng hoặc từ khóa" value={query} onChange={(event) => setQuery(event.target.value)} />
+        placeholder="Tìm theo tên hoặc chức năng" value={query} onChange={(event) => setQuery(event.target.value)} />
     </label>
     {contextualBoard === undefined && <label className="flex flex-wrap items-center gap-2 text-sm font-medium">
       Bo mạch tương thích
@@ -70,7 +65,7 @@ export function ExtensionCatalog({ board: contextualBoard, focusSearch = false }
         aria-pressed={category === item} onClick={() => setCategory(item)}>{item}</Button>)}
     </div>}
     <span className="sr-only" role="status">{announcement}</span>
-    {shown.length ? <div className="grid gap-3 sm:grid-cols-2">{shown.map(({ id, entry: extension }) => {
+    {shown.length ? <div className="grid gap-3 sm:grid-cols-2">{shown.map(({ id, entry: extension, source }) => {
       const active = extensionInstalled(id, enabled);
       const Icon = icons[id];
       const Title = contextualBoard === undefined ? "h2" : "h3";
@@ -78,7 +73,7 @@ export function ExtensionCatalog({ board: contextualBoard, focusSearch = false }
         <div className="flex items-center gap-3">
           <span className="rounded-lg bg-primary/10 p-2 text-primary"><Icon className="size-5" aria-hidden /></span>
           <div><Title className="font-semibold">{extension.label}</Title>
-            <p className="text-xs text-muted-foreground">{extension.boardIds.map((id) => boardProfiles[id].label).join(", ")} · {extension.category}</p>
+            <p className="text-xs text-muted-foreground">{id === "rover" && `${boardProfiles[extension.boardIds[0]].label} · `}{extension.category}</p>
           </div>
         </div>
         <p className="text-sm text-muted-foreground">{extension.description}</p>
@@ -87,11 +82,9 @@ export function ExtensionCatalog({ board: contextualBoard, focusSearch = false }
           {extension.capabilities.hardware && <li><strong>Thiết bị thật</strong> · {extension.capabilities.hardware}</li>}
           {extension.capabilities.exportCode && <li><strong>Xuất mã</strong> · {extension.capabilities.exportCode}</li>}
         </ul>
-        {id === roverManifest.id && <details className="text-xs text-muted-foreground">
-          <summary className="cursor-pointer font-medium">Nguồn và phiên bản {roverManifest.version}</summary>
-          <p>{roverManifest.upstream.licenseStatus}</p>
-          <a className="text-primary underline" href={roverManifest.upstream.repository + "/tree/" + roverManifest.upstream.revision}
-            target="_blank" rel="noreferrer">Mã nguồn tham chiếu OhStem</a>
+        {source && <details className="text-xs text-muted-foreground">
+          <summary className="cursor-pointer font-medium">Phiên bản {source.version}</summary>
+          <p>{source.licenseStatus}</p>
         </details>}
         <Button variant={active ? "outline" : "default"} aria-label={(active ? "Bỏ " : "Thêm ") + extension.label}
           onClick={() => changeExtension(id, extension.label, active)}>
