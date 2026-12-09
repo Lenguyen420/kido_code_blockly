@@ -19,6 +19,36 @@ Mọi bo mạch có cùng các nhóm Blockly mặc định. Trong dự án **Yol
 
 ## Khối ESP32
 
+Trong trình lập trình, chọn **Kết nối thiết bị → USB KIDO-ESP32** hoặc **Bluetooth** để xác minh bo chạy firmware KIDO-ESP32 qua PING/PONG. Chọn **USB MicroPython** để chạy khối trên bo đã cài MicroPython. [Cách build, nạp và kiểm tra firmware trên bo](docs/BLE-PROTOCOL.md)
+
+Trên Windows, chạy `npm run dev:esp32` trong `kido_code_blockly` và mở `http://localhost:3000` bằng Chrome hoặc Edge. Thanh công cụ của các dự án ESP32 có hai lựa chọn **Trình biên dịch**. Lựa chọn được lưu trong trình duyệt.
+
+| Trình biên dịch | Công cụ cục bộ | Thư mục firmware |
+| --- | --- | --- |
+| ESP-IDF 5.5.4 (mặc định) | ESP-IDF 5.5.4 cùng môi trường Python và toolchain đã cài. Kido kiểm tra đúng phiên bản trước khi build. Script dùng terminal ESP-IDF đã kích hoạt, `KIDO_ESPRESSIF_ROOT`, `IDF_TOOLS_PATH` hoặc thư mục `Espressif` trên ổ hệ thống. | `firmware/esp32/build/studio-<target>/` |
+| PlatformIO (PIO Home) | PlatformIO Core từ PATH hoặc `%USERPROFILE%\.platformio\penv\Scripts\pio.exe`. Có thể đặt `KIDO_PIO_EXE` thành đường dẫn đầy đủ đến `pio.exe`. Giữ `esp32_Devkit_M1` cạnh `kido_code_blockly`. | `../esp32_Devkit_M1/.pio/build/<env>/` |
+
+PlatformIO dùng Espressif 32 9.0.0 với ESP-IDF 6.1.1. PIO Home mặc định chọn ESP32-S3-DevKitM-1. Kido chọn môi trường theo bo của dự án, gồm ESP32 DevKit V1, ESP32-S3 và ESP32-C3. Lần biên dịch đầu có thể tải toolchain và các gói ESP-IDF qua mạng. Quá trình biên dịch chạy trên máy Windows.
+
+- **Nạp chương trình** mở hộp thoại chọn cổng USB khi cần và tự biên dịch trong nền nếu các khối hoặc trình biên dịch đã thay đổi. Sau đó Kido chờ thao tác BOOT và EN/RST theo hướng dẫn trong **Nhật ký hoạt động**.
+- **Xuất mã nguồn** tải tệp `.esp-idf.cpp` hoặc `.platformio.cpp`. Hai tệp dùng chung bộ sinh mã.
+- **Nhật ký hoạt động** hiển thị trình biên dịch đã chọn, lúc bắt đầu build, lúc bắt đầu ghi firmware và các dòng Warning, Error, Success. Trong lúc ghi, một dòng phần trăm cập nhật tại chỗ. Kéo đường phân cách để đổi độ rộng hoặc dùng phím mũi tên khi đường phân cách có tiêu điểm.
+
+[Hướng dẫn nạp chương trình qua USB](docs/BLE-PROTOCOL.md#lưu-chương-trình-blockly-vào-flash-qua-usb)
+
+### Cấu hình biên dịch cục bộ
+
+Đặt các biến sau trong PowerShell trước khi chạy `npm run dev:esp32` nếu dùng đường dẫn khác mặc định.
+
+| Biến | Công dụng |
+| --- | --- |
+| `KIDO_COMPILER_ROOT` | Thư mục `kido_code_blockly` chứa `scripts` và `firmware`. Mặc định là thư mục chạy Next.js. Project PIO nằm cạnh thư mục này. |
+| `KIDO_ESPRESSIF_ROOT` | Thư mục cài Espressif có các thư mục con `frameworks` và `python_env`. Đặt biến này khi cần chỉ định nơi tìm SDK. |
+| `KIDO_PIO_EXE` | Đường dẫn đầy đủ đến PlatformIO Core CLI. |
+| `KIDO_POWERSHELL_EXE` | Tên hoặc đường dẫn đầy đủ đến PowerShell dùng để chạy hai script. Mặc định là `powershell.exe`. |
+
+Trình duyệt gửi IR của chương trình Blockly đến Route Handler qua một adapter HTTP. Service biên dịch xác thực IR và chọn adapter ESP-IDF hoặc PlatformIO. Adapter Node.js chạy toolchain và trả sự kiện NDJSON gồm dòng nhật ký có mức độ, lỗi có mã, hoặc danh sách ảnh firmware. Web Serial và Web Bluetooth xử lý thiết bị ngay trong trình duyệt. [Luồng và ranh giới triển khai](docs/COMPILER-ARCHITECTURE.md)
+
 Trong **Khối lệnh mở rộng**, chọn **Thư viện ESP32 DevKit V1** hoặc **Thư viện ESP32-S3** theo bo mạch của dự án. Mỗi thư viện có mục riêng để thêm hoặc gỡ độc lập, gồm các khối PWM và servo, động cơ, Wi-Fi và IoT mẫu, toán và logic mở rộng.
 
 ## Kiểm tra

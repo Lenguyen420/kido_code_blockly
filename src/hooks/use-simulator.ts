@@ -7,20 +7,23 @@ import { workspaceToProgram } from "@/core/blockly/translate";
 import type { RuntimeRequest, RuntimeResponse } from "@/core/runtime/protocol";
 import type { BoardId, JsonObject } from "@/types/studio";
 
-export function useSimulator() {
+export function useSimulator(onActivity?: (text: string, level?: "Info" | "Success" | "Error") => void) {
   const active = useRef<{ worker: Worker; id: string } | null>(null);
   const [running, setRunning] = useState(false);
   const [pins, setPins] = useState<Record<number, boolean>>({});
   const [light, setLight] = useState(50);
   const [logs, setLogs] = useState<string[]>([]);
   const [blockError, setBlockError] = useState<string>();
-  const log = (line: string) => setLogs((items) => [...items.slice(-119), line]);
+  const log = (line: string, level?: "Info" | "Success" | "Error") => {
+    if (onActivity) onActivity(line, level);
+    else setLogs((items) => [...items.slice(-119), line]);
+  };
   function release() {
     active.current?.worker.terminate();
     active.current = null;
     setRunning(false);
   }
-  function stop() { release(); log("Đã dừng mô phỏng."); }
+  function stop() { release(); log("Đã dừng mô phỏng.", "Success"); }
   function reset() { release(); setPins({}); setLogs([]); setBlockError(undefined); }
   useEffect(() => () => { active.current?.worker.terminate(); active.current = null; }, []);
 
@@ -34,19 +37,22 @@ export function useSimulator() {
       active.current = { worker, id };
       worker.onmessage = ({ data }: MessageEvent<RuntimeResponse>) => {
         if (data.runId !== active.current?.id) return;
-        if (data.type === "pin") setPins((old) => ({ ...old, [data.pin]: data.value }));
+        if (data.type === "pin") {
+          if (onActivity) log(`GPIO${data.pin} · ${data.value ? "Bật" : "Tắt"}`);
+          else setPins((old) => ({ ...old, [data.pin]: data.value }));
+        }
         if (data.type === "log") log(data.message);
-        if (data.type === "finished") { release(); log("Chương trình đã kết thúc."); }
-        if (data.type === "error") { setBlockError(data.blockId); log("Lỗi: " + data.message); release(); }
+        if (data.type === "finished") { release(); log("Chương trình đã kết thúc.", "Success"); }
+        if (data.type === "error") { setBlockError(data.blockId); log("Lỗi: " + data.message, "Error"); release(); }
       };
-      worker.onerror = () => { if (active.current?.id === id) { release(); log("Không thể khởi động mô phỏng."); } };
+      worker.onerror = () => { if (active.current?.id === id) { release(); log("Không thể khởi động mô phỏng.", "Error"); } };
       setRunning(true);
       log("Đang chạy chương trình khối.");
       worker.postMessage({ type: "run", runId: id, program, light } satisfies RuntimeRequest);
     } catch (error) {
       release();
       if (error instanceof ProgramError) setBlockError(error.blockId);
-      log("Lỗi: " + (error instanceof Error ? error.message : "Không thể chạy chương trình."));
+      log("Lỗi: " + (error instanceof Error ? error.message : "Không thể chạy chương trình."), "Error");
     }
   }
 

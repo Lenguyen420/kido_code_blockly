@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("xác minh BLE ESP32-C3 từ PONG trước khi báo đã kết nối", async ({ page }) => {
+test("chặn ghép đôi trên firmware ESP32 cũ rồi xác minh bo mới qua PONG", async ({ page }) => {
   await page.addInitScript(() => {
     const device = new EventTarget();
     const notify = Object.assign(new EventTarget(), {
@@ -10,8 +10,11 @@ test("xác minh BLE ESP32-C3 từ PONG trước khi báo đã kết nối", asyn
     let part = 0;
     const nonce = new Uint8Array(17);
     let validProfile = false;
+    let legacyFirmware = true;
+    let hasDirectGatt = false;
     const receive = {
       async writeValueWithResponse(bytes: Uint8Array) {
+        document.documentElement.dataset.pingWritten = "true";
         if (bytes.length > 20 || bytes[0] !== 1 || bytes[1] !== 1) throw new Error("Invalid GATT write");
         const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
         const offset = header.getUint16(6, true);
@@ -36,7 +39,23 @@ test("xác minh BLE ESP32-C3 từ PONG trước khi báo đã kết nối", asyn
         connected: false,
         async connect() { this.connected = true; return this; },
         disconnect() { this.connected = false; part = 0; },
-        async getPrimaryService() { return { getCharacteristic: async (uuid: string) => uuid.startsWith("7da10002") ? receive : notify }; },
+        async getPrimaryService() {
+          return { getCharacteristic: async (uuid: string) => {
+            if (uuid.startsWith("7da10004")) {
+              if (legacyFirmware) {
+                legacyFirmware = false;
+                throw new DOMException("Characteristic unavailable", "NotFoundError");
+              }
+              return { async readValue() {
+                const mode = hasDirectGatt ? 2 : 1;
+                hasDirectGatt = true;
+                document.documentElement.dataset.bleGattMode = String(mode);
+                return new DataView(Uint8Array.of(mode).buffer);
+              } };
+            }
+            return uuid.startsWith("7da10002") ? receive : notify;
+          } };
+        },
       },
     });
     Object.defineProperty(navigator, "bluetooth", { value: { async requestDevice(options: { filters: { services: string[] }[] }) {
@@ -45,6 +64,7 @@ test("xác minh BLE ESP32-C3 từ PONG trước khi báo đã kết nối", asyn
     } } });
   });
   await page.goto("/boards");
+  expect(await page.evaluate(() => window.isSecureContext)).toBe(true);
   const board = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "ESP32-C3", exact: true }) });
   await board.getByRole("button", { name: "Tạo dự án với bo mạch này" }).click();
   await board.getByLabel("Tên dự án").fill("BLE C3");
@@ -53,7 +73,16 @@ test("xác minh BLE ESP32-C3 từ PONG trước khi báo đã kết nối", asyn
   const connected = page.getByRole("button", { name: "Đã kết nối", exact: true });
   const dialog = page.getByRole("dialog", { name: "Kết nối thiết bị" });
   await connect.click();
-  await expect(dialog.getByRole("button", { name: /WiFi/ })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: /WiFi/ })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Bluetooth", exact: true }).click();
+  await expect(page.getByRole("log")).toContainText("Hãy bấm Nạp chương trình qua USB");
+  await expect(page.locator("html")).not.toHaveAttribute("data-ping-written", "true");
+  await connect.click();
+  await dialog.getByRole("button", { name: "Bluetooth", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-ble-gatt-mode", "1");
+  await expect(connect).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute("data-ping-written", "true");
+  await connect.click();
   await dialog.getByRole("button", { name: "Bluetooth", exact: true }).click();
   await expect(page.getByText("Bo BLE không khớp với bo mạch đã chọn trong dự án.")).toBeVisible();
   await expect(connected).toHaveCount(0);
@@ -61,15 +90,17 @@ test("xác minh BLE ESP32-C3 từ PONG trước khi báo đã kết nối", asyn
   await dialog.getByRole("button", { name: "Bluetooth", exact: true }).click();
   await expect(page.getByText("Đã nhận PONG từ KIDO-ESP32.")).toBeVisible();
   await expect(connected).toBeVisible();
-  const log = page.getByRole("region", { name: "Thiết bị thật" }).locator("pre");
-  await expect(log).toContainText(/TX\s+01 01/);
-  await expect(log).toContainText(/RX\s+01 02/);
+  const log = page.getByRole("log");
+  await expect(log).not.toContainText(/TX\s+01 01|RX\s+01 02/);
   await expect(page.getByRole("button", { name: "Chạy khối", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "Gửi PING" }).click();
   await expect(page.getByText("Đã nhận PONG từ bo ESP32.")).toBeVisible();
   await connected.click();
   await expect(connect).toBeVisible();
-  await expect(page.getByText("Đã ngắt kết nối Bluetooth.")).toBeVisible();
+  await connect.click();
+  await dialog.getByRole("button", { name: "Bluetooth", exact: true }).click();
+  await expect(connected).toBeVisible();
+  await expect(log.getByText("Đã nhận PONG từ KIDO-ESP32.", { exact: true })).toHaveCount(2);
 });
 
 test("xác minh BLE Rover tự động rồi chạy và dừng Blockly trên thiết bị", async ({ page }) => {
@@ -147,6 +178,7 @@ test("xác minh BLE Rover tự động rồi chạy và dừng Blockly trên thi
           }
           if (marker && source.includes("rover.forward(30)") && source.includes("finally:\n    rover.stop()")) {
             runCount++;
+            document.documentElement.dataset.roverRuns = String(runCount);
             emit("RUN\r\n");
             if (runCount === 2) emit(marker[1] + "\r\n>>> ");
             command = "";
@@ -248,49 +280,43 @@ test("xác minh BLE Rover tự động rồi chạy và dừng Blockly trên thi
   await connect.click();
   await dialog.getByRole("checkbox", { name: "Tìm cả bo đã đổi tên" }).check();
   await bluetooth.click();
-  await expect(page.getByRole("alert").filter({ hasText: "không cung cấp đầy đủ dịch vụ hoặc kênh Bluetooth UART" })).toBeVisible();
+  await expect(page.getByRole("log").getByText(/^ohstem-yolobit-test không cung cấp đầy đủ dịch vụ hoặc kênh Bluetooth UART/)).toBeVisible();
   await connect.click();
   await dialog.getByRole("checkbox", { name: "Tìm cả bo đã đổi tên" }).uncheck();
   await bluetooth.click();
-  const monitor = page.getByRole("region", { name: "Thiết bị thật" });
-  const log = monitor.locator("pre");
+  const monitor = page.getByRole("region", { name: "Nhật ký hoạt động" });
+  const log = monitor.getByRole("log");
   const run = page.getByRole("button", { name: "Chạy khối", exact: true });
   const stop = page.getByRole("button", { name: "Dừng", exact: true });
   const retry = monitor.getByRole("button", { name: "Kiểm tra lại" });
   await expect(connected).toBeVisible();
   await expect(run).toBeDisabled();
   await expect(retry).toBeVisible({ timeout: 8_000 });
-  await expect(log).toContainText("B02 · Lỗi");
-  await expect(log).not.toContainText("B03 · Đang chạy");
+  await expect(log).not.toContainText("[Info]");
   await page.evaluate(() => window.dispatchEvent(new Event("test-rover-ready")));
   await retry.click();
-  await expect(page.getByRole("alert").filter({ hasText: "ImportError: no module named 'rover'" })).toBeVisible();
+  await expect(log.getByText(/ImportError: no module named 'rover'/).first()).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("test-rover-library")));
   await retry.click();
   await expect(run).toBeEnabled();
-  await expect(log).toContainText("B06 · Hoàn thành");
-  await expect(log).not.toContainText('Notification · Text "RUN');
-  await expect(log).toContainText(/TX\s+12 · 1 byte/);
-  await expect(log).toContainText(/TX\s+13 · 1 byte/);
+  await expect(log.getByText("Rover đã sẵn sàng chạy khối qua Bluetooth.")).toBeVisible();
 
-  await page.getByRole("button", { name: "Thu gọn nhật ký BLE" }).click();
+  await page.getByRole("button", { name: "Thu gọn nhật ký hoạt động" }).click();
   await expect(monitor).toBeHidden();
-  await page.getByRole("button", { name: "Mở nhật ký BLE", exact: true }).click();
+  await page.getByRole("button", { name: "Mở nhật ký hoạt động", exact: true }).click();
   await expect(monitor).toBeVisible();
   await run.click();
-  await expect(log).toContainText('Notification · Text "RUN');
+  await expect(page.locator("html")).toHaveAttribute("data-rover-runs", "1");
   await stop.click();
   await expect(page.getByText("Rover đã xác nhận thực thi lệnh dừng.")).toBeVisible();
-  await expect(log).toContainText(/TX\s+03 · 1 byte/);
   await run.click();
   await expect(page.getByText("Rover đã chạy xong và xác nhận lệnh dừng.")).toBeVisible();
 
   await page.evaluate(() => window.dispatchEvent(new Event("test-rover-radio-loss")));
   await expect(connect).toBeVisible();
-  await expect(page.getByRole("alert").filter({ hasText: "Trạng thái động cơ chưa xác định." })).toBeVisible();
   await expect(log).toContainText("Trạng thái động cơ chưa xác định.");
   await connect.click();
   await bluetooth.click();
   await expect(run).toBeEnabled();
-  await expect(log).not.toContainText('Notification · Text "RUN');
+  await expect(page.locator("html")).toHaveAttribute("data-rover-runs", "2");
 });

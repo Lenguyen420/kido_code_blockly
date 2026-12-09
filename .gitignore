@@ -9,3 +9,8 @@
 next-env.d.ts
 .env*
 /public/blockly-media/
+/firmware/esp32/build/
+/firmware/esp32/sdkconfig
+/firmware/esp32/sdkconfig.old
+/firmware/esp32/main/kido_program.cpp
+/firmware/esp32/main/.kido-program-*.tmp

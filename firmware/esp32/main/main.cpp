@@ -1,19 +1,24 @@
 #include <algorithm>
 #include <array>
-#include <cinttypes>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
 #include "esp_err.h"
+#include "driver/uart.h"
 #include "esp_log.h"
-#include "esp_random.h"
 #include "esp_timer.h"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#ifdef KIDO_HAS_PROGRAM
+void kido_run_program();
+#endif
 
 extern "C" {
 #include "host/ble_hs.h"
-#include "host/ble_sm.h"
 #include "host/util/util.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
@@ -33,6 +38,9 @@ constexpr size_t nonce_size = 16;
 constexpr int64_t fragment_timeout_us = 3'000'000;
 constexpr uint8_t version = 1, ping = 1, pong = 2, nack = 127;
 constexpr uint16_t no_connection = 0xffff;
+constexpr char usb_ping[] = "KIDO/1 PING ";
+constexpr size_t usb_nonce_length = nonce_size * 2;
+constexpr size_t usb_request_length = sizeof(usb_ping) - 1 + usb_nonce_length;
 
 #if defined(CONFIG_IDF_TARGET_ESP32)
 constexpr uint8_t board_code = 1;
@@ -44,6 +52,40 @@ constexpr uint8_t board_code = 3;
 #error Choose esp32, esp32s3 or esp32c3 with idf.py set-target.
 #endif
 
+void answer_usb_ping(const char* line, size_t length) {
+    if (length != usb_request_length || std::memcmp(line, usb_ping, sizeof(usb_ping) - 1) != 0) return;
+    const char* nonce = line + sizeof(usb_ping) - 1;
+    if (!std::all_of(nonce, nonce + usb_nonce_length, [](char ch) {
+        return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
+    })) return;
+    std::array<char, 64> response{};
+    const int size = std::snprintf(response.data(), response.size(), "\nKIDO/1 PONG %.*s %u\n",
+                                   static_cast<int>(usb_nonce_length), nonce, static_cast<unsigned>(board_code));
+    uart_write_bytes(UART_NUM_0, response.data(), size);
+}
+
+void usb_task(void*) {
+    std::array<char, usb_request_length> line{};
+    size_t length = 0;
+    bool overflow = false;
+    uint8_t bytes[64];
+    while (true) {
+        const int count = uart_read_bytes(UART_NUM_0, bytes, sizeof(bytes), pdMS_TO_TICKS(250));
+        for (int i = 0; i < count; ++i) {
+            const uint8_t byte = bytes[i];
+            if (byte == '\n' || byte == '\r') {
+                if (!overflow) answer_usb_ping(line.data(), length);
+                length = 0;
+                overflow = false;
+            } else if (length == line.size()) {
+                overflow = true;
+            } else {
+                line[length++] = static_cast<char>(byte);
+            }
+        }
+    }
+}
+
 constexpr ble_uuid128_t uuid(uint8_t part) {
     return {{BLE_UUID_TYPE_128}, {0x7e, 0x2f, 0x46, 0xec, 0x6b, 0x2f, 0x49, 0xb1,
                                  0x62, 0x46, 0xb8, 0x4d, part, 0x00, 0xa1, 0x7d}};
@@ -51,7 +93,8 @@ constexpr ble_uuid128_t uuid(uint8_t part) {
 const auto service_uuid = uuid(1);
 const auto receive_uuid = uuid(2);
 const auto notify_uuid = uuid(3);
-ble_gatt_chr_def characteristics[3]{};
+const auto pairing_uuid = uuid(4);
+ble_gatt_chr_def characteristics[4]{};
 ble_gatt_svc_def services[2]{};
 uint16_t notify_handle = 0;
 uint16_t connection = no_connection;
@@ -77,9 +120,10 @@ void put_u16(uint8_t* target, uint16_t value) {
     target[1] = value >> 8;
 }
 
-bool authenticated(uint16_t handle) {
-    ble_gap_conn_desc peer{};
-    return ble_gap_conn_find(handle, &peer) == 0 && peer.sec_state.encrypted && peer.sec_state.authenticated;
+int read_pairing_mode(uint16_t, uint16_t, ble_gatt_access_ctxt* context, void*) {
+    if (context->op != BLE_GATT_ACCESS_OP_READ_CHR) return BLE_ATT_ERR_WRITE_NOT_PERMITTED;
+    constexpr uint8_t direct_gatt = 2;
+    return os_mbuf_append(context->om, &direct_gatt, sizeof(direct_gatt)) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
 }
 
 void respond(uint16_t handle, uint8_t opcode, uint16_t id, const uint8_t* payload, uint16_t length) {
@@ -106,7 +150,7 @@ void respond(uint16_t handle, uint8_t opcode, uint16_t id, const uint8_t* payloa
 
 int receive(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
     if (context->op != BLE_GATT_ACCESS_OP_WRITE_CHR) return BLE_ATT_ERR_READ_NOT_PERMITTED;
-    if (handle != connection || !authenticated(handle)) return BLE_ATT_ERR_INSUFFICIENT_AUTHEN;
+    if (handle != connection) return BLE_ATT_ERR_UNLIKELY;
     if (!notifications) return BLE_ATT_ERR_UNLIKELY;
     const size_t length = OS_MBUF_PKTLEN(context->om);
     if (length <= header_size || length > frame_size) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
@@ -170,20 +214,6 @@ int gap_event(ble_gap_event* event, void*) {
                 if (!notifications) incoming = {};
             }
             break;
-        case BLE_GAP_EVENT_PASSKEY_ACTION: {
-            if (event->passkey.params.action != BLE_SM_IOACT_DISP) {
-                ble_gap_terminate(event->passkey.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
-                break;
-            }
-            ble_sm_io passkey{};
-            passkey.action = BLE_SM_IOACT_DISP;
-            passkey.passkey = esp_random() % 1'000'000;
-            ESP_LOGI(tag, "BLE pairing passkey: %06" PRIu32, passkey.passkey);
-            if (ble_sm_inject_io(event->passkey.conn_handle, &passkey) != 0) {
-                ble_gap_terminate(event->passkey.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
-            }
-            break;
-        }
         default: break;
     }
     return 0;
@@ -224,10 +254,28 @@ void check_host(int result) {
         std::abort();
     }
 }
+
+#ifdef KIDO_HAS_PROGRAM
+void program_task(void*) {
+    ESP_LOGI(tag, "Starting Blockly program");
+    kido_run_program();
+    vTaskDelete(nullptr);
+}
+#endif
 } // namespace
 
 extern "C" void app_main() {
-    ESP_ERROR_CHECK(nvs_flash_init());
+    ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 512, 0, 0, nullptr, 0));
+    ESP_ERROR_CHECK(uart_set_baudrate(UART_NUM_0, 115200));
+    ESP_ERROR_CHECK(xTaskCreate(usb_task, "kido_usb", 3072, nullptr, 5, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
+#ifdef KIDO_HAS_PROGRAM
+    ESP_ERROR_CHECK(xTaskCreate(program_task, "kido_program", 4096, nullptr, 4, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
+#endif
+    const auto nvs_result = nvs_flash_init();
+    if (nvs_result != ESP_OK) {
+        ESP_LOGE(tag, "BLE unavailable: %s", esp_err_to_name(nvs_result));
+        return;
+    }
     ESP_ERROR_CHECK(nimble_port_init());
     ble_svc_gap_init();
     ble_svc_gatt_init();
@@ -235,11 +283,15 @@ extern "C" void app_main() {
 
     characteristics[0].uuid = &receive_uuid.u;
     characteristics[0].access_cb = receive;
-    characteristics[0].flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_WRITE_AUTHEN;
+    // This public endpoint accepts PING only. Commands with side effects require a separate protected endpoint.
+    characteristics[0].flags = BLE_GATT_CHR_F_WRITE;
     characteristics[1].uuid = &notify_uuid.u;
     characteristics[1].flags = BLE_GATT_CHR_F_NOTIFY;
     characteristics[1].val_handle = &notify_handle;
     characteristics[1].access_cb = receive;
+    characteristics[2].uuid = &pairing_uuid.u;
+    characteristics[2].flags = BLE_GATT_CHR_F_READ;
+    characteristics[2].access_cb = read_pairing_mode;
     services[0].type = BLE_GATT_SVC_TYPE_PRIMARY;
     services[0].uuid = &service_uuid.u;
     services[0].characteristics = characteristics;
@@ -247,9 +299,9 @@ extern "C" void app_main() {
     check_host(ble_gatts_add_svcs(services));
 
     ble_hs_cfg.sync_cb = sync_host;
-    ble_hs_cfg.sm_io_cap = BLE_HS_IO_DISPLAY_ONLY;
+    ble_hs_cfg.sm_io_cap = BLE_HS_IO_NO_INPUT_OUTPUT;
     ble_hs_cfg.sm_sc = 1;
-    ble_hs_cfg.sm_mitm = 1;
+    ble_hs_cfg.sm_mitm = 0;
     ble_hs_cfg.sm_bonding = 0;
     nimble_port_freertos_init(host_task);
 }

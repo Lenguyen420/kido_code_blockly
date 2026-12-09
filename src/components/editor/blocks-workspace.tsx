@@ -81,7 +81,7 @@ export function BlocksWorkspace({ initial, onChange, blockError, tools, board, s
   useEffect(() => { workspace.current?.setTheme(dark ? darkBlocklyTheme : lightBlocklyTheme); }, [dark]);
   useEffect(() => { workspace.current?.highlightBlock(blockError ?? null); }, [blockError]);
 
-  return <div className="flex min-w-0 flex-1 flex-col">
+  return <div className="flex min-h-0 min-w-0 flex-1 flex-col">
     <div className="space-y-1.5 border-b border-border bg-muted px-3 py-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         {tools}
@@ -111,6 +111,6 @@ export function BlocksWorkspace({ initial, onChange, blockError, tools, board, s
       {showCatalog && <ExtensionCatalog board={board} focusSearch />}
     </dialog>
     <Feedback message={error} error />
-    <div ref={host} aria-label="Không gian khối lệnh Blockly" style={blocklyCategoryColors as CSSProperties} className="studio-blockly relative min-h-[420px] w-full flex-1" />
+    <div ref={host} aria-label="Không gian khối lệnh Blockly" style={blocklyCategoryColors as CSSProperties} className="studio-blockly relative min-h-[420px] w-full flex-1 lg:min-h-0" />
   </div>;
 }

@@ -1,8 +1,8 @@
 import { useRef, type RefObject } from "react";
-import { Bluetooth, Cable, Wifi, X } from "lucide-react";
+import { Bluetooth, Cable, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { RoverBluetoothOptions } from "@/core/connection/web-bluetooth";
-import type { DeviceTransport } from "./use-device-connection";
+import type { DeviceTransport } from "@/core/boards/connection";
 
 export function DeviceConnectionDialog({ dialog, onConnect, rover }: {
   dialog: RefObject<HTMLDialogElement | null>;
@@ -23,13 +23,13 @@ export function DeviceConnectionDialog({ dialog, onConnect, rover }: {
       <Button variant="ghost" size="icon" aria-label="Đóng hộp thoại kết nối" onClick={() => dialog.current?.close()}><X /></Button>
     </div>
     <div className="grid gap-2">
-      <Button variant="outline" className="justify-start" onClick={() => select("usb")}><Cable /> USB</Button>
+      <Button variant="outline" className="justify-start" onClick={() => select("usb")}><Cable /> USB MicroPython</Button>
+      {!rover && <Button variant="outline" className="justify-start" onClick={() => select("usb-kido")}><Cable /> USB KIDO-ESP32</Button>}
       <Button variant="outline" className="justify-start" onClick={() => select("bluetooth")}><Bluetooth /> Bluetooth</Button>
-      <Button variant="outline" className="justify-start" disabled><Wifi /> WiFi <span className="text-xs">· Đang chuẩn bị</span></Button>
     </div>
     <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{rover
       ? "Chọn đúng bo Yolo:Bit của Rover. Nếu đang dùng OhStem App, hãy ngắt Bluetooth ở đó trước."
-      : "Bluetooth dùng firmware KIDO-ESP32. Khi được hỏi, nhập mã ghép đôi từ console của bo mạch."}</p>
+      : "USB MicroPython chạy khối trên bo đã cài MicroPython. USB KIDO-ESP32 kiểm tra firmware KIDO qua PING/PONG. Để ghi firmware mới, bấm Nạp chương trình và chọn cổng USB khi được hỏi."}</p>
     {rover && <div className="mt-3 space-y-3">
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" ref={scanAll} /> Tìm cả bo đã đổi tên</label>
       <Button type="button" variant="outline" className="h-auto whitespace-normal text-left"

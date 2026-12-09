@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { workspaceToProgram } from "@/core/blockly/translate";
 import { validateProgram } from "@/core/ir/program";
-import { generateCode } from "@/core/generators/generate";
+import { generateCode, generateEspIdfProgram } from "@/core/generators/generate";
 import { runProgram } from "@/core/runtime/interpreter";
 import { templates } from "@/mocks/templates";
 
@@ -19,6 +19,35 @@ describe("Blockly IR and the virtual LED", () => {
   it("rejects undefined instructions and mismatched expression types", () => {
     expect(() => validateProgram({ version: 1, startup: [{ kind: "unavailable", blockId: "block-a" }], forever: [] })).toThrow();
     expect(() => validateProgram({ version: 1, startup: [{ kind: "write", pin: 2, blockId: "block-b", value: { kind: "number", value: 1 } }], forever: [] })).toThrow();
+  });
+
+  it("exports the auto-light template using the ADC pin for each ESP-IDF target", () => {
+    const program = workspaceToProgram(templates[1].workspace);
+    expect(generateEspIdfProgram(program, "esp32-devkit-v1")).toContain("kido_light_percent<34>() < 35.0");
+    expect(generateEspIdfProgram(program, "esp32-s3")).toContain("kido_light_percent<4>() < 35.0");
+    expect(generateEspIdfProgram(program, "esp32-c3")).toContain("kido_light_percent<4>() < 35.0");
+  });
+
+  it("turns the automatic light on below 35 percent and off at the threshold", async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const write = vi.fn();
+      let brightness = 34;
+      const program = workspaceToProgram(templates[1].workspace);
+      const execution = runProgram(program, {
+        signal: controller.signal, light: () => brightness, write, log: vi.fn(),
+      }).catch(() => {});
+      await vi.advanceTimersByTimeAsync(0);
+      expect(write.mock.calls).toEqual([[2, true]]);
+      brightness = 35;
+      await vi.advanceTimersByTimeAsync(150);
+      expect(write.mock.calls).toEqual([[2, true], [2, false]]);
+      controller.abort();
+      await execution;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("uses delays from the blocks and cancels outstanding timers", async () => {

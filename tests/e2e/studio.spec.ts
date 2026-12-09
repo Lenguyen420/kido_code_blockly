@@ -32,16 +32,16 @@ test("kéo khối thật, chạy LED và giữ bản nháp Monaco sau tải lạ
   await expect(navigation).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Quay lại", exact: true })).toHaveAttribute("href", "/templates");
   await expect(page.getByRole("button", { name: "Mở điều hướng" })).toHaveCount(0);
-  const preview = page.getByRole("region", { name: "Mạch mô phỏng" });
+  const preview = page.getByRole("region", { name: "Nhật ký hoạt động" });
   await expect(preview).toBeVisible();
-  await expect(preview.getByText("Đã dừng")).toBeVisible();
+  await expect(preview.getByRole("log")).toContainText("[Info] Trình biên dịch: ESP-IDF 5.5.4");
   await expect.poll(async () => (await preview.boundingBox())?.width ?? 0).toBeGreaterThan(320);
   const workspace = page.locator(".blocklySvg");
   await expect(workspace).toBeVisible();
   await expect(workspace.getByText("lặp mãi", { exact: true })).toBeVisible();
   await expect(workspace.locator(".blocklyPath")).not.toHaveCount(0);
   await expect.poll(() => workspace.locator(".blocklyPath").evaluateAll((paths) =>
-    paths.some((path) => path.getAttribute("fill") === "#2458DD" || getComputedStyle(path).fill === "rgb(36, 88, 221)"))).toBe(true);
+    paths.some((path) => path.getAttribute("fill")?.toLowerCase() === "#1167b2" || getComputedStyle(path).fill === "rgb(17, 103, 178)"))).toBe(true);
   const startBlock = workspace.getByText("khi bắt đầu", { exact: true });
   const old = await startBlock.boundingBox();
   expect(old).toBeTruthy();
@@ -62,9 +62,7 @@ test("kéo khối thật, chạy LED và giữ bản nháp Monaco sau tải lạ
   await expect(workspace.getByText("250", { exact: true })).toBeVisible();
   await expect(page.getByText(/Đã lưu/)).toBeVisible();
   await page.getByRole("button", { name: "Chạy khối" }).click();
-  const led = page.getByTestId("virtual-led");
-  await expect(led).toHaveAttribute("data-state", "on");
-  await expect(led).toHaveAttribute("data-state", "off");
+  await expect(preview.getByRole("log")).not.toContainText("GPIO2");
   await page.getByRole("button", { name: "Dừng", exact: true }).click();
   await expect(page.getByRole("button", { name: "Chạy khối" })).toBeEnabled();
   await expect(page.getByText("Đã dừng mô phỏng.")).toBeVisible();
@@ -223,15 +221,14 @@ test("Rover mô phỏng bằng nút chung và giữ mô phỏng khi hủy chọn
   await speed.press("Enter");
   await expect(page.locator(".blocklySvg").getByText("42", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Chạy khối" }).click();
-  await expect(page.getByText("Rover mô phỏng: tiến 42%.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Chạy khối", exact: true })).toBeDisabled();
   await page.getByLabel("Ngôn ngữ").selectOption("python");
   await expect(page.locator(".monaco-editor .view-lines")).toContainText("rover.forward(42)");
   await page.getByRole("button", { name: "Kết nối thiết bị", exact: true }).click();
-  await page.getByRole("dialog", { name: "Kết nối thiết bị" }).getByRole("button", { name: "USB", exact: true }).click();
-  await expect(page.getByRole("group", { name: "Công cụ mô phỏng và thiết bị" }).getByRole("alert")).toHaveText("Chưa chọn cổng USB.");
+  await page.getByRole("dialog", { name: "Kết nối thiết bị" }).getByRole("button", { name: "USB MicroPython", exact: true }).click();
+  await expect(page.getByRole("log").getByText(/Chưa chọn cổng USB/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Chạy khối" })).toBeEnabled();
-  await expect(page.getByRole("region", { name: "Thiết bị thật" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Mô phỏng Rover" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Nhật ký hoạt động" })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -305,34 +302,33 @@ test("mở cổng và chạy hoặc dừng ESP32 qua USB từ thanh công cụ",
   });
   await page.goto("/templates");
   await page.getByRole("article").filter({ hasText: "Đèn LED nhấp nháy" }).getByRole("button", { name: "Dùng mẫu" }).click();
-  const simulation = page.getByRole("region", { name: "Mạch mô phỏng" });
+  const simulation = page.getByRole("region", { name: "Nhật ký hoạt động" });
   const workspace = page.getByLabel("Không gian khối lệnh Blockly");
   await expect(simulation).toBeVisible();
   const original = (await workspace.boundingBox())!.width;
-  await page.getByRole("button", { name: "Thu gọn bảng mô phỏng" }).click();
+  await page.getByRole("separator").press("ArrowRight");
+  await expect.poll(async () => (await workspace.boundingBox())!.width).toBeLessThan(original);
+  await page.getByRole("button", { name: "Thu gọn nhật ký hoạt động" }).click();
   await expect(simulation).toBeHidden();
   await expect.poll(async () => (await workspace.boundingBox())?.width ?? 0).toBeGreaterThan(original + 200);
-  await page.getByRole("button", { name: "Mở bảng mô phỏng" }).click();
+  await page.getByRole("button", { name: "Mở nhật ký hoạt động" }).click();
   await expect(simulation).toBeVisible();
 
-  const usb = page.getByRole("region", { name: "Thiết bị thật" });
+  const usb = page.getByRole("log");
   const run = page.getByRole("button", { name: "Chạy khối", exact: true });
   const stop = page.getByRole("button", { name: "Dừng", exact: true });
   const connected = page.getByRole("button", { name: "Đã kết nối", exact: true });
   const connection = page.getByRole("button", { name: "Kết nối thiết bị" });
   await connection.click();
   const dialog = page.getByRole("dialog", { name: "Kết nối thiết bị" });
-  await expect(dialog.getByRole("button", { name: /WiFi/ })).toBeDisabled();
-  await dialog.getByRole("button", { name: "USB", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: /WiFi/ })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "USB MicroPython", exact: true }).click();
   await expect(connected).toBeVisible();
   await expect(run).toBeEnabled();
-  await expect(usb.getByRole("heading", { name: "ESP32 DevKit V1 · USB" })).toBeVisible();
-  await expect(usb.getByRole("button", { name: /kết nối/i })).toHaveCount(0);
-  await page.getByRole("button", { name: "Mở mô phỏng", exact: true }).click();
-  await expect(simulation).toBeVisible();
+  await expect(usb.getByText(/Đã mở kết nối USB/)).toBeVisible();
   await run.click();
   await expect(page.locator("html")).toHaveAttribute("data-usb-program", /_kido_pin\(2, Pin\.OUT\)\.value\(int\(True\)\)/);
-  await expect(usb.getByText(/ESP32 running/)).toBeVisible();
+  await expect(usb).not.toContainText("ESP32 running");
   await expect(run).toBeDisabled();
   await stop.click();
   await expect(page.locator("html")).toHaveAttribute("data-usb-stopped", "true");
@@ -341,7 +337,137 @@ test("mở cổng và chạy hoặc dừng ESP32 qua USB từ thanh công cụ",
   await expect(page.locator("html")).toHaveAttribute("data-usb-closed", "true");
   await expect(connection).toBeVisible();
   await run.click();
-  await expect(page.getByTestId("virtual-led")).toHaveAttribute("data-state", "on");
+  await expect(stop).toBeEnabled();
+});
+
+test("cổng USB chưa phản hồi MicroPython không báo đã kết nối", async ({ page }) => {
+  await page.addInitScript(() => {
+    const port = Object.assign(new EventTarget(), {
+      readable: new ReadableStream<Uint8Array>(),
+      writable: new WritableStream<Uint8Array>(),
+      async open() {},
+      async close() {},
+    });
+    Object.defineProperty(navigator, "serial", { value: { requestPort: async () => port } });
+  });
+  await page.goto("/templates");
+  await page.getByRole("article").filter({ hasText: "Đèn LED nhấp nháy" }).getByRole("button", { name: "Dùng mẫu" }).click();
+  const connect = page.getByRole("button", { name: "Kết nối thiết bị", exact: true });
+  const run = page.getByRole("button", { name: "Chạy khối", exact: true });
+  await connect.click();
+  await page.getByRole("dialog").getByRole("button", { name: "USB MicroPython", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Đang kiểm tra MicroPython…" })).toBeVisible();
+  await expect(run).toBeDisabled();
+  const unverified = page.getByRole("button", { name: "USB chưa xác minh" });
+  await expect(unverified).toBeVisible({ timeout: 8_000 });
+  await expect(page.getByRole("button", { name: "Đã kết nối", exact: true })).toHaveCount(0);
+  await expect(run).toBeDisabled();
+  await unverified.click();
+  await expect(connect).toBeVisible();
+  await expect(run).toBeEnabled();
+});
+
+test("xuất mẫu LED thành chương trình khởi động ESP-IDF", async ({ page }) => {
+  await page.goto("/templates");
+  await page.getByRole("article").filter({ hasText: "Đèn LED nhấp nháy" }).getByRole("button", { name: "Dùng mẫu" }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Xuất mã nguồn", exact: true }).click();
+  const source = await download;
+  expect(source.suggestedFilename()).toBe("Đèn LED nhấp nháy.esp-idf.cpp");
+  const stream = await source.createReadStream();
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  const code = Buffer.concat(chunks).toString("utf8");
+  expect(code).toContain("void kido_run_program()");
+  expect(code).toContain("kido_mode<2, GPIO_MODE_OUTPUT>();");
+  expect(code).toMatch(/while \(true\) \{\s+kido_write<2>\(true\);\s+kido_delay\(500\.0\);\s+kido_write<2>\(false\);/);
+  await expect(page.getByText(/Đã xuất mã nguồn cho ESP-IDF/)).toBeVisible();
+  const compiler = page.getByRole("combobox", { name: "Trình biên dịch" });
+  await expect(compiler).toHaveValue("esp-idf");
+  await compiler.selectOption("platformio");
+  await expect(page.locator(".blocklySvg").getByText("lặp mãi", { exact: true })).toBeVisible();
+  const pioDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Xuất mã nguồn", exact: true }).click();
+  expect((await pioDownload).suggestedFilename()).toBe("Đèn LED nhấp nháy.platformio.cpp");
+  await page.reload();
+  await expect(compiler).toHaveValue("platformio");
+});
+
+test("nạp PlatformIO tự build, lọc Info và build lại sau khi sửa khối", async ({ page }) => {
+  const requests: unknown[] = [];
+  await page.addInitScript(() => {
+    const port = Object.assign(new EventTarget(), {
+      readable: new ReadableStream<Uint8Array>(),
+      writable: new WritableStream<Uint8Array>(),
+      getInfo() { return {}; },
+      async open() {},
+      async close() {},
+    });
+    window.addEventListener("test-unplug-firmware", () => port.dispatchEvent(new Event("disconnect")));
+    Object.defineProperty(navigator, "serial", { value: { async requestPort() {
+      if (!navigator.userActivation.isActive) throw new Error("Missing user activation");
+      document.documentElement.dataset.espIdfChooser = "opened";
+      return port;
+    } } });
+  });
+  await page.route("**/api/local/esp-idf", async (route) => {
+    requests.push(route.request().postDataJSON());
+    await route.fulfill({ contentType: "application/x-ndjson", body: [
+      { type: "line", level: "Info", text: "info-only-build-message" },
+      { type: "line", level: "Warning", text: "test.cpp: warning: cảnh báo biên dịch" },
+      requests.length === 1
+        ? { type: "success", firmware: [{ address: 0x10000, data: "AA==", md5: "00000000000000000000000000000000" }] }
+        : { type: "error", code: "build_failed", message: "Chưa build được firmware để nạp qua USB." },
+    ].map((event) => JSON.stringify(event) + "\n").join("") });
+  });
+  await page.goto("/templates");
+  await page.getByRole("article").filter({ hasText: "Đèn LED nhấp nháy" }).getByRole("button", { name: "Dùng mẫu" }).click();
+  await page.getByRole("button", { name: "Kết nối thiết bị", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Kết nối thiết bị" });
+  await expect(dialog.getByRole("button", { name: /USB ESP-IDF|WiFi/ })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "USB MicroPython" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "USB KIDO-ESP32" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Đóng hộp thoại kết nối" }).click();
+  const log = page.getByRole("log");
+  await page.getByRole("combobox", { name: "Trình biên dịch" }).selectOption("platformio");
+  await expect(log).toContainText("[Info] Trình biên dịch: PlatformIO (PIO Home)");
+  await expect(page.getByRole("button", { name: "Biên dịch", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Nạp chương trình", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-esp-idf-chooser", "opened");
+  await expect(page.getByRole("button", { name: "Đang chờ BOOT/RST…" })).toBeVisible();
+  await expect(log).toContainText("[Info] Đang biên dịch bằng PlatformIO (PIO Home)");
+  await expect(page.getByRole("button", { name: "Đã chọn cổng USB nạp" })).toBeVisible();
+  await expect(log.getByText(/\[Warning\].*cảnh báo biên dịch/)).toBeVisible();
+  await expect(log).not.toContainText("info-only-build-message");
+  await page.evaluate(() => window.dispatchEvent(new Event("test-unplug-firmware")));
+  await expect(page.getByRole("button", { name: "Nạp chương trình", exact: true })).toBeEnabled();
+  const workspace = page.locator(".blocklySvg");
+  await workspace.getByText("500", { exact: true }).first().click();
+  const delay = page.locator(".blocklyHtmlInput");
+  await delay.fill("275");
+  await delay.press("Enter");
+  await expect(workspace.getByText("275", { exact: true })).toBeVisible();
+  expect(requests).toHaveLength(1);
+  await page.getByRole("button", { name: "Nạp chương trình", exact: true }).click();
+  await expect(log.getByText(/\[Error\].*Chưa build được firmware/)).toBeVisible();
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toEqual({
+    board: "esp32-devkit-v1",
+    compiler: "platformio",
+    program: expect.objectContaining({
+      startup: [expect.objectContaining({ kind: "mode", pin: 2 })],
+      forever: expect.arrayContaining([expect.objectContaining({ kind: "delay", value: expect.objectContaining({ kind: "number", value: 275 }) })]),
+    }),
+  });
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: "Sao chép nhật ký" }).click();
+  await expect(page.getByText("Đã sao chép nhật ký.")).toBeVisible();
+  const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+  expect(clipboard).toMatch(/\[\d\d:\d\d:\d\d\] \[Warning\] test.cpp/);
+  expect(clipboard).toContain("[Info] Đang biên dịch bằng PlatformIO (PIO Home)");
+  expect(clipboard).not.toContain("info-only-build-message");
+  await page.getByRole("button", { name: "Xóa nhật ký" }).click();
+  await expect(log).toHaveText("Chưa có nhật ký.");
 });
 
 test("cài một lần để mở toàn bộ khối Rover trong một nhóm", async ({ page }) => {
@@ -382,7 +508,7 @@ test("hộp công cụ màn hình nhỏ nằm trên vùng kéo thả và hỗ tr
     await gpio.tap();
     await expect(page.getByRole("listbox", { name: "GPIO và LED blocks" })).toBeVisible();
     const workspace = page.getByLabel("Không gian khối lệnh Blockly");
-    const simulator = page.getByRole("region", { name: "Mạch mô phỏng" });
+    const simulator = page.getByRole("region", { name: "Nhật ký hoạt động" });
     expect((await simulator.boundingBox())!.y).toBeGreaterThan((await workspace.boundingBox())!.y);
   } finally {
     await page.close();

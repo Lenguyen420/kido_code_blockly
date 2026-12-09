@@ -1,30 +1,52 @@
 import { compareOps, mathOps, ProgramError, type Expr, type Program, type Statement } from "@/core/ir/program";
 import type { BoardId, TextLanguage } from "@/types/studio";
+import { idfTargets } from "@/configs/compiler.config";
 
 const variables = ["v1", "v2", "v3", "v4", "v5"];
 export const textLanguageLabels = { javascript: "JavaScript", python: "Python", cpp: "C++" };
 export const textExtensions = { javascript: "js", python: "py", cpp: "cpp" };
 
+
+export function generateEspIdfProgram(program: Program, board: BoardId) {
+  if (board === "yolobit-rover") throw new ProgramError("ESP-IDF dùng cho dự án ESP32.");
+  if (!program.startup.length && !program.forever.length) throw new ProgramError("Hãy thêm ít nhất một lệnh vào chương trình.");
+  return emitCode(program, "cpp", board, "esp-idf");
+}
+
 export function generateCode(program: Program, language: TextLanguage, board: BoardId, execution: "file" | "usb" = "file") {
+  return emitCode(program, language, board, execution);
+}
+
+function emitCode(program: Program, language: TextLanguage, board: BoardId, execution: "file" | "usb" | "esp-idf") {
   if (program.events?.length) throw new ProgramError("Khối hồng ngoại Rover cần dự án Yolo:Bit Rover.", program.events[0].blockId);
   const python = language === "python";
   const usb = python && execution === "usb";
   const cpp = language === "cpp";
+  const idf = cpp && execution === "esp-idf";
   const sensorPin = board === "esp32-s3" || board === "esp32-c3" ? 4 : 34;
   const end = python ? "" : ";";
   let loopIndex = 0;
   const bool = (value: boolean) => python ? value ? "True" : "False" : String(value);
   const pinFunction = usb ? "_kido_pin" : "Pin";
   const logFunction = usb ? "_kido_log" : "print";
+  const unsupported = (node: { blockId?: string }): never => {
+    throw new ProgramError("Khối này chưa hỗ trợ khi nạp chương trình ESP-IDF.", node.blockId);
+  };
   function expression(node: Expr): string {
     switch (node.kind) {
-      case "number": case "variable": return node.kind === "number" ? String(node.value) : node.name;
+      case "number": return idf && Number.isInteger(node.value) ? `${node.value}.0` : String(node.value);
+      case "variable": return node.name;
       case "boolean": return bool(node.value);
-      case "text": return JSON.stringify(node.value);
+      case "text": {
+        if (!idf) return JSON.stringify(node.value);
+        const bytes = new TextEncoder().encode(node.value);
+        const literal = Array.from(bytes, (byte) => "\\" + byte.toString(8).padStart(3, "0")).join("");
+        return `std::string_view("${literal}", ${bytes.length})`;
+      }
       case "roverDistance": case "roverLine": case "roverLineValue": case "roverLinePattern": case "roverIrReceived":
         throw new ProgramError("Khối Rover cần dự án Yolo:Bit Rover.", node.blockId);
-      case "light": return python ? "light_percent()" : cpp ? "lightPercent()" : "studio.lightPercent()";
-      case "read": return python ? "Pin(" + node.pin + ").value() == 1" : cpp ? "digitalRead(" + node.pin + ") == HIGH" : "studio.digitalRead(" + node.pin + ")";
+      case "light": return idf ? `kido_light_percent<${sensorPin}>()` : python ? "light_percent()" : cpp ? "lightPercent()" : "studio.lightPercent()";
+      case "read": return idf ? `kido_read<${node.pin}>()` : python ? "Pin(" + node.pin + ").value() == 1" : cpp ? "digitalRead(" + node.pin + ") == HIGH" : "studio.digitalRead(" + node.pin + ")";
       case "abs": return (python ? "abs" : cpp ? "fabs" : "Math.abs") + "(" + expression(node.operand) + ")";
       case "minmax": {
         const name = node.op === "MIN" ? "min" : "max";
@@ -45,7 +67,7 @@ export function generateCode(program: Program, language: TextLanguage, board: Bo
         return "(" + (cpp ? "(double)" : "") + expression(node.left) + " " + mathOps[node.op as keyof typeof mathOps] + " " + expression(node.right) + ")";
       case "compare": {
         const op = node.op === "EQ" && !python && !cpp ? "===" : node.op === "NE" && !python && !cpp ? "!==" : compareOps[node.op as keyof typeof compareOps];
-        const operand = (value: Expr) => cpp && value.kind === "text" ? "String(" + expression(value) + ")" : expression(value);
+        const operand = (value: Expr) => cpp && !idf && value.kind === "text" ? "String(" + expression(value) + ")" : expression(value);
         return "(" + operand(node.left) + " " + op + " " + operand(node.right) + ")";
       }
     }
@@ -59,26 +81,28 @@ export function generateCode(program: Program, language: TextLanguage, board: Bo
       const val = "value" in node ? expression(node.value) : "";
       switch (node.kind) {
         case "mode":
-          emit(python ? pinFunction + "(" + node.pin + ", Pin." + (node.mode === "INPUT" ? "IN" : "OUT") + ")" :
+          emit(idf ? `kido_mode<${node.pin}, GPIO_MODE_${node.mode}>();` : python ? pinFunction + "(" + node.pin + ", Pin." + (node.mode === "INPUT" ? "IN" : "OUT") + ")" :
             cpp ? "pinMode(" + node.pin + ", " + node.mode + ");" : "studio.pinMode(" + node.pin + ", " + JSON.stringify(node.mode) + ");");
           break;
         case "write":
-          emit(python ? pinFunction + "(" + node.pin + ", Pin.OUT).value(int(" + val + "))" :
+          emit(idf ? `kido_write<${node.pin}>(${val});` : python ? pinFunction + "(" + node.pin + ", Pin.OUT).value(int(" + val + "))" :
             cpp ? "digitalWrite(" + node.pin + ", (" + val + ") ? HIGH : LOW);" : "studio.digitalWrite(" + node.pin + ", " + val + ");");
           break;
         case "delay":
-          emit(python ? usb ? "_kido_wait(" + val + ")" : "sleep_ms(max(0, int(" + val + ")))" : cpp ? "delay((unsigned long)max(0.0, (double)(" + val + ")));" : "await studio.delay(" + val + ");");
+          emit(idf ? `kido_delay(${val});` : python ? usb ? "_kido_wait(" + val + ")" : "sleep_ms(max(0, int(" + val + ")))" : cpp ? "delay((unsigned long)max(0.0, (double)(" + val + ")));" : "await studio.delay(" + val + ");");
           break;
         case "log":
-          emit((python ? logFunction : cpp ? "Serial.println" : "studio.log") + "(" + val + ")" + end);
+          emit((idf ? "kido_log" : python ? logFunction : cpp ? "Serial.println" : "studio.log") + "(" + val + ")" + end);
           break;
         case "set": emit(node.name + " = " + val + end); break;
         case "pwm": case "servo": {
+          if (idf) unsupported(node);
           const method = node.kind === "pwm" ? "pwm" : "servo";
           emit((python ? "write_" : cpp ? "" : "studio.") + method + "(" + node.pin + ", " + val + ")" + end);
           break;
         }
         case "motor": {
+          if (idf) unsupported(node);
           const fn = python ? "write_pwm" : cpp ? "pwm" : "studio.pwm";
           const speed = "motorSpeed" + ++loopIndex;
           emit((python ? "" : cpp ? "double " : "const ") + speed + " = " + val + end);
@@ -90,9 +114,11 @@ export function generateCode(program: Program, language: TextLanguage, board: Bo
         case "roverMove": case "roverStop": case "roverServo": case "roverServo360": case "roverSpeedRatio": case "roverRgb": case "roverWheels": case "roverWhiteLed": case "roverIrClear":
           throw new ProgramError("Khối Rover cần dự án Yolo:Bit Rover.", node.blockId);
         case "wifi":
+          if (idf) unsupported(node);
           emit((python ? "print" : cpp ? "Serial.println" : "studio.log") + '("Wi-Fi demo: on")' + end);
           break;
         case "publish": {
+          if (idf) unsupported(node);
           const channel = JSON.stringify("IoT demo " + node.channel + ": ");
           if (cpp) emit("Serial.print(" + channel + "); Serial.println(" + val + ");");
           else emit(python ? logFunction + "(" + channel + " + str(" + val + "))" : "studio.log(" + channel + " + String(" + val + "));");
@@ -102,7 +128,8 @@ export function generateCode(program: Program, language: TextLanguage, board: Bo
           const counter = "i" + ++loopIndex;
           emit(python ? "for " + counter + " in range(max(0, int(" + val + "))):" :
             "for (" + (cpp ? "int" : "let") + " " + counter + " = 0, n" + loopIndex + " = " +
-            (cpp ? "(int)(" + val + ")" : "Math.floor(" + val + ")") + "; " + counter + " < n" + loopIndex + "; " + counter + "++) {");
+            (idf ? "kido_repeat_count(" + val + ")" : cpp ? "(int)(" + val + ")" : "Math.floor(" + val + ")") + "; " + counter + " < n" + loopIndex + "; " + counter + "++) {");
+          if (idf) result.push(indent + `  if ((${counter} & 255) == 255) kido_delay(1);`);
           if (usb) result.push(indent + "  if _kido_remaining() <= 0:", indent + "    break");
           result.push(...lines(node.body, depth + 1));
           if (!python) emit("}");
@@ -134,6 +161,16 @@ export function generateCode(program: Program, language: TextLanguage, board: Bo
       ...(program.forever.length ? ["  while _kido_remaining() > 0:", ...lines(program.forever, 2), "    _kido_wait(1)"] : []),
       "finally:", "  _kido_cleanup()"] : [...lines(program.startup, 0), "",
       ...(program.forever.length ? ["while True:", ...lines(program.forever, 1), "  sleep_ms(1)"] : [])]), "",
+  ].join("\n");
+
+  if (idf && board !== "yolobit-rover") return [
+    "// Kido Code · ESP-IDF", '#include "kido_idf_program.hpp"',
+    `#if !defined(CONFIG_IDF_TARGET_${idfTargets[board].toUpperCase()})`,
+    `#error Select ESP-IDF target ${idfTargets[board]} for this Blockly project`, "#endif", "",
+    "void kido_run_program() {", ...variables.map((name) => `  [[maybe_unused]] double ${name} = 0;`),
+    ...lines(program.startup, 1),
+    ...(program.forever.length ? ["  while (true) {", ...lines(program.forever, 2), "    kido_delay(1);", "  }"] : []),
+    "}", "",
   ].join("\n");
 
   if (cpp) return [

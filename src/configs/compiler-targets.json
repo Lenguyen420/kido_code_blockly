@@ -1,0 +1,5 @@
+{
+  "esp32": "esp32dev",
+  "esp32s3": "esp32-s3-devkitm-1",
+  "esp32c3": "esp32-c3-devkitm-1"
+}

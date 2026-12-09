@@ -7,16 +7,18 @@ interface BrowserSerialPort extends EventTarget {
   close(): Promise<void>;
 }
 
-interface BrowserSerial {
-  requestPort(): Promise<BrowserSerialPort>;
-}
-
 function browserSerial() {
-  return typeof navigator === "undefined" ? undefined : (navigator as Navigator & { serial?: BrowserSerial }).serial;
+  return typeof navigator === "undefined" ? undefined : (navigator as Navigator & { serial?: Serial }).serial;
 }
 
 export function serialSupported() {
   return typeof window !== "undefined" && window.isSecureContext && !!browserSerial();
+}
+
+export function requestBrowserSerialPort(): Promise<SerialPort> {
+  const serial = browserSerial();
+  if (!serialSupported() || !serial) throw new Error("Web Serial cần Chrome hoặc Edge trên HTTPS hay localhost.");
+  return serial.requestPort();
 }
 
 export function serialError(error: unknown) {
@@ -45,15 +47,13 @@ export class WebSerialConnection extends EventTarget {
   get connected() { return this.status === "connected"; }
   private get connecting() { return this.status === "connecting"; }
 
-  async connect(baudRate: number) {
+  async connect(baudRate: number, selectedPort?: SerialPort) {
     if (this.status !== "disconnected") throw new Error("Cổng USB đang được sử dụng trong trình lập trình.");
-    const serial = browserSerial();
-    if (!serialSupported() || !serial) throw new Error("Web Serial cần trình duyệt hỗ trợ và HTTPS hoặc localhost.");
     if (!Number.isSafeInteger(baudRate) || baudRate <= 0) throw new Error("Tốc độ baud phải là số nguyên dương.");
     this.cancelOpen = false;
     this.setStatus("connecting");
     try {
-      const port = await serial.requestPort();
+      const port = selectedPort ?? await requestBrowserSerialPort();
       if (this.cancelOpen) return;
       await port.open({ baudRate });
       this.port = port;

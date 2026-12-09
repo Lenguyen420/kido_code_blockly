@@ -10,6 +10,7 @@ import { BleResponse, encodeBleMessage, kidoBle, supportsBleBoard, verifyBlePong
 interface Characteristic extends EventTarget {
   value?: DataView;
   readonly properties?: { write: boolean; writeWithoutResponse: boolean };
+  readValue(): Promise<DataView>;
   startNotifications(): Promise<Characteristic>;
   writeValueWithResponse(value: BufferSource): Promise<void>;
   writeValueWithoutResponse(value: BufferSource): Promise<void>;
@@ -44,6 +45,7 @@ const roverUart = {
 
 // OhStem Yolo:Bit firmware brackets REPL transfers with these session bytes.
 const ohstemRepl = { begin: "\x12", end: "\x13", namePrefix: "ohstem-yolobit" };
+const updateKidoFirmware = "Bo đang dùng firmware BLE chưa hỗ trợ GATT trực tiếp. Hãy bấm Nạp chương trình qua USB, rồi chọn lại Bluetooth.";
 
 function bluetooth() {
   return typeof navigator === "undefined" ? undefined : (navigator as Navigator & { bluetooth?: Bluetooth }).bluetooth;
@@ -94,10 +96,10 @@ function errorMessage(error: unknown, rover: boolean, device?: BluetoothDevice) 
     if (error.name === "SecurityError" || error.name === "NotAllowedError") return "Trình duyệt từ chối quyền Bluetooth.";
     if (error.name === "TimeoutError") return rover
       ? "BLE quá thời gian chờ. Kiểm tra Bluetooth và thử kết nối lại Yolo:Bit."
-      : "BLE quá thời gian chờ. Kiểm tra mã ghép đôi và firmware Kido.";
+      : "BLE quá thời gian chờ. Kiểm tra Bluetooth và thử kết nối lại bo KIDO-ESP32.";
     if (error.name === "NetworkError") return rover
       ? "Lỗi GATT. Ngắt kết nối Yolo:Bit khỏi ứng dụng khác rồi thử lại."
-      : "Lỗi GATT. Kiểm tra Bluetooth và nhập mã ghép đôi từ bo ESP32.";
+      : "Lỗi GATT. Kiểm tra bo đã chạy firmware KIDO-ESP32 mới và thử kết nối lại.";
   }
   return error instanceof Error ? error.message : "Không thể kết nối BLE.";
 }
@@ -141,6 +143,14 @@ export class WebBluetoothTransport {
       }).catch(() => {});
       const server = await untilAbort(connecting, signal);
       const service = await untilAbort(server.getPrimaryService(profile.service), signal);
+      if (!this.rover) {
+        const pairing = await untilAbort(service.getCharacteristic(kidoBle.pairing), signal).catch((error: unknown) => {
+          if (error instanceof DOMException && error.name === "NotFoundError") throw new Error(updateKidoFirmware);
+          throw error;
+        });
+        const mode = await untilAbort(pairing.readValue(), signal);
+        if (mode.byteLength !== 1 || mode.getUint8(0) !== kidoBle.directGatt) throw new Error(updateKidoFirmware);
+      }
       session.receive = await untilAbort(service.getCharacteristic(profile.receive), signal);
       const notify = await untilAbort(service.getCharacteristic(profile.notify), signal);
       const onNotify = () => {

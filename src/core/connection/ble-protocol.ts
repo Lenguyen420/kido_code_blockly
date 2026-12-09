@@ -4,15 +4,17 @@ export const kidoBle = {
   service: "7da10001-4db8-4662-b149-2f6bec462f7e",
   receive: "7da10002-4db8-4662-b149-2f6bec462f7e",
   notify: "7da10003-4db8-4662-b149-2f6bec462f7e",
+  pairing: "7da10004-4db8-4662-b149-2f6bec462f7e",
+  directGatt: 2,
   version: 1, frameSize: 20, headerSize: 8, maxPayload: 256, nonceSize: 16,
   ping: 1, pong: 2, nack: 127,
 } as const;
 
-const boardCodes = { "esp32-devkit-v1": 1, "esp32-s3": 2, "esp32-c3": 3 } as const;
-type BleBoard = keyof typeof boardCodes;
+export const kidoBoardCodes = { "esp32-devkit-v1": 1, "esp32-s3": 2, "esp32-c3": 3 } as const;
+type BleBoard = keyof typeof kidoBoardCodes;
 
 export function supportsBleBoard(board: BoardId): board is BleBoard {
-  return Object.hasOwn(boardCodes, board);
+  return Object.hasOwn(kidoBoardCodes, board);
 }
 
 export function encodeBleMessage(opcode: number, id: number, payload: Uint8Array) {
@@ -66,5 +68,5 @@ export function verifyBlePong(response: { opcode: number; payload: Uint8Array },
   if (response.opcode !== kidoBle.pong || response.payload.length !== nonce.length + 1 || nonce.some((value, index) => value !== response.payload[index])) {
     throw new Error("Phản hồi PONG không khớp với yêu cầu PING.");
   }
-  if (response.payload[nonce.length] !== boardCodes[board]) throw new Error("Bo BLE không khớp với bo mạch đã chọn trong dự án.");
+  if (response.payload[nonce.length] !== kidoBoardCodes[board]) throw new Error("Bo BLE không khớp với bo mạch đã chọn trong dự án.");
 }

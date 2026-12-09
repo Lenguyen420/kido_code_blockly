@@ -180,7 +180,7 @@ export class MicroPythonExecutor {
       await this.runConfirmed(repl, "from machine import Pin, PWM, ADC\nfrom time import ticks_ms, ticks_add, ticks_diff\n", 4000);
       return [];
     } catch (error) {
-      throw new Error("Đã mở cổng nhưng chưa xác minh được MicroPython. Kiểm tra firmware và cổng USB. " + message(error), { cause: error });
+      throw new Error("Đã mở cổng USB nhưng chưa xác minh được MicroPython. Để chạy khối, chọn đúng cổng của bo đã cài MicroPython. " + message(error), { cause: error });
     }
   }
 

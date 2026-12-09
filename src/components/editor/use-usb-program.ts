@@ -3,13 +3,13 @@ import type { SerialStatus } from "@/core/boards/connection";
 import { serialSupported } from "@/core/connection/web-serial";
 import { MicroPythonExecutor, type HardwarePhase } from "@/core/micropython/executor";
 import type { BoardId, JsonObject } from "@/types/studio";
+import type { LogActivity } from "@/types/activity";
 
-export function useUsbProgram(board: BoardId, baud: number) {
+export function useUsbProgram(board: BoardId, baud: number, log: LogActivity) {
   const executor = useRef<MicroPythonExecutor | null>(null);
   const [status, setStatus] = useState<SerialStatus>("disconnected");
   const [phase, setPhase] = useState<HardwarePhase>("idle");
   const [feedback, setFeedback] = useState({ text: "", error: false });
-  const [traffic, setTraffic] = useState<string[]>([]);
   const [disconnecting, setDisconnecting] = useState(false);
 
   useEffect(() => {
@@ -26,7 +26,7 @@ export function useUsbProgram(board: BoardId, baud: number) {
         if (!mounted) return;
         const line = text.replaceAll("\x01", "⟨Ctrl+A⟩").replaceAll("\x02", "⟨Ctrl+B⟩")
           .replaceAll("\x03", "⟨Ctrl+C⟩").replaceAll("\x04", "⟨Ctrl+D⟩").slice(-2048);
-        setTraffic((lines) => [...lines.slice(-119), direction + "  " + line]);
+        log(`Serial · ${direction}  ${line}`);
       },
     });
     executor.current = session;
@@ -38,7 +38,7 @@ export function useUsbProgram(board: BoardId, baud: number) {
       window.removeEventListener("pagehide", close);
       close();
     };
-  }, [board]);
+  }, [board, log]);
 
   function connect() {
     if (!serialSupported()) {
@@ -46,7 +46,6 @@ export function useUsbProgram(board: BoardId, baud: number) {
       return;
     }
     if (!executor.current) return;
-    setTraffic([]);
     setFeedback({ text: "", error: false });
     void executor.current.connect(baud);
   }
@@ -66,8 +65,7 @@ export function useUsbProgram(board: BoardId, baud: number) {
   }
 
   return {
-    status, phase, disconnecting, feedback, traffic, connect, disconnect, run,
+    status, phase, disconnecting, feedback, connect, disconnect, run,
     stop: () => { void executor.current?.stop(); },
-    clearTraffic: () => setTraffic([]),
   };
 }

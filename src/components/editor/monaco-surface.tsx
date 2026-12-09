@@ -80,5 +80,5 @@ export default function MonacoSurface({ value, language, onChange, readOnly = fa
     if (model && model.getLanguageId() !== language) monaco.editor.setModelLanguage(model, language);
     instance.updateOptions({ readOnly });
   }, [language, value, readOnly]);
-  return <div className="min-h-[380px] flex-1" ref={container}/>;
+  return <div className="min-h-[380px] flex-1 lg:min-h-0" ref={container}/>;
 }
