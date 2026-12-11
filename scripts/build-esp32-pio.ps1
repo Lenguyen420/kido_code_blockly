@@ -35,21 +35,53 @@ function Invoke-Pio {
     if ($LASTEXITCODE -ne 0) { throw "PlatformIO command failed ($LASTEXITCODE)." }
 }
 
-Invoke-Pio --version
 $destination = Join-Path $project "src/kido_program.$Target.cpp"
 $newProgram = -not (Test-Path -LiteralPath $destination)
 if ($newProgram -or
     (Get-FileHash -LiteralPath $program.FullName).Hash -ne (Get-FileHash -LiteralPath $destination).Hash) {
-    Copy-Item -LiteralPath $program.FullName -Destination $destination
+    [IO.File]::WriteAllBytes($destination, [IO.File]::ReadAllBytes($program.FullName))
 }
 # PIO only refreshes its CMake source list when configuration inputs change.
 $sdkConfig = Join-Path $project "sdkconfig.$environment"
+. (Join-Path $PSScriptRoot 'esp32-ota-config.ps1')
+$partitions = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../firmware/esp32/kido-ota.csv'))
+Update-KidoBuildFile (Join-Path $project 'kido-ota.csv') $partitions
+Set-KidoOtaConfig $sdkConfig
+# The companion PlatformIO project builds the same firmware through its src component.
+$component = Join-Path $project 'src/CMakeLists.txt'
+$componentBuild = [IO.File]::ReadAllText($component)
+$dependencyBlock = @'
+# Kido OTA dependencies
+target_link_libraries(${COMPONENT_LIB} PRIVATE idf::app_update idf::mbedtls)
+'@
+if (-not $componentBuild.Contains($dependencyBlock)) {
+    Update-KidoBuildFile $component ($componentBuild.TrimEnd() + "`n`n" + $dependencyBlock + "`n")
+}
 if ($newProgram -and (Test-Path -LiteralPath $sdkConfig -PathType Leaf)) {
     (Get-Item -LiteralPath $sdkConfig).LastWriteTimeUtc = [DateTime]::UtcNow
 }
 $env:PLATFORMIO_BUILD_DIR = Join-Path $project '.pio/build'
+$configDirectory = Join-Path $project '.pio'
+New-Item -ItemType Directory -Path $configDirectory -Force | Out-Null
+$otaProjectConfig = Join-Path $configDirectory 'kido-ota.ini'
+$otaProjectLines = @('[platformio]', "extra_configs = $(Join-Path $project 'platformio.ini')")
+# Keep one project configuration across boards so switching targets keeps their build directories.
+foreach ($configuredEnvironment in $environments.PSObject.Properties.Value) {
+    $otaProjectLines += '', "[env:$configuredEnvironment]", 'board_build.partitions = kido-ota.csv'
+}
+Update-KidoBuildFile $otaProjectConfig ($otaProjectLines -join "`n")
+if (-not $env:PLATFORMIO_BUILD_CACHE_DIR) {
+    $env:PLATFORMIO_BUILD_CACHE_DIR = Join-Path $project '.pio/kido-object-cache'
+}
 $env:PLATFORMIO_FORCE_COLOR = '0'
 $env:PYTHONUNBUFFERED = '1'
 $env:PYTHONIOENCODING = 'utf-8'
-Invoke-Pio run --project-dir $project --environment $environment
+$previousSconsFlags = $env:SCONSFLAGS
+try {
+    # Reuse recent file signatures when timestamps match; rehash changed inputs.
+    if (-not $previousSconsFlags) { $env:SCONSFLAGS = '--max-drift=1' }
+    Invoke-Pio run --disable-auto-clean --project-dir $project --project-conf $otaProjectConfig --environment $environment
+} finally {
+    $env:SCONSFLAGS = $previousSconsFlags
+}
 Write-Host "Firmware build: $(Join-Path $env:PLATFORMIO_BUILD_DIR $environment)"

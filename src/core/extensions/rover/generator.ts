@@ -62,6 +62,7 @@ export function generateRoverProgram(workspace: JsonObject) {
         return "(" + expression(node.left) + " " + op + " " + expression(node.right) + ")";
       }
       case "read": case "light": throw new ProgramError("Đầu vào ảo dùng trong mô phỏng. Trên Rover thật, hãy chọn cảm biến trong nhóm Rover.", node.blockId);
+      case "bleConnected": case "bleMessage": throw new ProgramError("Khối Bluetooth LE này dùng cho firmware ESP32.", node.blockId);
     }
   }
 

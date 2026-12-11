@@ -1,6 +1,7 @@
 import { compareOps, mathOps, ProgramError, type Expr, type Program, type Statement } from "@/core/ir/program";
 import type { BoardId, TextLanguage } from "@/types/studio";
 import { idfTargets } from "@/configs/compiler.config";
+import { kidoBleProgram } from "@/core/connection/ble-protocol";
 
 const variables = ["v1", "v2", "v3", "v4", "v5"];
 export const textLanguageLabels = { javascript: "JavaScript", python: "Python", cpp: "C++" };
@@ -32,8 +33,19 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
   const unsupported = (node: { blockId?: string }): never => {
     throw new ProgramError("Khối này chưa hỗ trợ khi nạp chương trình ESP-IDF.", node.blockId);
   };
-  function expression(node: Expr): string {
+  const requireBleFirmware = (node: { blockId?: string }) => {
+    if (!idf) throw new ProgramError("Khối Bluetooth LE cần nạp firmware ESP32 bằng ESP-IDF hoặc PlatformIO.", node.blockId);
+  };
+  function expression(node: Expr, received?: string): string {
+    const render = (value: Expr) => expression(value, received);
     switch (node.kind) {
+      case "bleConnected":
+        requireBleFirmware(node);
+        return "kido_ble_connected()";
+      case "bleMessage":
+        requireBleFirmware(node);
+        if (!received) throw new ProgramError("Đặt khối văn bản BLE bên trong khối nếu có tin nhắn BLE.", node.blockId);
+        return received + ".text()";
       case "number": return idf && Number.isInteger(node.value) ? `${node.value}.0` : String(node.value);
       case "variable": return node.name;
       case "boolean": return bool(node.value);
@@ -47,38 +59,38 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
         throw new ProgramError("Khối Rover cần dự án Yolo:Bit Rover.", node.blockId);
       case "light": return idf ? `kido_light_percent<${sensorPin}>()` : python ? "light_percent()" : cpp ? "lightPercent()" : "studio.lightPercent()";
       case "read": return idf ? `kido_read<${node.pin}>()` : python ? "Pin(" + node.pin + ").value() == 1" : cpp ? "digitalRead(" + node.pin + ") == HIGH" : "studio.digitalRead(" + node.pin + ")";
-      case "abs": return (python ? "abs" : cpp ? "fabs" : "Math.abs") + "(" + expression(node.operand) + ")";
+      case "abs": return (python ? "abs" : cpp ? "fabs" : "Math.abs") + "(" + render(node.operand) + ")";
       case "minmax": {
         const name = node.op === "MIN" ? "min" : "max";
         const cast = cpp ? "(double)" : "";
-        return (python || cpp ? name : "Math." + name) + "(" + cast + expression(node.left) + ", " + cast + expression(node.right) + ")";
+        return (python || cpp ? name : "Math." + name) + "(" + cast + render(node.left) + ", " + cast + render(node.right) + ")";
       }
-      case "not": return (python ? "(not (" : "(!(") + expression(node.operand) + "))";
+      case "not": return (python ? "(not (" : "(!(") + render(node.operand) + "))";
       case "logic": {
         const operator = node.op === "AND" ? (python ? "and" : "&&") : (python ? "or" : "||");
-        return "(" + expression(node.left) + " " + operator + " " + expression(node.right) + ")";
+        return "(" + render(node.left) + " " + operator + " " + render(node.right) + ")";
       }
       case "math":
         if (node.op === "POWER") {
-          const left = expression(node.left);
-          const right = expression(node.right);
+          const left = render(node.left);
+          const right = render(node.right);
           return cpp ? "pow(" + left + ", " + right + ")" : "((" + left + ") ** (" + right + "))";
         }
-        return "(" + (cpp ? "(double)" : "") + expression(node.left) + " " + mathOps[node.op as keyof typeof mathOps] + " " + expression(node.right) + ")";
+        return "(" + (cpp ? "(double)" : "") + render(node.left) + " " + mathOps[node.op as keyof typeof mathOps] + " " + render(node.right) + ")";
       case "compare": {
         const op = node.op === "EQ" && !python && !cpp ? "===" : node.op === "NE" && !python && !cpp ? "!==" : compareOps[node.op as keyof typeof compareOps];
-        const operand = (value: Expr) => cpp && !idf && value.kind === "text" ? "String(" + expression(value) + ")" : expression(value);
+        const operand = (value: Expr) => cpp && !idf && value.kind === "text" ? "String(" + render(value) + ")" : render(value);
         return "(" + operand(node.left) + " " + op + " " + operand(node.right) + ")";
       }
     }
   }
-  function lines(nodes: Statement[], depth: number): string[] {
+  function lines(nodes: Statement[], depth: number, received?: string): string[] {
     const indent = "  ".repeat(depth);
     if (!nodes.length) return python ? [indent + "pass"] : [];
     const result: string[] = [];
     for (const node of nodes) {
       const emit = (line: string) => result.push(indent + line);
-      const val = "value" in node ? expression(node.value) : "";
+      const val = "value" in node ? expression(node.value, received) : "";
       switch (node.kind) {
         case "mode":
           emit(idf ? `kido_mode<${node.pin}, GPIO_MODE_${node.mode}>();` : python ? pinFunction + "(" + node.pin + ", Pin." + (node.mode === "INPUT" ? "IN" : "OUT") + ")" :
@@ -117,6 +129,25 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
           if (idf) unsupported(node);
           emit((python ? "print" : cpp ? "Serial.println" : "studio.log") + '("Wi-Fi demo: on")' + end);
           break;
+        case "bleStart":
+          requireBleFirmware(node);
+          emit("kido_ble_start();");
+          break;
+        case "bleSend":
+          requireBleFirmware(node);
+          if (node.value.kind === "text" && (!node.value.value || new TextEncoder().encode(node.value.value).length > kidoBleProgram.maxBytes)) {
+            throw new ProgramError(`Văn bản BLE cần từ 1 đến ${kidoBleProgram.maxBytes} byte UTF-8.`, node.blockId);
+          }
+          emit("kido_ble_send(" + val + ");");
+          break;
+        case "bleReceive": {
+          requireBleFirmware(node);
+          const message = "bleMessage" + ++loopIndex;
+          emit("if (KidoBleMessage " + message + "{}; kido_ble_receive(" + message + ")) {");
+          result.push(...lines(node.body, depth + 1, message));
+          emit("}");
+          break;
+        }
         case "publish": {
           if (idf) unsupported(node);
           const channel = JSON.stringify("IoT demo " + node.channel + ": ");
@@ -131,16 +162,16 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
             (idf ? "kido_repeat_count(" + val + ")" : cpp ? "(int)(" + val + ")" : "Math.floor(" + val + ")") + "; " + counter + " < n" + loopIndex + "; " + counter + "++) {");
           if (idf) result.push(indent + `  if ((${counter} & 255) == 255) kido_delay(1);`);
           if (usb) result.push(indent + "  if _kido_remaining() <= 0:", indent + "    break");
-          result.push(...lines(node.body, depth + 1));
+          result.push(...lines(node.body, depth + 1, received));
           if (!python) emit("}");
           break;
         }
         case "if":
-          emit(python ? "if " + expression(node.test) + ":" : "if (" + expression(node.test) + ") {");
-          result.push(...lines(node.then, depth + 1));
+          emit(python ? "if " + expression(node.test, received) + ":" : "if (" + expression(node.test, received) + ") {");
+          result.push(...lines(node.then, depth + 1, received));
           if (node.otherwise.length) {
             emit(python ? "else:" : "} else {");
-            result.push(...lines(node.otherwise, depth + 1));
+            result.push(...lines(node.otherwise, depth + 1, received));
           }
           if (!python) emit("}");
           break;

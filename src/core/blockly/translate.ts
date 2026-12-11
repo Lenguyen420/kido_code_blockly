@@ -57,6 +57,8 @@ function expression(block: JsonObject, depth: number): Expr {
     case "math_number": return { kind: "number", value: Number(field(block, "NUM") ?? 0), blockId: id };
     case "logic_boolean": return { kind: "boolean", value: field(block, "BOOL") !== "FALSE", blockId: id };
     case "text": return { kind: "text", value: String(field(block, "TEXT") ?? ""), blockId: id };
+    case "kido_ble_message": return { kind: "bleMessage", blockId: id };
+    case "kido_ble_connected": return { kind: "bleConnected", blockId: id };
     case "math_arithmetic": {
       const op = String(field(block, "OP") ?? "ADD");
       if (!Object.hasOwn(arithmetic, op)) throw new ProgramError("Phép tính Blockly chưa được hỗ trợ.", id);
@@ -184,6 +186,9 @@ function statements(first: JsonObject | undefined, depth: number): Statement[] {
         result.push({ kind: block.type === "kido_pwm" ? "pwm" : "servo", pin: outputPin(block), value: get("VALUE", number(0)), blockId: id }); break;
       case "kido_motor": result.push({ kind: "motor", pin: outputPin(block), reversePin: Number(field(block, "REVERSE") ?? 4), value: get("VALUE", number(0)), blockId: id }); break;
       case "kido_wifi": result.push({ kind: "wifi", blockId: id }); break;
+      case "kido_ble_start": result.push({ kind: "bleStart", blockId: id }); break;
+      case "kido_ble_send": result.push({ kind: "bleSend", value: get("TEXT", { kind: "text", value: "" }), blockId: id }); break;
+      case "kido_ble_receive": result.push({ kind: "bleReceive", body: body("BODY"), blockId: id }); break;
       case "kido_publish": result.push({ kind: "publish", channel: String(field(block, "CHANNEL") ?? "V1"), value: get("VALUE", number(0)), blockId: id }); break;
       case "kido_change": {
         const name = String(field(block, "NAME") ?? "v1");

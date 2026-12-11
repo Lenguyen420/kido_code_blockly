@@ -30,11 +30,13 @@ Trên Windows, chạy `npm run dev:esp32` trong `kido_code_blockly` và mở `ht
 
 PlatformIO dùng Espressif 32 9.0.0 với ESP-IDF 6.1.1. PIO Home mặc định chọn ESP32-S3-DevKitM-1. Kido chọn môi trường theo bo của dự án, gồm ESP32 DevKit V1, ESP32-S3 và ESP32-C3. Lần biên dịch đầu có thể tải toolchain và các gói ESP-IDF qua mạng. Quá trình biên dịch chạy trên máy Windows.
 
-- **Nạp chương trình** mở hộp thoại chọn cổng USB khi cần và tự biên dịch trong nền nếu các khối hoặc trình biên dịch đã thay đổi. Sau đó Kido chờ thao tác BOOT và EN/RST theo hướng dẫn trong **Nhật ký hoạt động**.
+- Bạn có thể chọn cổng trước qua **Kết nối thiết bị → Chọn cổng USB để nạp** hoặc bấm **Nạp chương trình** để chọn cổng khi được hỏi. Kido tra cache hoặc biên dịch trước, rồi thử tự kết nối bootloader. Làm thao tác BOOT và EN/RST khi **Nhật ký hoạt động** hiện hướng dẫn.
 - **Xuất mã nguồn** tải tệp `.esp-idf.cpp` hoặc `.platformio.cpp`. Hai tệp dùng chung bộ sinh mã.
-- **Nhật ký hoạt động** hiển thị trình biên dịch đã chọn, lúc bắt đầu build, lúc bắt đầu ghi firmware và các dòng Warning, Error, Success. Trong lúc ghi, một dòng phần trăm cập nhật tại chỗ. Kéo đường phân cách để đổi độ rộng hoặc dùng phím mũi tên khi đường phân cách có tiêu điểm.
+- **Nhật ký hoạt động** hiển thị thời gian sinh mã, tra cache, biên dịch, kết nối bootloader, ghi, xác minh và tổng thời gian. Trong lúc ghi, một dòng phần trăm cập nhật tại chỗ. Kéo đường phân cách để đổi độ rộng hoặc dùng phím mũi tên khi đường phân cách có tiêu điểm.
 
 [Hướng dẫn nạp chương trình qua USB](docs/BLE-PROTOCOL.md#lưu-chương-trình-blockly-vào-flash-qua-usb)
+
+Sau khi nạp firmware hỗ trợ OTA qua USB một lần, chọn **Kết nối thiết bị → Bluetooth** rồi bấm **Nạp chương trình** để cập nhật ESP32 không dây. Dùng cùng trình biên dịch đã dùng để cài firmware OTA ban đầu. [Hướng dẫn nạp qua Bluetooth](docs/BLE-PROTOCOL.md#nạp-chương-trình-qua-bluetooth-ota)
 
 ### Cấu hình biên dịch cục bộ
 

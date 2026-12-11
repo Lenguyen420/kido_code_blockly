@@ -1,4 +1,4 @@
-import { buildEventSchema, buildProblemSchema, type BuildErrorCode, type BuildRequest, type CompilerClient, type FirmwareImage } from "@/types/compiler.types";
+import { buildEventSchema, buildProblemSchema, type BuildErrorCode, type CompilerClient, type FirmwareImage } from "@/types/compiler.types";
 
 export class CompilerClientError extends Error {
   constructor(readonly code: BuildErrorCode, message: string) {
@@ -8,7 +8,7 @@ export class CompilerClientError extends Error {
 
 export function createHttpCompilerClient(endpoint: string, send: typeof fetch = fetch): CompilerClient {
   return {
-    async build(request, signal, onLine) {
+    async build(request, signal, onLine, onTiming) {
       const response = await send(endpoint, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request), signal,
       });
@@ -33,6 +33,7 @@ export function createHttpCompilerClient(endpoint: string, send: typeof fetch = 
             if (event.type === "error") throw new CompilerClientError(event.code, event.message);
             if (event.type === "success") firmware = event.firmware;
             if (event.type === "line") onLine(event);
+            if (event.type === "timing") onTiming?.(event);
           }
         }
       } finally {
@@ -45,23 +46,7 @@ export function createHttpCompilerClient(endpoint: string, send: typeof fetch = 
   };
 }
 
-const localClient = createHttpCompilerClient("/api/local/esp-idf");
-
-export function createBuildSession(client: CompilerClient = localClient) {
-  let compiled: { key: string; firmware: FirmwareImage[] } | undefined;
-  return {
-    async compile(request: BuildRequest, signal: AbortSignal, onLine: Parameters<CompilerClient["build"]>[2], onStart?: () => void) {
-      const key = JSON.stringify(request);
-      signal.throwIfAborted();
-      if (compiled?.key === key) return compiled.firmware;
-      onStart?.();
-      const firmware = await client.build(request, signal, onLine);
-      signal.throwIfAborted();
-      compiled = { key, firmware };
-      return firmware;
-    },
-  };
-}
+export const localCompilerClient = createHttpCompilerClient("/api/local/esp-idf");
 
 export function withCompilerLock(operation: () => Promise<void>) {
   return navigator.locks.request("kido-esp32-compiler", { ifAvailable: true }, async (lock) => {

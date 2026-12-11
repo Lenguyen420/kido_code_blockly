@@ -10,11 +10,30 @@ export const kidoBle = {
   ping: 1, pong: 2, nack: 127,
 } as const;
 
+export const kidoBleProgram = {
+  service: "7da10011-4db8-4662-b149-2f6bec462f7e",
+  receive: "7da10012-4db8-4662-b149-2f6bec462f7e",
+  notify: "7da10013-4db8-4662-b149-2f6bec462f7e",
+  maxBytes: 20,
+} as const;
+
 export const kidoBoardCodes = { "esp32-devkit-v1": 1, "esp32-s3": 2, "esp32-c3": 3 } as const;
 type BleBoard = keyof typeof kidoBoardCodes;
 
 export function supportsBleBoard(board: BoardId): board is BleBoard {
   return Object.hasOwn(kidoBoardCodes, board);
+}
+
+export function readBlePairingCodes(onCode: (code: string) => void) {
+  let pending = "";
+  return (chunk: string) => {
+    const lines = (pending + chunk).split("\n");
+    pending = (lines.pop() ?? "").slice(-256);
+    for (const line of lines) {
+      const match = /\bkido_ble:\s*Mã ghép đôi Bluetooth:\s*(\d{6})(?!\d)/.exec(line);
+      if (match) onCode(match[1]);
+    }
+  };
 }
 
 export function encodeBleMessage(opcode: number, id: number, payload: Uint8Array) {

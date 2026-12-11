@@ -12,6 +12,7 @@ import { FullscreenButton } from "@/components/layout/fullscreen-button";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { boardProfiles } from "@/core/boards/profiles";
 import type { RoverBluetoothOptions } from "@/core/connection/web-bluetooth";
+import { kidoBleProgram } from "@/core/connection/ble-protocol";
 import { compilerLabels } from "@/configs/compiler.config";
 import type { DeviceTransport } from "@/core/boards/connection";
 import { extensionForBoard } from "@/core/extensions/manager";
@@ -62,6 +63,7 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
   const mounted = useRef(true);
   const [saveStatus, setSaveStatus] = useState("Đã lưu");
   const [message, setMessage] = useState("");
+  const [bleText, setBleText] = useState("");
   const [collapsed, setCollapsed] = useState(false);
   const [logWidth, setLogWidth] = useState(350);
   const [entries, setEntries] = useState<LogEntry[]>([]);
@@ -92,7 +94,7 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
       pendingEntries.current = [];
     };
   }, []);
-  const simulation = useSimulator(log);
+  const simulation = useSimulator(appendLog);
   const board = boardProfiles[project.boardId];
   const device = useDeviceConnection(project.boardId, board.hardware?.baudRate ?? 115200, log);
   const esp32 = useEsp32Compiler(project.boardId, log, logInfo);
@@ -183,8 +185,8 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
   }
 
   function toggleDevice() {
-    if (esp32.connected) void esp32.disconnect();
-    else if (connected) device.disconnect();
+    if (connected) device.disconnect();
+    else if (esp32.connected) void esp32.disconnect();
     else connectionDialog.current?.showModal();
   }
 
@@ -217,7 +219,21 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
 
   function flashProgram() {
     setCollapsed(false);
-    void esp32.flash(blockProgram);
+    if (connected && bluetooth) {
+      const upload = device.firmwareUploader();
+      if (!upload) {
+        log("Bo chưa hỗ trợ Bluetooth OTA. Ngắt Bluetooth, nạp firmware mới qua USB một lần rồi kết nối lại.", "Warning");
+        return;
+      }
+      void esp32.flash(blockProgram, upload);
+    } else {
+      void esp32.flash(blockProgram);
+    }
+  }
+
+  function chooseFlashPort() {
+    setCollapsed(false);
+    void esp32.connect();
   }
 
   const hardwareError = usbConnected || language === "python" ? roverPreview?.error : undefined;
@@ -226,14 +242,14 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
   const deviceLabel = usb.disconnecting || device.status === "closing" ? "Đang ngắt kết nối…"
     : device.status === "connecting" ? "Đang kết nối…"
     : usbUnverified ? (usb.phase === "blocked" ? "USB chưa xác minh" : "Đang kiểm tra MicroPython…")
-    : esp32.connected ? "Đã chọn cổng USB nạp"
-    : connected ? "Đã kết nối" : "Kết nối thiết bị";
+    : connected ? "Đã kết nối"
+    : esp32.connected ? "Đã chọn cổng USB nạp" : "Kết nối thiết bị";
   const canStopUsb = !connectionBusy && (usb.phase === "running" || usb.phase === "stop-unconfirmed" || (rover && usb.phase === "ready"));
   const roverBusy = device.roverPhase === "running" || device.roverPhase === "stopping";
   const canStopRover = ["ready", "running", "stop-unconfirmed"].includes(device.roverPhase);
 
   return <div className="flex min-w-0 flex-1 flex-col gap-3 lg:min-h-0">
-    <DeviceConnectionDialog dialog={connectionDialog} onConnect={connectDevice} rover={roverBoard} />
+    <DeviceConnectionDialog dialog={connectionDialog} onConnect={connectDevice} onChooseFlashPort={chooseFlashPort} rover={roverBoard} />
     <header className="editor-heading flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-3 py-3 sm:px-4">
       <div className="flex min-w-0 items-center gap-3">
         <Button asChild variant="outline" size="icon" className="rounded-xl text-primary">
@@ -267,15 +283,17 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
               <option value="platformio">{compilerLabels.platformio}</option>
             </select>
           </label>
-          <Button className="rounded-xl" disabled={!!esp32.busy || connectionBusy || connected}
+          <Button className="rounded-xl" disabled={!!esp32.busy || connectionBusy || (connected && !bluetooth) || device.pinging || device.bleSending}
             onClick={flashProgram}><Upload /> {esp32.bootNotice ? "Đang chờ BOOT/RST…" : esp32.busy === "flash" ? "Đang xử lý nạp…" : "Nạp chương trình"}</Button>
           {esp32.retry && <Button variant="outline" className="rounded-xl" disabled={!!esp32.busy || connected || connectionBusy}
             onClick={flashProgram}>Nạp lại với nút BOOT</Button>}
         </>}
         <Button variant={connectionVerified || esp32.connected ? "default" : "outline"} className="rounded-xl" disabled={connectionBusy || roverBusy || !!esp32.busy}
           aria-haspopup={!connected && !esp32.connected ? "dialog" : undefined}
-          title={esp32.connected ? "Bỏ chọn cổng USB nạp" : connected ? `Ngắt kết nối ${bluetooth ? "Bluetooth" : "USB"}` : deviceLabel} onClick={toggleDevice}>
+          aria-description={connected && bluetooth && !roverBoard ? device.bleDeviceName : undefined}
+          title={connected ? `Ngắt kết nối ${bluetooth ? "Bluetooth" : "USB"}` : esp32.connected ? "Bỏ chọn cổng USB nạp" : deviceLabel} onClick={toggleDevice}>
           {connectionVerified || esp32.connected ? <Check /> : bluetooth ? <Bluetooth /> : <Cable />} {deviceLabel}
+          {connected && bluetooth && !roverBoard && device.bleDeviceName && <span className="max-w-28 truncate" aria-hidden="true">{device.bleDeviceName}</span>}
         </Button>
       </div>
       {collapsed && connectionFeedback && <div className="basis-full px-2 pb-1"><Feedback message={connectionFeedback} error={connectionError} /></div>}
@@ -284,11 +302,25 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
       className="editor-workspace grid flex-1 overflow-hidden rounded-2xl border border-border bg-card lg:min-h-0 lg:grid-cols-[var(--log-width)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
       <div className="relative flex min-h-0 min-w-0 flex-col">
         <ActivityLog entries={entries} clear={clearLog} collapsed={collapsed} notice={esp32.bootNotice} progress={esp32.progress} toggle={() => setCollapsed((value) => !value)}
-          action={esp32.connected ? <Button type="button" variant="outline" className="h-8 px-2 text-xs" disabled={!!esp32.busy}
-            onClick={() => void esp32.toggleMonitor()}>{esp32.monitoring ? "Đóng Serial Monitor" : "Mở Serial Monitor"}</Button>
-          : (bluetooth || kidoUsb) && connected && (roverBoard
+          action={<>
+            {(esp32.connected || esp32.monitoring || (bluetooth && connected && !roverBoard)) && <Button type="button" variant="outline" className="h-8 px-2 text-xs" disabled={!!esp32.busy}
+              onClick={() => void esp32.toggleMonitor()}>{esp32.monitoring ? "Đóng Serial Monitor" : "Mở Serial Monitor"}</Button>}
+            {(bluetooth || kidoUsb) && connected && (roverBoard
             ? device.roverPhase === "blocked" && <Button type="button" variant="outline" className="h-8 px-2 text-xs" onClick={device.retryRover}>Kiểm tra lại</Button>
-            : <Button type="button" variant="outline" className="h-8 px-2 text-xs" disabled={device.pinging} onClick={() => void device.ping()}>Gửi PING</Button>)} />
+            : <>
+              <Button type="button" variant="outline" className="h-8 px-2 text-xs" disabled={!!esp32.busy || device.pinging || device.bleSending} onClick={() => void device.ping()}>Gửi PING</Button>
+              {device.bleProgramAvailable && <form className="flex min-w-0 grow items-center gap-2 py-1"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void device.sendBleText(bleText).then((sent) => { if (sent) setBleText(""); });
+                }}>
+                <input className={`${fieldClass} min-w-0 flex-1`} aria-label="Văn bản BLE" placeholder="Văn bản BLE"
+                  maxLength={kidoBleProgram.maxBytes} value={bleText} onChange={(event) => setBleText(event.target.value)}
+                  disabled={device.bleSending} />
+                <Button type="submit" variant="outline" className="h-8 px-2 text-xs"
+                  disabled={!!esp32.busy || !bleText || device.bleSending || device.pinging}>Gửi BLE</Button>
+              </form>}
+            </>)}</>} />
         {!collapsed && <div role="separator" aria-label="Thay đổi chiều rộng nhật ký" aria-controls="editor-activity-log"
           aria-orientation="vertical" aria-valuemin={240} aria-valuemax={600} aria-valuenow={logWidth} tabIndex={0}
           className="absolute inset-y-0 -right-1 z-10 hidden w-2 touch-none cursor-col-resize hover:bg-primary/40 focus-visible:bg-primary/40 lg:block"

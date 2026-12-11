@@ -15,9 +15,11 @@ function localAccess(request: Request) {
   }
   const host = request.headers.get("host");
   const site = request.headers.get("sec-fetch-site");
-  if (!host || !/^(localhost|127\.0\.0\.1)(:[0-9]{1,5})?$/.test(host)
-    || (site && site !== "same-origin") || request.headers.get("origin") !== `http://${host}`) {
-    return problem("forbidden", "Hãy mở Kido trực tiếp trên localhost.", 403);
+  const origin = request.headers.get("origin");
+  const local = host && /^(localhost|127\.0\.0\.1)(:[0-9]{1,5})?$/.test(host) && origin === `http://${host}`;
+  const lan = host && origin === `https://${host}` && origin === process.env.KIDO_LOCAL_COMPILER_ORIGIN;
+  if (!(local || lan) || (site && site !== "same-origin")) {
+    return problem("forbidden", "Hãy mở Kido trực tiếp trên localhost hoặc địa chỉ HTTPS nội bộ đã cấu hình.", 403);
   }
 }
 

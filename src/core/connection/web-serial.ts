@@ -7,6 +7,15 @@ interface BrowserSerialPort extends EventTarget {
   close(): Promise<void>;
 }
 
+const serialOwners = new WeakMap<BrowserSerialPort, symbol>();
+
+export function claimSerialPort(port: BrowserSerialPort) {
+  if (serialOwners.has(port)) throw new Error("Cổng USB đang được sử dụng trong trình lập trình.");
+  const owner = Symbol();
+  serialOwners.set(port, owner);
+  return () => { if (serialOwners.get(port) === owner) serialOwners.delete(port); };
+}
+
 function browserSerial() {
   return typeof navigator === "undefined" ? undefined : (navigator as Navigator & { serial?: Serial }).serial;
 }
@@ -21,6 +30,11 @@ export function requestBrowserSerialPort(): Promise<SerialPort> {
   return serial.requestPort();
 }
 
+export async function grantedBrowserSerialPorts(): Promise<SerialPort[]> {
+  try { return (await browserSerial()?.getPorts()) ?? []; }
+  catch { return []; }
+}
+
 export function serialError(error: unknown) {
   if (error instanceof DOMException) {
     if (error.name === "NotFoundError") return "Chưa chọn cổng USB.";
@@ -32,6 +46,7 @@ export function serialError(error: unknown) {
 
 export class WebSerialConnection extends EventTarget {
   private port?: BrowserSerialPort;
+  private releasePort?: () => void;
   private reader?: ReadableStreamDefaultReader<Uint8Array>;
   private writer?: WritableStreamDefaultWriter<Uint8Array>;
   private reading?: Promise<void>;
@@ -55,8 +70,11 @@ export class WebSerialConnection extends EventTarget {
     try {
       const port = selectedPort ?? await requestBrowserSerialPort();
       if (this.cancelOpen) return;
-      await port.open({ baudRate });
+      const release = claimSerialPort(port);
+      try { await port.open({ baudRate }); }
+      catch (error) { release(); throw error; }
       this.port = port;
+      this.releasePort = release;
       if (this.cancelOpen) {
         await this.disconnect();
         return;
@@ -116,6 +134,8 @@ export class WebSerialConnection extends EventTarget {
       } catch (error) {
         if (!reason) closeError = serialError(error);
       } finally {
+        this.releasePort?.();
+        this.releasePort = undefined;
         this.port = this.reader = this.writer = this.reading = this.closing = undefined;
         this.setStatus("disconnected", reason ?? closeError);
       }

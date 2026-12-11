@@ -4,7 +4,10 @@ import { roverImport, roverStop } from "@/core/extensions/rover/adapter";
 import type { ReplTransport } from "@/core/micropython/repl";
 import { wait } from "@/core/runtime/interpreter";
 import type { BoardId } from "@/types/studio";
-import { BleResponse, encodeBleMessage, kidoBle, supportsBleBoard, verifyBlePong } from "./ble-protocol";
+import { BleResponse, encodeBleMessage, kidoBle, kidoBleProgram, kidoBoardCodes, supportsBleBoard, verifyBlePong } from "./ble-protocol";
+import { kidoBleOta, readBleFirmwareIdentity, readBleOtaStatus, writeBleFirmware, type BleOtaLink, type BleOtaOptions } from "./ble-ota";
+import { signOtaBoot } from "./ble-ota-authorization";
+import type { FirmwareImage } from "@/types/compiler.types";
 
 // The DOM library does not yet declare the Web Bluetooth API.
 interface Characteristic extends EventTarget {
@@ -12,6 +15,7 @@ interface Characteristic extends EventTarget {
   readonly properties?: { write: boolean; writeWithoutResponse: boolean };
   readValue(): Promise<DataView>;
   startNotifications(): Promise<Characteristic>;
+  stopNotifications(): Promise<Characteristic>;
   writeValueWithResponse(value: BufferSource): Promise<void>;
   writeValueWithoutResponse(value: BufferSource): Promise<void>;
 }
@@ -21,7 +25,7 @@ interface GattServer {
   disconnect(): void;
   getPrimaryService(uuid: string): Promise<{ getCharacteristic(uuid: string): Promise<Characteristic> }>;
 }
-interface BluetoothDevice extends EventTarget { name?: string; gatt?: GattServer }
+interface BluetoothDevice extends EventTarget { id: string; name?: string; gatt?: GattServer }
 type BluetoothFilter = { services: string[] } | { namePrefix: string };
 
 interface Bluetooth {
@@ -62,6 +66,11 @@ interface Session {
   testing?: boolean;
   ohstemReplOpen?: boolean;
   pendingWrite?: Promise<void>;
+  programReceive?: Characteristic;
+  programWriting?: boolean;
+  ota?: BleOtaLink;
+  otaWriting?: boolean;
+  otaRestart?: boolean;
   program?: { cancel: AbortController; result: Promise<string[]> };
   stopping?: boolean;
   stopUnconfirmed?: boolean;
@@ -83,6 +92,10 @@ function untilAbort<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
 
 function hex(bytes: Uint8Array) {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(" ");
+}
+
+function temporaryGattError(error: unknown) {
+  return error instanceof DOMException && ["NetworkError", "UnknownError", "InvalidStateError"].includes(error.name);
 }
 
 function errorMessage(error: unknown, rover: boolean, device?: BluetoothDevice) {
@@ -108,9 +121,14 @@ export class WebBluetoothTransport {
   private session?: Session;
   private nextId = 0;
 
-  constructor(private readonly board: BoardId, private readonly events: ConnectionEvents & { debug?: (text: string) => void }) {}
+  constructor(private readonly board: BoardId, private readonly events: ConnectionEvents & {
+    debug?: (text: string) => void;
+    programText?: (text: string) => void;
+  }) {}
 
   private get rover() { return this.board === "yolobit-rover"; }
+  get programAvailable() { return Boolean(this.session?.ready && this.session.programReceive); }
+  get deviceName() { return this.session?.device?.name || (this.rover ? "Yolo:Bit" : "KIDO-ESP32"); }
 
   async connect({ interruptRover = false, scanAll = false }: RoverBluetoothOptions = {}) {
     if (this.session) return;
@@ -119,79 +137,108 @@ export class WebBluetoothTransport {
       this.events.status("disconnected", "BLE cần trình duyệt hỗ trợ Web Bluetooth trên HTTPS hoặc localhost.");
       return;
     }
-    const profile = this.rover ? roverUart : kidoBle;
     const session: Session = { abort: new AbortController(), ready: false };
     this.session = session;
     this.events.status("connecting");
     try {
       // Invoke the native chooser directly from the click, before the first await.
-      const filters = [{ namePrefix: roverUart.namePrefix }, { services: [profile.service] }];
+      const filters = [{ namePrefix: roverUart.namePrefix }, { services: [roverUart.service] }];
       const device = await api.requestDevice(this.rover
-        ? { ...(scanAll ? { acceptAllDevices: true } : { filters }), optionalServices: [profile.service] }
-        : { filters: [{ services: [profile.service] }] });
+        ? { ...(scanAll ? { acceptAllDevices: true } : { filters }), optionalServices: [roverUart.service] }
+        : { filters: [{ services: [kidoBle.service] }], optionalServices: [kidoBleProgram.service, kidoBleOta.service] });
       session.abort.signal.throwIfAborted();
       session.device = device;
-      const gatt = device.gatt;
-      if (!gatt) throw new Error("Thiết bị không cung cấp GATT.");
-      const lost = () => this.close(session, this.lostConnectionMessage());
-      device.addEventListener("gattserverdisconnected", lost);
-      session.unsubscribe = () => device.removeEventListener("gattserverdisconnected", lost);
       const signal = AbortSignal.any([session.abort.signal, AbortSignal.timeout(45_000)]);
-      const connecting = gatt.connect();
-      void connecting.then(() => {
-        if (session.abort.signal.aborted && this.session?.device !== device) gatt.disconnect();
-      }).catch(() => {});
-      const server = await untilAbort(connecting, signal);
-      const service = await untilAbort(server.getPrimaryService(profile.service), signal);
-      if (!this.rover) {
-        const pairing = await untilAbort(service.getCharacteristic(kidoBle.pairing), signal).catch((error: unknown) => {
-          if (error instanceof DOMException && error.name === "NotFoundError") throw new Error(updateKidoFirmware);
-          throw error;
-        });
-        const mode = await untilAbort(pairing.readValue(), signal);
-        if (mode.byteLength !== 1 || mode.getUint8(0) !== kidoBle.directGatt) throw new Error(updateKidoFirmware);
-      }
-      session.receive = await untilAbort(service.getCharacteristic(profile.receive), signal);
-      const notify = await untilAbort(service.getCharacteristic(profile.notify), signal);
-      const onNotify = () => {
-        const value = notify.value;
-        if (!value || this.session !== session) return;
-        const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
-        this.events.traffic("RX", this.rover ? this.frameLog(bytes, roverUart.notify, "Notification") : hex(bytes));
-        session.onFrame?.(value);
-      };
-      notify.addEventListener("characteristicvaluechanged", onNotify);
-      session.unsubscribe = () => {
-        notify.removeEventListener("characteristicvaluechanged", onNotify);
-        device.removeEventListener("gattserverdisconnected", lost);
-      };
-      await untilAbort(notify.startNotifications(), signal);
-      if (this.rover) {
-        this.events.debug?.(`B01 · GATT ${profile.service} · Notifications đã đăng ký.`);
-        if (interruptRover) {
-          await this.writeRover(session, "\x03", signal);
-          await wait(200, signal);
+      const started = performance.now();
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await this.openGatt(session, device, signal, interruptRover);
+          break;
+        } catch (error) {
+          signal.throwIfAborted();
+          if (this.rover || attempt === 2 || !temporaryGattError(error)) throw error;
+          this.clearGatt(session);
+          device.gatt?.disconnect();
+          await wait(750 * (attempt + 1), signal);
         }
-      } else {
-        await this.exchangePing(session, signal);
-      }
-      signal.throwIfAborted();
-      if (!server.connected) {
-        this.close(session, this.lostConnectionMessage());
-        return;
       }
       session.ready = true;
       this.events.status("connected");
-      return device.name || (this.rover ? "Yolo:Bit" : "KIDO-ESP32");
+      if (!this.rover) this.events.debug?.(`Bluetooth Connect · ${Math.round(performance.now() - started)} ms`);
+      return this.deviceName;
     } catch (error) {
       if (this.rover && this.session === session) this.events.debug?.(`GATT · ${error instanceof Error ? error.name + ": " + error.message : "Lỗi kết nối"}`);
       this.close(session, errorMessage(error, this.rover, session.device));
     }
   }
 
+  private async openGatt(session: Session, device: BluetoothDevice, signal: AbortSignal, interruptRover = false) {
+    const gatt = device.gatt;
+    if (!gatt) throw new Error("Thiết bị không cung cấp GATT.");
+    const lost = () => {
+      if (session.otaRestart || (!this.rover && !session.ready)) this.clearGatt(session);
+      else this.close(session, this.lostConnectionMessage());
+    };
+    device.addEventListener("gattserverdisconnected", lost);
+    session.unsubscribe = () => device.removeEventListener("gattserverdisconnected", lost);
+    const connecting = gatt.connect();
+    void connecting.then(() => {
+      if (session.abort.signal.aborted && this.session?.device !== device) gatt.disconnect();
+    }).catch(() => {});
+    const server = await untilAbort(connecting, signal);
+    const profile = this.rover ? roverUart : kidoBle;
+    const service = await untilAbort(server.getPrimaryService(profile.service), signal);
+    if (!this.rover) {
+      const pairing = await untilAbort(service.getCharacteristic(kidoBle.pairing), signal).catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "NotFoundError") throw new Error(updateKidoFirmware);
+        throw error;
+      });
+      const mode = await untilAbort(pairing.readValue(), signal);
+      if (mode.byteLength !== 1 || mode.getUint8(0) !== kidoBle.directGatt) throw new Error(updateKidoFirmware);
+    }
+    session.receive = await untilAbort(service.getCharacteristic(profile.receive), signal);
+    const notify = await untilAbort(service.getCharacteristic(profile.notify), signal);
+    const onNotify = () => {
+      const value = notify.value;
+      if (!value || this.session !== session) return;
+      const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+      this.events.traffic("RX", this.rover ? this.frameLog(bytes, roverUart.notify, "Notification") : hex(bytes));
+      session.onFrame?.(value);
+    };
+    notify.addEventListener("characteristicvaluechanged", onNotify);
+    const unsubscribe = session.unsubscribe;
+    session.unsubscribe = () => {
+      notify.removeEventListener("characteristicvaluechanged", onNotify);
+      unsubscribe?.();
+    };
+    await untilAbort(notify.startNotifications(), signal);
+    if (this.rover) {
+      this.events.debug?.(`B01 · GATT ${profile.service} · Notifications đã đăng ký.`);
+      if (interruptRover) {
+        await this.writeRover(session, "\x03", signal);
+        await wait(200, signal);
+      }
+    } else {
+      try {
+        await this.exchangePing(session, AbortSignal.any([signal, AbortSignal.timeout(2500)]));
+      } catch (error) {
+        signal.throwIfAborted();
+        if (!(error instanceof DOMException) || !["NotSupportedError", "TimeoutError"].includes(error.name)) throw error;
+        // Some Windows GATT connections report a cached CCCD subscription after an ESP32 reboot.
+        await untilAbort(notify.stopNotifications(), signal);
+        await untilAbort(notify.startNotifications(), signal);
+        await this.exchangePing(session, signal);
+      }
+      await this.openProgramService(session, server, signal);
+      await this.openOtaService(session, server, signal);
+    }
+    signal.throwIfAborted();
+    if (!server.connected) throw new Error(this.lostConnectionMessage());
+  }
+
   async ping() {
     const session = this.session;
-    if (this.rover || !session?.ready || session.onFrame) return;
+    if (this.rover || !session?.ready || session.onFrame || session.programWriting || session.otaWriting) return;
     try {
       await this.exchangePing(session, AbortSignal.any([session.abort.signal, AbortSignal.timeout(5_000)]));
       if (this.session !== session) return;
@@ -205,6 +252,166 @@ export class WebBluetoothTransport {
     }
   }
 
+  async sendProgramText(text: string) {
+    const session = this.session;
+    if (!session?.ready || !session.programReceive || session.programWriting || session.onFrame || session.otaWriting) {
+      throw new Error("Kênh văn bản BLE chưa sẵn sàng.");
+    }
+    const bytes = new TextEncoder().encode(text);
+    if (!bytes.length || bytes.length > kidoBleProgram.maxBytes) {
+      throw new Error(`Tin nhắn phải có từ 1 đến ${kidoBleProgram.maxBytes} byte UTF-8.`);
+    }
+    session.programWriting = true;
+    const signal = AbortSignal.any([session.abort.signal, AbortSignal.timeout(30_000)]);
+    try {
+      await untilAbort(session.programReceive.writeValueWithResponse(bytes), signal);
+    } catch (error) {
+      if (session.abort.signal.aborted) throw new Error("BLE đã ngắt kết nối.");
+      if (signal.aborted) this.close(session, "Ghép đôi hoặc gửi văn bản BLE quá thời gian chờ.");
+      throw new Error("Bo chưa nhận được tin nhắn BLE. Kiểm tra khối bật BLE và mã ghép đôi trong Serial Monitor.", { cause: error });
+    } finally {
+      session.programWriting = false;
+    }
+  }
+
+  private async openOtaService(session: Session, server: GattServer, signal: AbortSignal) {
+    const discovery = AbortSignal.any([signal, AbortSignal.timeout(5_000)]);
+    try {
+      const service = await untilAbort(server.getPrimaryService(kidoBleOta.service), discovery);
+      const control = await untilAbort(service.getCharacteristic(kidoBleOta.control), discovery);
+      const data = await untilAbort(service.getCharacteristic(kidoBleOta.data), discovery);
+      const status = await untilAbort(service.getCharacteristic(kidoBleOta.status), discovery);
+      const identity = await untilAbort(service.getCharacteristic(kidoBleOta.identity), discovery);
+      const optional = (uuid: string) => untilAbort(service.getCharacteristic(uuid), discovery).catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "NotFoundError") return undefined;
+        throw error;
+      });
+      const permission = await optional(kidoBleOta.permission);
+      const challenge = permission ? undefined : await optional(kidoBleOta.challenge);
+      const bootProof = challenge && await untilAbort(service.getCharacteristic(kidoBleOta.bootProof), discovery);
+      session.ota = { control, data, status, identity, challenge, bootProof, permission };
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!(error instanceof DOMException && error.name === "NotFoundError")) {
+        this.events.debug?.("Chưa mở được dịch vụ Bluetooth OTA.");
+      }
+    }
+  }
+
+  firmwareUploader() {
+    const session = this.session;
+    if (!session?.ready || !session.ota || !supportsBleBoard(this.board)) return;
+    const board = kidoBoardCodes[this.board];
+    const link = session.ota;
+    return async (firmware: FirmwareImage[], options: BleOtaOptions) => {
+      const device = session.device;
+      if (this.session !== session || !device?.gatt?.connected) throw new Error("Bluetooth đã ngắt kết nối. Hãy kết nối lại bo.");
+      if (session.otaWriting || session.otaRestart || session.programWriting || session.onFrame) {
+        throw new Error("Kênh Bluetooth đang bận. Hãy thử lại khi bo sẵn sàng.");
+      }
+      session.otaWriting = true;
+      const signal = AbortSignal.any([options.signal, session.abort.signal]);
+      try {
+        const { expectedImage, activationError, activationStarted } = await writeBleFirmware(link, firmware, board, { ...options, signal }, untilAbort, () => {
+          session.otaRestart = true;
+          this.events.status("connecting");
+          options.log("Đã xác minh ảnh OTA. Đang chờ ESP32 khởi động lại…");
+        }, device.id);
+        await this.confirmOtaBoot(session, device, expectedImage, signal, options, activationStarted, activationError);
+        options.progress(100);
+      } finally {
+        session.otaRestart = false;
+        session.otaWriting = false;
+      }
+    };
+  }
+
+  private async confirmOtaBoot(session: Session, device: BluetoothDevice, expected: { hash: Uint8Array; slot: number; signingKey?: CryptoKey },
+    signal: AbortSignal, options: BleOtaOptions, started: number, activationError: unknown) {
+    const gatt = device.gatt!;
+    // Windows can report the GATT disconnect several seconds after the ESP32 has rebooted.
+    while (gatt.connected && performance.now() - started < 12_000) await wait(100, signal);
+    if (gatt.connected) {
+      this.events.status("connected");
+      throw new Error("Trình duyệt chưa nhận được tín hiệu ngắt Bluetooth sau lệnh khởi động lại.", { cause: activationError });
+    }
+    const reconnect = AbortSignal.any([signal, AbortSignal.timeout(35_000)]);
+    try {
+      while (!reconnect.aborted) {
+        this.clearGatt(session);
+        await wait(600, reconnect);
+        try {
+          await this.openGatt(session, device, AbortSignal.any([reconnect, AbortSignal.timeout(5_000)]));
+          break;
+        } catch {
+          this.clearGatt(session);
+          gatt.disconnect();
+        }
+      }
+      reconnect.throwIfAborted();
+      const link = session.ota;
+      if (!link) throw new Error("Firmware sau khi khởi động thiếu dịch vụ OTA.");
+      if (link.permission) {
+        await untilAbort(link.permission.writeValueWithResponse(Uint8Array.of(2)), reconnect);
+        while (!readBleOtaStatus(await untilAbort(link.status.readValue(), reconnect)).secured) await wait(250, reconnect);
+      }
+      let image = readBleFirmwareIdentity(await untilAbort(link.identity.readValue(), reconnect));
+      while (image.state === 1) {
+        await wait(300, reconnect);
+        image = readBleFirmwareIdentity(await untilAbort(link.identity.readValue(), reconnect));
+      }
+      if (image.state !== 2 || image.slot !== expected.slot || !expected.hash.every((byte, i) => image.hash[i] === byte)) {
+        throw new Error("Bo đã kết nối lại nhưng chưa chạy firmware mới. Có thể bo đã khôi phục firmware trước đó.");
+      }
+      if (expected.signingKey && !link.permission) {
+        if (!link.bootProof) throw new Error("Bo không hỗ trợ xác thực ảnh sau khi khởi động.");
+        const nonce = crypto.getRandomValues(new Uint8Array(16));
+        const mac = await signOtaBoot(expected.signingKey, nonce, image);
+        await untilAbort(link.bootProof.writeValueWithResponse(nonce), reconnect);
+        const proof = await untilAbort(link.bootProof.readValue(), reconnect);
+        if (proof.byteLength !== mac.length || !mac.every((byte, i) => proof.getUint8(i) === byte)) {
+          throw new Error("Không xác thực được firmware trên bo sau khi khởi động lại.");
+        }
+      }
+      options.timing("BLE OTA Restart", performance.now() - started, "bo đã xác nhận firmware đang chạy");
+    } finally {
+      if (this.session === session && gatt.connected && session.receive && !signal.aborted) {
+        session.ready = true;
+        this.events.status("connected");
+      } else this.close(session, "Chưa xác nhận được ESP32 sau khi khởi động. Hãy kết nối Bluetooth lại để kiểm tra.");
+    }
+  }
+
+  private async openProgramService(session: Session, server: GattServer, signal: AbortSignal) {
+    const discovery = AbortSignal.any([signal, AbortSignal.timeout(5_000)]);
+    try {
+      const service = await untilAbort(server.getPrimaryService(kidoBleProgram.service), discovery);
+      const receive = await untilAbort(service.getCharacteristic(kidoBleProgram.receive), discovery);
+      const notify = await untilAbort(service.getCharacteristic(kidoBleProgram.notify), discovery);
+      const enabled = await untilAbort(notify.readValue(), discovery);
+      if (enabled.byteLength !== 1 || enabled.getUint8(0) !== 1) return;
+      await untilAbort(notify.startNotifications(), discovery);
+      const onText = () => {
+        const frame = notify.value;
+        if (this.session !== session || !frame?.byteLength || frame.byteLength > kidoBleProgram.maxBytes) return;
+        try { this.events.programText?.(new TextDecoder("utf-8", { fatal: true }).decode(frame)); }
+        catch { this.events.debug?.("Bỏ qua văn bản BLE không hợp lệ."); }
+      };
+      const unsubscribe = session.unsubscribe;
+      notify.addEventListener("characteristicvaluechanged", onText);
+      session.unsubscribe = () => {
+        notify.removeEventListener("characteristicvaluechanged", onText);
+        unsubscribe?.();
+      };
+      session.programReceive = receive;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!(error instanceof DOMException && error.name === "NotFoundError")) {
+        this.events.debug?.("Chưa mở được kênh văn bản BLE của chương trình.");
+      }
+    }
+  }
+
   disconnect() {
     if (this.session) this.close(this.session);
   }
@@ -215,12 +422,21 @@ export class WebBluetoothTransport {
       : "Đã mất kết nối Bluetooth.";
   }
 
+  private clearGatt(session: Session) {
+    session.unsubscribe?.();
+    session.unsubscribe = undefined;
+    session.ready = false;
+    session.receive = undefined;
+    session.programReceive = undefined;
+    session.ota = undefined;
+  }
+
   private close(session: Session, error?: string) {
     if (this.session !== session) return;
     this.session = undefined;
     if (this.rover) this.events.debug?.(error ?? "Đã ngắt kết nối Bluetooth.");
-    session.abort.abort();
-    session.unsubscribe?.();
+    session.abort.abort(error ? new Error(error) : undefined);
+    this.clearGatt(session);
     try { session.device?.gatt?.disconnect(); }
     catch (failure) { error ??= errorMessage(failure, this.rover); }
     this.events.status("disconnected", error);

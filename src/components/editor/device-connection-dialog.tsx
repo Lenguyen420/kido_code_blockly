@@ -1,12 +1,13 @@
 import { useRef, type RefObject } from "react";
-import { Bluetooth, Cable, X } from "lucide-react";
+import { Bluetooth, Cable, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { RoverBluetoothOptions } from "@/core/connection/web-bluetooth";
 import type { DeviceTransport } from "@/core/boards/connection";
 
-export function DeviceConnectionDialog({ dialog, onConnect, rover }: {
+export function DeviceConnectionDialog({ dialog, onConnect, onChooseFlashPort, rover }: {
   dialog: RefObject<HTMLDialogElement | null>;
   onConnect: (transport: DeviceTransport, options?: RoverBluetoothOptions) => void;
+  onChooseFlashPort: () => void;
   rover: boolean;
 }) {
   const scanAll = useRef<HTMLInputElement>(null);
@@ -23,13 +24,17 @@ export function DeviceConnectionDialog({ dialog, onConnect, rover }: {
       <Button variant="ghost" size="icon" aria-label="Đóng hộp thoại kết nối" onClick={() => dialog.current?.close()}><X /></Button>
     </div>
     <div className="grid gap-2">
+      {!rover && <Button variant="outline" className="justify-start" onClick={() => {
+        dialog.current?.close();
+        onChooseFlashPort();
+      }}><Upload /> Chọn cổng USB để nạp</Button>}
       <Button variant="outline" className="justify-start" onClick={() => select("usb")}><Cable /> USB MicroPython</Button>
       {!rover && <Button variant="outline" className="justify-start" onClick={() => select("usb-kido")}><Cable /> USB KIDO-ESP32</Button>}
       <Button variant="outline" className="justify-start" onClick={() => select("bluetooth")}><Bluetooth /> Bluetooth</Button>
     </div>
     <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{rover
       ? "Chọn đúng bo Yolo:Bit của Rover. Nếu đang dùng OhStem App, hãy ngắt Bluetooth ở đó trước."
-      : "USB MicroPython chạy khối trên bo đã cài MicroPython. USB KIDO-ESP32 kiểm tra firmware KIDO qua PING/PONG. Để ghi firmware mới, bấm Nạp chương trình và chọn cổng USB khi được hỏi."}</p>
+      : "Bạn có thể chọn cổng USB ngay tại đây hoặc khi bấm Nạp chương trình. Với bo đã cài firmware Kido hỗ trợ OTA, chọn Bluetooth để nạp không dây. USB MicroPython chạy khối trên bo đã cài MicroPython. USB KIDO-ESP32 kiểm tra firmware KIDO qua PING/PONG."}</p>
     {rover && <div className="mt-3 space-y-3">
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" ref={scanAll} /> Tìm cả bo đã đổi tên</label>
       <Button type="button" variant="outline" className="h-auto whitespace-normal text-left"

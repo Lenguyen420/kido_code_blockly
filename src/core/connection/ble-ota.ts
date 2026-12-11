@@ -1,0 +1,244 @@
+import type { FirmwareImage } from "@/types/compiler.types";
+import { wait } from "@/core/runtime/interpreter";
+import { createOtaCipher, encryptOtaSector, loadOtaKey, signOtaImage } from "./ble-ota-authorization";
+import { hasOtaCrc, otaCommand, otaSectorFrames, otaSectorSize, otaVersion } from "./ble-ota-protocol";
+
+export const kidoBleOta = {
+  service: "7da10021-4db8-4662-b149-2f6bec462f7e",
+  control: "7da10022-4db8-4662-b149-2f6bec462f7e",
+  data: "7da10023-4db8-4662-b149-2f6bec462f7e",
+  status: "7da10024-4db8-4662-b149-2f6bec462f7e",
+  identity: "7da10025-4db8-4662-b149-2f6bec462f7e",
+  challenge: "7da10026-4db8-4662-b149-2f6bec462f7e",
+  bootProof: "7da10027-4db8-4662-b149-2f6bec462f7e",
+  permission: "7da10028-4db8-4662-b149-2f6bec462f7e",
+};
+
+type Writable = { writeValueWithResponse(value: BufferSource): Promise<void> };
+export type BleOtaLink = {
+  control: Writable;
+  data: Writable & {
+    properties?: { writeWithoutResponse: boolean };
+    writeValueWithoutResponse(value: BufferSource): Promise<void>;
+  };
+  status: Writable & { readValue(): Promise<DataView> };
+  identity: { readValue(): Promise<DataView> };
+  challenge?: { readValue(): Promise<DataView> };
+  bootProof?: Writable & { readValue(): Promise<DataView> };
+  permission?: Writable & { readValue(): Promise<DataView> };
+};
+export type BleOtaOptions = {
+  signal: AbortSignal;
+  progress(percent: number): void;
+  timing(stage: string, ms: number, note?: string): void;
+  log(text: string): void;
+  openPairingLog?(signal: AbortSignal): Promise<boolean>;
+  readUsbOtaKey?(signal: AbortSignal): Promise<CryptoKey | undefined>;
+};
+
+export function readBleOtaStatus(frame: DataView) {
+  if (frame.byteLength !== 17 || frame.getUint8(0) !== otaVersion) {
+    throw new Error("Phiên bản Bluetooth OTA của bo không tương thích. Hãy nạp firmware nền mới qua USB.");
+  }
+  if (!hasOtaCrc(frame)) throw new Error("CRC16 của ACK Bluetooth OTA không hợp lệ.");
+  const packet = frame.getUint16(2, true);
+  if (packet < 20 || packet > 244) throw new Error("Kích thước gói Bluetooth OTA không hợp lệ.");
+  return {
+    state: frame.getUint8(1),
+    packet,
+    written: frame.getUint32(4, true),
+    capacity: frame.getUint32(8, true),
+    secured: frame.getUint8(12) === 1,
+    bootloaderMajor: frame.getUint8(13),
+    slot: frame.getUint8(14),
+  };
+}
+
+const permissionState = { waiting: 1, securing: 2, granted: 3, expired: 4, unavailable: 5 } as const;
+
+export function readBleFirmwareIdentity(frame: DataView) {
+  if (frame.byteLength !== 19 || frame.getUint8(0) !== otaVersion) throw new Error("Bo không trả về định danh firmware OTA.");
+  return {
+    state: frame.getUint8(1),
+    slot: frame.getUint8(2),
+    hash: new Uint8Array(frame.buffer, frame.byteOffset + 3, 16),
+  };
+}
+
+export async function writeBleFirmware(link: BleOtaLink, images: FirmwareImage[], board: number,
+  options: BleOtaOptions, io: <T>(operation: Promise<T>, signal: AbortSignal) => Promise<T>, activating: () => void, deviceId: string) {
+  const apps = images.filter((image) => image.otaApplication);
+  if (apps.length !== 1) throw new Error("Bản build thiếu application tương thích Bluetooth OTA.");
+  const firmware = Uint8Array.from(atob(apps[0].data), (byte) => byte.charCodeAt(0));
+  const chipId = [undefined, 0, 9, 5][board];
+  const header = new DataView(firmware.buffer);
+  if (firmware.length < 288 || firmware[0] !== 0xe9 || header.getUint16(12, true) !== chipId ||
+    header.getUint32(32, true) !== 0xabcd5432) throw new Error("Application ESP32 không hợp lệ hoặc sai dòng chip.");
+  // The IDF application descriptor starts after the image and first segment headers.
+  const idfVersion = new TextDecoder().decode(firmware.subarray(144, 176));
+  const appMajor = Number(/^v?(\d+)\./.exec(idfVersion)?.[1]);
+  const appHash = firmware.slice(176, 208);
+  if (!appHash.some((byte) => byte)) throw new Error("Application ESP32 thiếu định danh firmware.");
+  const signal = options.signal;
+  const execute = <T,>(operation: () => Promise<T>, timeout = 8_000) => {
+    signal.throwIfAborted();
+    return io(operation(), AbortSignal.any([signal, AbortSignal.timeout(timeout)]));
+  };
+  const read = async () => readBleOtaStatus(await execute(() => link.status.readValue()));
+  const control = (packet: Uint8Array<ArrayBuffer>) => execute(() => link.control.writeValueWithResponse(otaCommand(packet)));
+  const started = performance.now();
+  let status = await read();
+  if (!status.capacity || status.slot > 15) throw new Error("Bo chưa có phân vùng OTA. Hãy nạp firmware mới qua USB một lần.");
+  if (appMajor !== status.bootloaderMajor) {
+    throw new Error("Phiên bản ESP-IDF của firmware khác bootloader trên bo. Chọn cùng trình biên dịch đã dùng để cài firmware nền, rồi nạp lại qua Bluetooth.");
+  }
+  if (firmware.length > status.capacity) throw new Error("Application vượt dung lượng phân vùng OTA trên bo.");
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", firmware));
+  const pairLegacy = async () => {
+    const canReadCode = await options.openPairingLog?.(signal);
+    options.log(canReadCode
+      ? "Bo dùng xác thực đời trước. Nếu hệ điều hành hỏi PIN, xem mã trong Nhật ký hoạt động để nâng cấp qua OTA."
+      : "Bo dùng xác thực đời trước. Có thể dùng phiên Bluetooth đã ghép đôi để nâng cấp qua OTA.");
+    try {
+      await execute(() => link.status.writeValueWithResponse(Uint8Array.of(1)));
+      const deadline = performance.now() + 60_000;
+      while (!status.secured && performance.now() < deadline) {
+        await wait(350, signal);
+        status = await read();
+      }
+      if (!status.secured) throw new Error("Pairing timeout");
+    } catch (error) {
+      if (signal.aborted) throw error;
+      throw new Error("Ghép đôi Bluetooth chưa thành công. Kết nối lại bo và nhập mã mới nhất khi Windows hỏi PIN.", { cause: error });
+    }
+  };
+  const begin = Uint8Array.of(1, 0, 0, 0, 0, board);
+  new DataView(begin.buffer).setUint32(1, firmware.length, true);
+  let phase = "khởi tạo";
+  let signingKey: CryptoKey | undefined;
+  let sectorKey: CryptoKey | undefined;
+  try {
+    const { permission, challenge } = link;
+    if (permission) {
+      await execute(() => permission.writeValueWithResponse(Uint8Array.of(1)));
+      const deadline = performance.now() + 46_000;
+      let instructed = false;
+      let consentHint = false;
+      let granted = false;
+      while (performance.now() < deadline) {
+        const frame = await execute(() => permission.readValue(), 4_000);
+        if (frame.byteLength !== 1) throw new Error("Bo trả về trạng thái cấp quyền OTA không hợp lệ.");
+        const state = frame.getUint8(0);
+        if (state === permissionState.granted) { granted = true; break; }
+        if (state === permissionState.unavailable) throw new Error("Không cấp được quyền OTA. Kiểm tra chân BOOT và kết nối Bluetooth.");
+        if (state === permissionState.expired) break;
+        if (state === permissionState.waiting && !instructed) {
+          instructed = true;
+          options.log("Trong 45 giây, giữ nút BOOT trên bo khoảng 2 giây rồi thả. Chỉ dùng nút BOOT khi bo đang chạy.");
+        }
+        if (state === permissionState.securing && !consentHint) {
+          consentHint = true;
+          options.log("Bo đã nhận BOOT. Nếu hệ điều hành hỏi xác nhận Bluetooth, hãy đồng ý.");
+        }
+        await wait(220, signal);
+      }
+      if (!granted) throw new Error("Hết thời gian xác nhận OTA. Bấm Nạp chương trình và giữ BOOT lại.");
+      await control(begin);
+      options.log("Bo đã cấp quyền cho phiên nạp Bluetooth.");
+    } else if (challenge && !status.secured) {
+      const authenticate = async (key: CryptoKey) => {
+        const nonce = await execute(() => challenge.readValue());
+        const bytes = new Uint8Array(nonce.buffer, nonce.byteOffset, nonce.byteLength);
+        const [mac, cipher] = await Promise.all([signOtaImage(key, bytes, begin.subarray(1), digest), createOtaCipher(key, bytes)]);
+        await control(Uint8Array.of(7, ...digest.subarray(0, 16)));
+        await control(Uint8Array.of(8, ...digest.subarray(16)));
+        await control(Uint8Array.of(9, ...mac));
+        await control(begin);
+        return cipher;
+      };
+      const saved = deviceId ? await loadOtaKey(deviceId).catch(() => undefined) : undefined;
+      sectorKey = saved && await authenticate(saved).catch(() => undefined);
+      signal.throwIfAborted();
+      if (sectorKey) signingKey = saved;
+      else {
+        const key = await options.readUsbOtaKey?.(signal);
+        sectorKey = key && await authenticate(key).catch(() => undefined);
+        signal.throwIfAborted();
+        if (sectorKey) signingKey = key;
+        else {
+          // Legacy v2 firmware still accepts an authenticated BLE link for migration.
+          await control(Uint8Array.of(6)).catch(() => {});
+          await pairLegacy();
+          await control(begin);
+        }
+      }
+    } else {
+      if (!status.secured) await pairLegacy();
+      await control(begin);
+    }
+    status = await read();
+    if (status.state !== 1 || status.written !== 0) throw new Error("OTA session was not started");
+    options.timing("BLE OTA Connect", performance.now() - started, `${status.packet} byte/gói`);
+    const flashStarted = performance.now();
+    phase = "truyền firmware";
+    options.log(`Đang nạp ${Math.ceil(firmware.length / 1024)} KiB qua Bluetooth…`);
+    let fast = link.data.properties?.writeWithoutResponse === true;
+    let percent = 0;
+    for (let offset = 0; offset < firmware.length; offset += otaSectorSize) {
+      const end = Math.min(offset + otaSectorSize, firmware.length);
+      const sector = offset / otaSectorSize;
+      const plaintext = firmware.subarray(offset, end);
+      const data = sectorKey ? await encryptOtaSector(sectorKey, sector, plaintext) : plaintext;
+      const packets = otaSectorFrames(sector, data, status.packet);
+      for (let attempt = 0; ; attempt++) {
+        try {
+          for (const [index, frame] of packets.frames.entries()) {
+            // Bound each burst with an ATT response to keep the peripheral's receive queue moving.
+            const noResponse = fast && (index + 1) % 8 !== 0;
+            await execute(() => noResponse ? link.data.writeValueWithoutResponse(frame) : link.data.writeValueWithResponse(frame), 3_000);
+          }
+          await execute(() => link.data.writeValueWithResponse(packets.end));
+          status = await read();
+          if (status.state === 1 && status.written === end) break;
+          throw new Error("ACK Bluetooth OTA không khớp sector.");
+        } catch (error) {
+          signal.throwIfAborted();
+          // The sector may have committed if only the response was lost.
+          const ack = await read().catch(() => undefined);
+          signal.throwIfAborted();
+          if (ack?.state === 1 && ack.written === end) break;
+          if (attempt >= 2 || (ack && (ack.state !== 1 || ack.written !== offset))) throw error;
+          fast = false;
+          options.log(`Đang gửi lại sector ${sector + 1} qua Bluetooth.`);
+          await wait(150, signal);
+        }
+      }
+      const next = Math.floor(end * 99 / firmware.length);
+      if (next !== percent) options.progress(percent = next);
+    }
+    options.timing("Flash BLE", performance.now() - flashStarted);
+    const verifyStarted = performance.now();
+    phase = "xác minh firmware";
+    await control(Uint8Array.of(2, ...digest.subarray(0, 16)));
+    await control(Uint8Array.of(3, ...digest.subarray(16)));
+    await control(Uint8Array.of(4));
+    status = await read();
+    if (status.state !== 2 || status.written !== firmware.length) throw new Error("Firmware verification was not confirmed");
+    options.timing("Verify", performance.now() - verifyStarted, "SHA-256 + ESP-IDF");
+    phase = "chọn firmware để khởi động";
+    const activationStarted = performance.now();
+    activating();
+    // The board may disconnect before the ATT response arrives. Verify the booted image over GATT.
+    const activationError = await control(Uint8Array.of(5)).catch((error: unknown) => error);
+    signal.throwIfAborted();
+    return { expectedImage: { hash: appHash.subarray(0, 16), slot: status.slot, signingKey }, activationError, activationStarted };
+  } catch (error) {
+    if (!signal.aborted) {
+      await execute(() => link.control.writeValueWithResponse(otaCommand(Uint8Array.of(6))), 1_000).catch(() => {});
+      const permission = link.permission;
+      if (permission) await execute(() => permission.writeValueWithResponse(Uint8Array.of(0)), 1_000).catch(() => {});
+    }
+    if (phase === "khởi tạo" && error instanceof Error && !(error instanceof DOMException)) throw error;
+    throw new Error(`Bluetooth OTA thất bại khi ${phase}. Kết nối lại bo và thử nạp lại.`, { cause: error });
+  }
+}

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("chặn ghép đôi trên firmware ESP32 cũ rồi xác minh bo mới qua PONG", async ({ page }) => {
+test("xác minh ESP32 qua PONG và nạp BLE OTA khi firmware đã hỗ trợ", async ({ page }) => {
   await page.addInitScript(() => {
     const device = new EventTarget();
     const notify = Object.assign(new EventTarget(), {
@@ -12,6 +12,20 @@ test("chặn ghép đôi trên firmware ESP32 cũ rồi xác minh bo mới qua P
     let validProfile = false;
     let legacyFirmware = true;
     let hasDirectGatt = false;
+    let programServiceAvailable = false;
+    const programNotify = Object.assign(new EventTarget(), {
+      value: undefined as DataView | undefined,
+      async readValue() { return new DataView(Uint8Array.of(1).buffer); },
+      async startNotifications() { return this; },
+    });
+    const programReceive = {
+      async writeValueWithResponse(bytes: Uint8Array) {
+        const text = new TextDecoder().decode(bytes);
+        if (text !== "ON") throw new Error("Unexpected app message");
+        programNotify.value = new DataView(Uint8Array.of(79, 75).buffer);
+        programNotify.dispatchEvent(new Event("characteristicvaluechanged"));
+      },
+    };
     const receive = {
       async writeValueWithResponse(bytes: Uint8Array) {
         document.documentElement.dataset.pingWritten = "true";
@@ -38,8 +52,17 @@ test("chặn ghép đôi trên firmware ESP32 cũ rồi xác minh bo mới qua P
       gatt: {
         connected: false,
         async connect() { this.connected = true; return this; },
-        disconnect() { this.connected = false; part = 0; },
-        async getPrimaryService() {
+        disconnect() {
+          if (this.connected && document.documentElement.dataset.enableProgramBle === "yes") programServiceAvailable = true;
+          this.connected = false;
+          part = 0;
+        },
+        async getPrimaryService(service: string) {
+          if (service.startsWith("7da10021")) throw new DOMException("OTA service unavailable", "NotFoundError");
+          if (service.startsWith("7da10011")) {
+            if (!programServiceAvailable) throw new DOMException("App service unavailable", "NotFoundError");
+            return { getCharacteristic: async (uuid: string) => uuid.startsWith("7da10012") ? programReceive : programNotify };
+          }
           return { getCharacteristic: async (uuid: string) => {
             if (uuid.startsWith("7da10004")) {
               if (legacyFirmware) {
@@ -58,8 +81,10 @@ test("chặn ghép đôi trên firmware ESP32 cũ rồi xác minh bo mới qua P
         },
       },
     });
-    Object.defineProperty(navigator, "bluetooth", { value: { async requestDevice(options: { filters: { services: string[] }[] }) {
-      if (!navigator.userActivation.isActive || options.filters[0].services[0] !== "7da10001-4db8-4662-b149-2f6bec462f7e") throw new Error("Invalid BLE chooser");
+    Object.defineProperty(navigator, "bluetooth", { value: { async requestDevice(options: { filters: { services: string[] }[]; optionalServices: string[] }) {
+      if (!navigator.userActivation.isActive || options.filters[0].services[0] !== "7da10001-4db8-4662-b149-2f6bec462f7e" ||
+        !options.optionalServices.includes("7da10011-4db8-4662-b149-2f6bec462f7e") ||
+        !options.optionalServices.includes("7da10021-4db8-4662-b149-2f6bec462f7e")) throw new Error("Invalid BLE chooser");
       return device;
     } } });
   });
@@ -91,16 +116,29 @@ test("chặn ghép đôi trên firmware ESP32 cũ rồi xác minh bo mới qua P
   await expect(page.getByText("Đã nhận PONG từ KIDO-ESP32.")).toBeVisible();
   await expect(connected).toBeVisible();
   const log = page.getByRole("log");
+  const upload = page.getByRole("button", { name: "Nạp chương trình", exact: true });
+  await upload.click();
+  await expect(log).toContainText("Bo chưa hỗ trợ Bluetooth OTA.");
   await expect(log).not.toContainText(/TX\s+01 01|RX\s+01 02/);
   await expect(page.getByRole("button", { name: "Chạy khối", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "Gửi PING" }).click();
   await expect(page.getByText("Đã nhận PONG từ bo ESP32.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Gửi BLE", exact: true })).toHaveCount(0);
+  await page.evaluate(() => { document.documentElement.dataset.enableProgramBle = "yes"; });
   await connected.click();
   await expect(connect).toBeVisible();
   await connect.click();
   await dialog.getByRole("button", { name: "Bluetooth", exact: true }).click();
   await expect(connected).toBeVisible();
   await expect(log.getByText("Đã nhận PONG từ KIDO-ESP32.", { exact: true })).toHaveCount(2);
+  await page.getByRole("textbox", { name: "Văn bản BLE" }).fill("ệ".repeat(8));
+  await page.getByRole("button", { name: "Gửi BLE", exact: true }).click();
+  await expect(log).toContainText("Tin nhắn phải có từ 1 đến 20 byte UTF-8.");
+  await page.getByRole("textbox", { name: "Văn bản BLE" }).fill("ON");
+  await page.getByRole("button", { name: "Gửi BLE", exact: true }).click();
+  await expect(log).toContainText('BLE TX · "ON"');
+  await expect(log).toContainText('BLE RX · "OK"');
+
 });
 
 test("xác minh BLE Rover tự động rồi chạy và dừng Blockly trên thiết bị", async ({ page }) => {

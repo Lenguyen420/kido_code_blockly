@@ -19,6 +19,9 @@ export function useDeviceConnection(board: BoardId, baud: number, log: LogActivi
   const [status, setStatus] = useState<SerialStatus>("disconnected");
   const [feedback, setFeedback] = useState({ text: "", error: false });
   const [pinging, setPinging] = useState(false);
+  const [bleSending, setBleSending] = useState(false);
+  const [bleProgramAvailable, setBleProgramAvailable] = useState(false);
+  const [bleDeviceName, setBleDeviceName] = useState("");
   const [roverPhase, setRoverPhase] = useState<RoverPhase>("idle");
   const roverOperation = useRef(0);
 
@@ -44,15 +47,22 @@ export function useDeviceConnection(board: BoardId, baud: number, log: LogActivi
       status: (next, error) => {
         if (bluetooth.current !== session) return;
         setStatus(next);
+        if (next === "connected") {
+          setBleDeviceName(session.deviceName);
+          setBleProgramAvailable(session.programAvailable);
+        }
         if (next === "disconnected") {
           active.current = null;
           roverOperation.current++;
           setRoverPhase("idle");
+          setBleProgramAvailable(false);
+          setBleDeviceName("");
         }
         if (error) setFeedback({ text: error, error: true });
       },
       traffic: (direction, text) => appendTraffic(`${direction}  ${text}`),
       debug: appendTraffic,
+      programText: (text) => log(`BLE RX · ${JSON.stringify(text)}`, "Success"),
     });
     bluetooth.current = session;
     const close = () => {
@@ -131,7 +141,7 @@ export function useDeviceConnection(board: BoardId, baud: number, log: LogActivi
       return;
     }
     const session = bluetooth.current;
-    if (!session || status !== "connected" || pinging) return;
+    if (!session || status !== "connected" || pinging || bleSending) return;
     setPinging(true);
     try {
       if (await session.ping() && bluetooth.current === session && active.current === "bluetooth") {
@@ -140,6 +150,25 @@ export function useDeviceConnection(board: BoardId, baud: number, log: LogActivi
       }
     } finally {
       if (bluetooth.current === session) setPinging(false);
+    }
+  }
+
+  async function sendBleText(text: string) {
+    const session = bluetooth.current;
+    if (active.current !== "bluetooth" || status !== "connected" || !session || bleSending || pinging) return false;
+    setBleSending(true);
+    try {
+      await session.sendProgramText(text);
+      if (bluetooth.current !== session || active.current !== "bluetooth") return false;
+      log(`BLE TX · ${JSON.stringify(text)}`, "Success");
+      return true;
+    } catch (error) {
+      if (bluetooth.current === session && active.current === "bluetooth") {
+        log(error instanceof Error ? error.message : "Không gửi được văn bản BLE.", "Error");
+      }
+      return false;
+    } finally {
+      if (bluetooth.current === session) setBleSending(false);
     }
   }
 
@@ -222,6 +251,8 @@ export function useDeviceConnection(board: BoardId, baud: number, log: LogActivi
 
   return {
     usb, transport, connect, disconnect, ping, pinging, roverPhase, runRover, stopRover,
+    bleProgramAvailable, sendBleText, bleSending,
+    bleDeviceName, firmwareUploader: () => bluetooth.current?.firmwareUploader(),
     retryRover: () => { if (roverPhase === "blocked" && bluetooth.current) void prepareRover(bluetooth.current); },
     status: transport === "usb" ? usb.status : status,
     feedback: transport === "usb" ? usb.feedback : feedback,

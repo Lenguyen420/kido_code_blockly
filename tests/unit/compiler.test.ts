@@ -1,7 +1,15 @@
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { CompilerClientError, createBuildSession, createHttpCompilerClient } from "@/services/compiler/browser/compiler-client";
+import { CompilerClientError, createHttpCompilerClient } from "@/services/compiler/browser/compiler-client";
 import { createCompilerService, type CompilerAdapter } from "@/services/compiler/compiler.service";
-import type { BuildEvent, BuildRequest, CompilerClient, FirmwareImage } from "@/types/compiler.types";
+import { readFirmware } from "@/services/compiler/server/firmware.service";
+import { createFirmwareCache } from "@/services/compiler/server/firmware-cache.service";
+import { compilerEnvironment } from "@/services/compiler/server/compiler-environment";
+import { flashCompareChunkSize } from "@/types/compiler.types";
+import type { BuildEvent, BuildRequest, FirmwareImage } from "@/types/compiler.types";
 
 const request = {
   board: "esp32-devkit-v1",
@@ -11,10 +19,45 @@ const request = {
 const firmware: FirmwareImage[] = [{ address: 0x10000, data: "AA==", md5: "0".repeat(32) }];
 
 describe("compiler service", () => {
+  it("includes hashes for partial flashing and pads the final chunk to four bytes", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "kido-firmware-"));
+    try {
+      const first = Buffer.alloc(flashCompareChunkSize, 0x42);
+      first[0] = 0xe9;
+      const paddedLast = Buffer.from([0x20, 0xff, 0xff, 0xff]);
+      const table = Buffer.alloc(32);
+      table.writeUInt16LE(0x50aa);
+      table.writeUInt32LE(0x10000, 4);
+      table.writeUInt32LE(0x100000, 8);
+      await Promise.all([
+        writeFile(join(directory, "app.bin"), Buffer.concat([first, paddedLast.subarray(0, 1)])),
+        writeFile(join(directory, "bootloader.bin"), Buffer.from([0xe9])),
+        writeFile(join(directory, "partitions.bin"), table),
+        writeFile(join(directory, "manifest.json"), JSON.stringify({
+          extra_esptool_args: { chip: "esp32" },
+          flash_files: { "0x1000": "bootloader.bin", "0x8000": "partitions.bin", "0x10000": "app.bin" },
+        })),
+      ]);
+      const images = await readFirmware(directory, "manifest.json", "esp32");
+      const digest = (data: Buffer) => createHash("md5").update(data).digest("hex");
+      expect(images[0].chunkMd5).toBeUndefined();
+      expect(images[2].chunkMd5).toEqual([digest(first), digest(paddedLast)]);
+      expect(images[2].md5).toBe(digest(Buffer.concat([first, paddedLast])));
+      table.writeUInt32LE(0x20000, 4);
+      await writeFile(join(directory, "partitions.bin"), table);
+      await expect(readFirmware(directory, "manifest.json", "esp32")).rejects.toThrow("Địa chỉ application");
+    } finally {
+      await rm(directory, { recursive: true });
+    }
+  });
+
   it("uses the selected adapter and emits structured diagnostics and firmware", async () => {
     const espIdf = vi.fn<CompilerAdapter>();
+    const cacheLine = "Retrieved `.pio\\build\\esp32dev\\mbedtls\\mbedtls\\library\\error.c.o' from cache";
     const platformIo = vi.fn<CompilerAdapter>(async (_source, _target, onLine) => {
+      onLine(cacheLine);
       onLine("main.cpp: warning: test");
+      onLine("error.c:12: error: invalid conversion");
       return firmware;
     });
     const compiler = createCompilerService({ "esp-idf": espIdf, platformio: platformIo });
@@ -22,10 +65,14 @@ describe("compiler service", () => {
     await compiler.start(request, (event) => events.push(event));
     expect(platformIo).toHaveBeenCalledWith(expect.stringContaining("kido_mode<2, GPIO_MODE_OUTPUT>"), "esp32", expect.any(Function));
     expect(espIdf).not.toHaveBeenCalled();
-    expect(events.slice(1)).toEqual([
+    expect(events).toContainEqual({ type: "line", level: "Info", text: cacheLine });
+    expect(events.filter((event) => event.type === "line" && event.level !== "Info" || event.type === "success")).toEqual([
       { type: "line", level: "Warning", text: "main.cpp: warning: test" },
+      { type: "line", level: "Error", text: "error.c:12: error: invalid conversion" },
       { type: "success", firmware },
     ]);
+    expect(events.filter((event) => event.type === "timing").map((event) => event.stage))
+      .toEqual(["Generate Code", "Cache Lookup", "Compile"]);
   });
 
   it("rejects invalid requests, prevents overlapping builds and unlocks after a failure", async () => {
@@ -75,18 +122,31 @@ describe("compiler client", () => {
     await expect(client.build(request, signal, vi.fn())).rejects.toThrow("Không nhận được firmware hoàn chỉnh");
   });
 
-  it("reuses firmware only for the same compiler, board and program", async () => {
-    const build = vi.fn<CompilerClient["build"]>().mockResolvedValue(firmware);
-    const session = createBuildSession({ build });
-    const signal = new AbortController().signal;
-    const log = vi.fn();
-    const onStart = vi.fn();
-    await expect(session.compile(request, signal, log, onStart)).resolves.toEqual(firmware);
-    await expect(session.compile(request, signal, log, onStart)).resolves.toEqual(firmware);
-    expect(build).toHaveBeenCalledTimes(1);
-    expect(onStart).toHaveBeenCalledTimes(1);
-    await expect(session.compile({ ...request, compiler: "esp-idf" }, signal, log, onStart)).resolves.toEqual(firmware);
-    expect(build).toHaveBeenCalledTimes(2);
-    expect(onStart).toHaveBeenCalledTimes(2);
+  it("persists firmware for identical source and invalidates it when libraries or tool metadata change", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "kido-cache-"));
+    try {
+      const root = join(directory, "kido_code_blockly");
+      const config = compilerEnvironment({ PLATFORMIO_CORE_DIR: join(directory, "pio") }, root);
+      const library = join(config.platformIoProject, "lib");
+      const framework = join(config.platformIoCore, "packages", "framework-espidf");
+      await Promise.all([mkdir(library, { recursive: true }), mkdir(framework, { recursive: true })]);
+      const build = vi.fn<CompilerAdapter>().mockResolvedValue(firmware);
+      const controller = () => createCompilerService({ "esp-idf": build, platformio: build }, createFirmwareCache(config));
+      const events: BuildEvent[] = [];
+      const emit = (event: BuildEvent) => events.push(event);
+      await controller().start(request, emit);
+      const startup = request.program.startup.map((statement) => ({ ...statement, blockId: "recreated" }));
+      await controller().start({ ...request, program: { ...request.program, startup } }, emit);
+      expect(build).toHaveBeenCalledTimes(1);
+      expect(events).toContainEqual(expect.objectContaining({ type: "timing", stage: "Cache Lookup", cache: "hit" }));
+      await writeFile(join(library, "config.h"), "#define CHANGED 1");
+      await controller().start(request, emit);
+      await writeFile(join(framework, "package.json"), '{"version":"next"}');
+      await controller().start(request, emit);
+      await controller().start({ ...request, board: "esp32-s3" }, emit);
+      expect(build).toHaveBeenCalledTimes(4);
+    } finally {
+      await rm(directory, { recursive: true });
+    }
   });
 });

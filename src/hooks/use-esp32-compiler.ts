@@ -3,13 +3,16 @@ import type { BoardId } from "@/types/studio";
 import type { Program } from "@/core/ir/program";
 import { compilerLabels, defaultCompiler } from "@/configs/compiler.config";
 import { serialError } from "@/core/connection/web-serial";
-import { createBuildSession, withCompilerLock } from "@/services/compiler/browser/compiler-client";
+import { localCompilerClient, withCompilerLock } from "@/services/compiler/browser/compiler-client";
 import { EspIdfBootloaderError, FirmwareDevice } from "@/services/device/firmware-device.service";
-import type { BuildRequest, Esp32Compiler } from "@/types/compiler.types";
+import type { BuildRequest, Esp32Compiler, FirmwareImage } from "@/types/compiler.types";
+import type { BleOtaOptions } from "@/core/connection/ble-ota";
 import type { FlashProgress, LogActivity } from "@/types/activity";
 
 type Operation = "connect" | "flash";
 const compilerPreference = "kido.esp32-compiler";
+const secondsFormat = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
+type BluetoothUpload = (firmware: FirmwareImage[], options: BleOtaOptions) => Promise<void>;
 
 function initialCompiler(): Esp32Compiler {
   try {
@@ -29,7 +32,7 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
   const port = useRef<SerialPort | null>(null);
   const device = useRef<FirmwareDevice | null>(null);
   const active = useRef<AbortController | null>(null);
-  const [builds] = useState(createBuildSession);
+  const bluetoothFlash = useRef(false);
 
   useEffect(() => {
     if (board !== "yolobit-rover") logInfo(`Trình biên dịch: ${compilerLabels[compiler]}`);
@@ -57,7 +60,7 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
   useEffect(() => {
     if (!connected) return;
     const lost = () => {
-      if (busy === "flash") active.current?.abort();
+      if (!bluetoothFlash.current) active.current?.abort();
       port.current = null;
       setConnected(null);
       setRetry(false);
@@ -65,7 +68,7 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
     };
     connected.addEventListener("disconnect", lost);
     return () => connected.removeEventListener("disconnect", lost);
-  }, [busy, connected, log]);
+  }, [connected, log]);
 
   useEffect(() => () => { active.current?.abort(); }, []);
 
@@ -74,6 +77,31 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
     setRetry(false);
     setCompiler(next);
     try { localStorage.setItem(compilerPreference, next); } catch {}
+  }
+
+  async function choosePort(session: FirmwareDevice, signal: AbortSignal) {
+    const selected = await session.choosePort();
+    signal.throwIfAborted();
+    port.current = selected;
+    setConnected(selected);
+    return selected;
+  }
+
+  async function connect() {
+    const session = device.current;
+    if (active.current || port.current || board === "yolobit-rover" || !session) return;
+    const operation = new AbortController();
+    active.current = operation;
+    setBusy("connect");
+    try {
+      await choosePort(session, operation.signal);
+      log("Đã chọn cổng USB nạp firmware.", "Success");
+    } catch (error) {
+      if (!operation.signal.aborted) log(serialError(error), "Error");
+    } finally {
+      active.current = null;
+      setBusy(undefined);
+    }
   }
 
   async function disconnect() {
@@ -93,14 +121,18 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
   }
 
   async function toggleMonitor() {
-    const selected = port.current;
     const session = device.current;
-    if (!selected || !session || active.current) return;
-    active.current = new AbortController();
+    if (!session || active.current) return;
+    const operation = new AbortController();
+    active.current = operation;
     setBusy("connect");
     try {
       if (monitoring) await session.closeMonitor();
-      else await session.openMonitor(selected);
+      else {
+        const selected = port.current ?? await session.choosePort();
+        operation.signal.throwIfAborted();
+        await session.openMonitor(selected);
+      }
     } catch (error) {
       log(serialError(error), "Error");
     } finally {
@@ -109,63 +141,107 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
     }
   }
 
-  async function flash(program: () => Program) {
+  async function flash(program: () => Program, uploadBluetooth?: BluetoothUpload) {
     const session = device.current;
     if (active.current || board === "yolobit-rover" || !session) return;
+    const started = performance.now();
     const operation = new AbortController();
     active.current = operation;
+    bluetoothFlash.current = !!uploadBluetooth;
     setBusy("flash");
     setRetry(false);
+    const timing = (stage: string, ms: number, note = "") => {
+      const duration = ms < 1000 && stage !== "Total Time"
+        ? `${secondsFormat.format(ms)} ms`
+        : `${secondsFormat.format(ms / 1000)} giây`;
+      logInfo(`${stage} · ${duration}${note ? " · " + note : ""}`);
+    };
     const snapshot = (): BuildRequest => ({ board, compiler, program: program() });
     let attemptedFlash = false;
+    let closePairingLog: (() => Promise<void>) | undefined;
     try {
+      const generated = performance.now();
       const request = snapshot();
+      timing("Blockly", performance.now() - generated);
       const key = JSON.stringify(request);
-      const selected = port.current ?? await session.choosePort();
+      const selected = uploadBluetooth ? undefined : port.current ?? await choosePort(session, operation.signal);
       await withCompilerLock(async () => {
-        const firmware = await builds.compile(request, operation.signal, ({ text, level }) => log(text, level),
-          () => logInfo(`Đang biên dịch bằng ${compilerLabels[compiler]}…`));
-        await session.closeMonitor();
         const assertCurrentProgram = () => {
           if (JSON.stringify(snapshot()) !== key) {
             throw new Error("Blockly đã thay đổi. Bấm Nạp chương trình để tạo firmware mới.");
           }
         };
         assertCurrentProgram();
-        if (connected && port.current !== selected) throw new Error("Cổng USB đã ngắt trước khi nạp.");
         operation.signal.throwIfAborted();
-        port.current = selected;
-        setConnected(selected);
+        const signal = operation.signal;
+        const firmware = await localCompilerClient.build(request, signal, ({ text, level }) => log(text, level), (event) => {
+          timing(event.stage, event.ms, event.cache === "hit" ? "dùng lại firmware" : event.cache === "miss" ? "chưa có firmware" : "");
+          if (event.stage === "Cache Lookup" && event.cache !== "hit") logInfo(`Đang biên dịch bằng ${compilerLabels[compiler]}…`);
+        });
+        signal.throwIfAborted();
+        assertCurrentProgram();
+        if (uploadBluetooth) {
+          await uploadBluetooth(firmware, {
+            signal, timing, log: logInfo,
+            progress: (percent) => setProgress({ percent, time: new Date() }),
+            async openPairingLog(pairingSignal) {
+              await closePairingLog?.();
+              closePairingLog = await session.watchPairingCode((code) => {
+                logInfo(`Mã ghép đôi Bluetooth: ${code}`);
+              }, pairingSignal);
+              return !!closePairingLog;
+            },
+            async readUsbOtaKey(pairingSignal) {
+              const authorization = await session.readOtaKey(pairingSignal);
+              closePairingLog = authorization?.close;
+              return authorization?.key;
+            },
+          });
+          log("100% · ESP32 đã khởi động lại và xác nhận đang chạy firmware mới qua Bluetooth.", "Success");
+          return;
+        }
+        if (!selected) throw new Error("Chưa chọn cổng USB.");
         attemptedFlash = true;
-        await session.flash(selected, board, firmware, undefined, (percent) => {
-          if (percent === 0) logInfo("Đang nạp firmware qua USB…");
+        const written = await session.flash(selected, board, firmware, undefined, (percent) => {
           setProgress({ percent, time: new Date() });
         }, {
-          signal: operation.signal,
+          signal,
           waiting(seconds) {
-            const notice = `Đang chờ bootloader (${seconds} giây). Giữ BOOT, bấm rồi thả EN/RST, sau đó thả BOOT. Kido sẽ tự tiếp tục.`;
+            const instructions = "Giữ BOOT, bấm rồi thả EN/RST, sau đó thả BOOT.";
+            const notice = `Đang chờ bootloader (tối đa ${seconds} giây). ${instructions}`;
             setBootNotice(notice);
             log(notice, "Warning");
           },
-          beforeSync() {
+          ready() {
             setBootNotice("");
-            assertCurrentProgram();
+            logInfo("Đã nhận phản hồi bootloader từ ESP32.");
           },
+          beforeWrite: assertCurrentProgram,
+          speed(baud, bytes) {
+            logInfo(`Đang nạp firmware qua USB ở ${baud} baud · ${secondsFormat.format(bytes / 1024)} KiB trước khi nén.`);
+          },
+          fallback(baud, next) {
+            log(`Đường truyền ở ${baud} baud mất phản hồi. Đang thử lại ở ${next} baud.`, "Warning");
+          },
+          timing,
         });
-        log("100% · Đã nạp và xác minh firmware.", "Success");
+        log(written ? "100% · Đã nạp và xác minh firmware." : "Firmware trên bo đã khớp với chương trình hiện tại.", "Success");
       });
     } catch (error) {
       if (!operation.signal.aborted) {
         setRetry(attemptedFlash && !!port.current && error instanceof EspIdfBootloaderError);
-        log(serialError(error), "Error");
+        log(uploadBluetooth ? error instanceof Error ? error.message : "Không thể nạp firmware qua Bluetooth." : serialError(error), "Error");
       }
     } finally {
+      await closePairingLog?.();
+      timing("Total Time", performance.now() - started);
       active.current = null;
+      bluetoothFlash.current = false;
       setBusy(undefined);
       setBootNotice("");
       setProgress(undefined);
     }
   }
 
-  return { compiler, select, connected: !!connected, disconnect, busy, bootNotice, progress, flash, retry, monitoring, toggleMonitor };
+  return { compiler, select, connected: !!connected, connect, disconnect, busy, bootNotice, progress, flash, retry, monitoring, toggleMonitor };
 }

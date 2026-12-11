@@ -33,6 +33,8 @@ export async function runProgram(input: unknown, runtime: Runtime) {
   function expression(node: Expr): ChannelValue {
     switch (node.kind) {
       case "number": case "boolean": case "text": return node.value;
+      case "bleConnected": return false;
+      case "bleMessage": return "";
       case "roverDistance": case "roverLine": case "roverLineValue": case "roverLinePattern": case "roverIrReceived":
         return rover.read(node);
       case "light": return runtime.light();
@@ -103,6 +105,10 @@ export async function runProgram(input: unknown, runtime: Runtime) {
         case "wifi":
           if (logCount++ < 30) runtime.log("Wi-Fi mẫu: đã bật.");
           break;
+        case "bleStart":
+          if (logCount++ < 30) runtime.log("Bluetooth LE cần chạy chương trình trên bo ESP32.");
+          break;
+        case "bleSend": case "bleReceive": break;
         case "publish":
           if (logCount++ < 30) runtime.log("IoT mẫu " + node.channel + ": " + expression(node.value));
           break;

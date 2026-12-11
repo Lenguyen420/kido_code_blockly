@@ -1,5 +1,8 @@
 import { expect, it } from "vitest";
-import { BleResponse, encodeBleMessage, kidoBle, verifyBlePong } from "@/core/connection/ble-protocol";
+import { createCipheriv, createHmac } from "node:crypto";
+import { BleResponse, encodeBleMessage, kidoBle, readBlePairingCodes, verifyBlePong } from "@/core/connection/ble-protocol";
+import { hasOtaCrc, otaCommand, otaSectorFrames, otaSectorSize } from "@/core/connection/ble-ota-protocol";
+import { createOtaCipher, encryptOtaSector, signOtaBoot, signOtaImage } from "@/core/connection/ble-ota-authorization";
 
 it("matches the v1 wire format and reassembles only the matching ID", () => {
   const ping = Uint8Array.from({ length: 16 }, (_, index) => index);
@@ -22,4 +25,56 @@ it("rejects out-of-order chunks, an unsupported version and oversized messages",
   first[0] = 2;
   expect(() => new BleResponse(1).accept(new DataView(first.buffer))).toThrow(/Sai phiên bản/);
   expect(() => encodeBleMessage(kidoBle.ping, 1, new Uint8Array(257))).toThrow(/vượt giới hạn/);
+});
+
+it("uses the standard CRC-16/XMODEM check value and rejects a changed byte", () => {
+  const frame = otaCommand(new TextEncoder().encode("123456789"));
+  const view = new DataView(frame.buffer);
+  expect(view.getUint16(9, true)).toBe(0x31c3);
+  expect(hasOtaCrc(view)).toBe(true);
+  frame[0] ^= 1;
+  expect(hasOtaCrc(view)).toBe(false);
+});
+
+it("extracts six-digit pairing codes even when the serial line arrives in fragments", () => {
+  const codes: string[] = [];
+  const read = readBlePairingCodes((code) => codes.push(code));
+  read("I (120) kido_ble: Mã ghép ");
+  read("đôi Bluetooth: 001");
+  expect(codes).toEqual([]);
+  read("234\r\nI (125) app: Mã ghép đôi Bluetooth: 222222\r\n");
+  expect(codes).toEqual(["001234"]);
+});
+
+it("authenticates the OTA image and boot confirmation in separate HMAC formats", async () => {
+  const secret = Uint8Array.from({ length: 32 }, (_, index) => index + 1);
+  const key = await crypto.subtle.importKey("raw", secret, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const nonce = new Uint8Array(16).fill(9);
+  const digest = new Uint8Array(32).fill(7);
+  const request = Uint8Array.of(0x34, 0x12, 0, 0, 1);
+  const checksum = createHmac("sha256", secret).update(nonce).update(request).update(digest).digest().subarray(0, 16);
+  expect(Buffer.from(await signOtaImage(key, nonce, request, digest))).toEqual(checksum);
+  const hash = digest.slice(0, 16);
+  const boot = createHmac("sha256", secret).update(nonce).update(Uint8Array.of(2, 1)).update(hash).digest().subarray(0, 16);
+  expect(Buffer.from(await signOtaBoot(key, nonce, { state: 2, slot: 1, hash }))).toEqual(boot);
+  expect(boot).not.toEqual(checksum);
+  const derived = createHmac("sha256", secret).update(nonce).update("KIDO-OTA-AES-GCM").digest().subarray(0, 16);
+  const iv = Buffer.alloc(12);
+  iv.writeUInt32LE(3, 8);
+  const cipher = createCipheriv("aes-128-gcm", derived, iv);
+  const encrypted = Buffer.concat([cipher.update(digest), cipher.final(), cipher.getAuthTag()]);
+  expect(Buffer.from(await encryptOtaSector(await createOtaCipher(key, nonce), 3, digest))).toEqual(encrypted);
+});
+
+it.each([20, 244])("keeps an encrypted OTA sector within packet and sequence limits at %i bytes", (packet) => {
+  const sector = Uint8Array.from({ length: otaSectorSize + 16 }, (_, index) => index);
+  const { frames, end } = otaSectorFrames(0x12, sector, packet);
+  expect(frames.length).toBeLessThan(255);
+  for (const [sequence, frame] of frames.entries()) {
+    expect(frame.length).toBeLessThanOrEqual(packet);
+    expect([...frame.subarray(0, 3)]).toEqual([0x12, 0, sequence]);
+  }
+  expect(Buffer.concat(frames.map((frame) => frame.subarray(3)))).toEqual(Buffer.from(sector));
+  expect([...end.subarray(0, 3)]).toEqual([0x12, 0, 0xff]);
+  expect(end.subarray(3)).toEqual(otaCommand(sector).subarray(sector.length));
 });

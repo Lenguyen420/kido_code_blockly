@@ -6,7 +6,7 @@ import type { BoardId } from "@/types/studio";
 import type { BlockGroup } from "./theme";
 import type { ExtensionId } from "@/core/extensions/catalog";
 import { extensionToolbox, managedBlockDefinitions } from "@/core/extensions/manager";
-import { booleanShadow as truth, numberShadow as numeric, sharedBlocks, toolboxBlock as block, toolboxCategory as category } from "./toolbox-items";
+import { booleanShadow as truth, numberShadow as numeric, textShadow, sharedBlocks, toolboxBlock as block, toolboxCategory as category } from "./toolbox-items";
 import { RoverColorField } from "./rover-color-field";
 
 const pin = { type: "field_number", name: "PIN", value: 2, min: 0, max: 48, precision: 1 };
@@ -56,12 +56,17 @@ export function registerBlocks() {
     statement("kido_servo", "servo GPIO %1 góc %2", [pin, value("VALUE", "Number")], "signals"),
     statement("kido_motor", "động cơ GPIO %1 và GPIO %2 tốc độ %3 (%)", [pin, { ...pin, name: "REVERSE", value: 4 }, value("VALUE", "Number")], "drive"),
     statement("kido_wifi", "bật Wi-Fi mẫu", [], "network"),
+    statement("kido_ble_start", "bật trao đổi Bluetooth LE", [], "network"),
+    statement("kido_ble_send", "gửi văn bản BLE %1", [value("TEXT", "String")], "network"),
+    { ...statement("kido_ble_receive", "nếu có tin nhắn BLE %1", [body("BODY")], "network"), inputsInline: false },
+    expression("kido_ble_message", "văn bản BLE nhận được", [], "String", "network"),
+    expression("kido_ble_connected", "BLE sẵn sàng trao đổi?", [], "Boolean", "network"),
     statement("kido_publish", "gửi IoT mẫu tới %1 giá trị %2", [{ type: "field_input", name: "CHANNEL", text: "V1" }, value("VALUE")], "network"),
   ]);
   initialized = true;
 }
 
-export function toolbox(extensions: readonly ExtensionId[], board: BoardId): Blockly.utils.toolbox.ToolboxDefinition {
+export function toolbox(extensions: readonly ExtensionId[], board: BoardId): Blockly.utils.toolbox.ToolboxInfo {
   const extra = extensionToolbox(extensions, board);
   return { kind: "categoryToolbox", contents: [
     category("Chương trình", "program", [block("kido_start"), block("kido_delay", { MS: numeric(500) }), block("kido_wait_seconds", { SECONDS: numeric(1) })]),
@@ -72,6 +77,10 @@ export function toolbox(extensions: readonly ExtensionId[], board: BoardId): Blo
     category("Biến", "variables", [block("kido_set", { VALUE: numeric(0) }), block("kido_change", { VALUE: numeric(1) }), block("kido_variable")]),
     category("Đầu vào", "input", [block("kido_sensor")]),
     category("GPIO và LED", "gpio", [block("kido_gpio_mode"), block("kido_gpio_write", { VALUE: truth() }), block("kido_gpio_read"), block("kido_led", { VALUE: truth() }), block("kido_led_toggle")]),
+    ...(board === "yolobit-rover" ? [] : [category("Bluetooth LE", "network", [
+      block("kido_ble_start"), block("kido_ble_connected"), block("kido_ble_receive"), block("kido_ble_message"),
+      block("kido_ble_send", { TEXT: textShadow("Xin chào") }),
+    ])]),
     ...extra,
   ] };
 }

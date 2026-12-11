@@ -7,6 +7,7 @@ const supported = new Set([
   "kido_variable", "kido_number", "kido_boolean", "kido_text", "kido_math", "kido_compare",
   "kido_gpio_mode", "kido_gpio_write", "kido_gpio_read", "kido_led", "kido_sensor",
   "kido_pwm", "kido_servo", "kido_motor", "kido_wifi", "kido_publish",
+  "kido_ble_start", "kido_ble_send", "kido_ble_receive", "kido_ble_message", "kido_ble_connected",
   "kido_wait_seconds", "kido_change", "kido_led_toggle", "kido_abs", "kido_minmax", "kido_logic", "kido_not",
   ...standardBlockTypes,
   ...roverBlockDefinitions.map(({ type }) => type),

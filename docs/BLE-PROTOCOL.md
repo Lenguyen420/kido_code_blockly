@@ -2,7 +2,7 @@
 
 ## GATT và định dạng gói
 
-Thiết bị quảng cáo `KIDO-ESP32`. Gói advertising chứa UUID service và scan response chứa tên đầy đủ.
+Thiết bị quảng cáo tên riêng `KIDO-ESP32-<12 chữ số hex>` theo địa chỉ Bluetooth của bo. Gói advertising chứa UUID service và scan response chứa tên đầy đủ. Firmware cũ vẫn có thể quảng cáo `KIDO-ESP32`.
 
 | GATT | UUID | Thuộc tính |
 | --- | --- | --- |
@@ -34,11 +34,7 @@ Website chỉ hiện **Đã kết nối** sau khi xác minh phiên bản, ID, no
 
 ### Cấu hình và phạm vi bảo mật
 
-ESP-IDF và PlatformIO dùng cùng nguồn firmware NimBLE. Firmware đời đầu dùng `WRITE_ENC | WRITE_AUTHEN`, bật MITM, báo khả năng `DisplayOnly` và tạo mã sáu số. Khi trình duyệt ghi PING, hệ điều hành cần ghép đôi với thuộc tính được bảo vệ và có thể mở hộp nhập mã. Bản Just Works bỏ MITM và mã nhập tay, nhưng `WRITE_ENC` vẫn buộc thiết lập mã hóa lúc ghi RX, nên thao tác đó vẫn có thể kích hoạt ghép đôi.
-
-Luồng hiện tại dùng GATT trực tiếp cho PING/PONG. RX chỉ có quyền `WRITE`, TX chỉ có `NOTIFY`, characteristic khả năng chỉ có `READ`. Firmware giữ cấu hình Security Manager với Secure Connections, IO `NoInputNoOutput`, MITM tắt và bonding tắt. Firmware và website không yêu cầu ghép đôi trước khi trao đổi PING/PONG.
-
-PING/PONG trao đổi nonce ngẫu nhiên và mã loại bo. Nó xác minh phản hồi của phiên kết nối và profile, không chứng thực danh tính hay bảo mật dữ liệu ứng dụng. Firmware từ chối opcode ngoài PING. Ghi firmware vẫn qua USB và vẫn kiểm tra chip, dung lượng flash, checksum. Các lệnh có tác động hoặc cập nhật BLE sau này cần cơ chế xác thực riêng.
+ESP-IDF và PlatformIO dùng chung runtime NimBLE. PING/PONG chạy trực tiếp qua GATT và xác minh nonce cùng loại bo. OTA dùng BLE Secure Connections Just Works để mã hóa đường truyền. Hệ điều hành và bo có thể giữ bond để nối lại, còn quyền ghi flash cần xác nhận vật lý bằng BOOT trên mỗi phiên. Just Works tự nó không xác thực chống giả mạo trung gian. Kênh trao đổi văn bản giữ chính sách ghép đôi xác thực riêng.
 
 Chạy trang trực tiếp trên Chrome hoặc Edge qua `localhost` hoặc HTTPS. Trình duyệt gọi bộ chọn Bluetooth từ thao tác bấm nút. Vercel cung cấp HTTPS cho trang, còn kết nối GATT diễn ra trên máy người dùng.
 
@@ -49,8 +45,6 @@ Chạy trang trực tiếp trên Chrome hoặc Edge qua `localhost` hoặc HTTPS
 3. Dùng Chrome hoặc Edge có Web Bluetooth trên HTTPS hoặc localhost. Tạo dự án đúng profile rồi chọn **Kết nối thiết bị → Bluetooth → KIDO-ESP32**.
 4. Kiểm tra **Đã nhận PONG** trong **Nhật ký hoạt động** và dòng `PING/PONG` trên console. Bấm **Gửi PING**, ngắt kết nối rồi chọn lại cùng bo để kiểm tra nối lại.
 
-Phạm vi bản này dừng ở PING/PONG. Lệnh GPIO, Run/Stop và chạy IR qua BLE thuộc E05–E07.
-
 ## USB cho firmware KIDO-ESP32
 
 Cùng firmware trả lời qua UART0 ở 115200 baud, 8N1. Dùng cổng USB nối với cầu USB–UART của bo, chẳng hạn CH340. Trong trình lập trình, chọn **Kết nối thiết bị → USB KIDO-ESP32**, sau đó chọn đúng cổng. Chọn **USB MicroPython** để chạy khối trên bo đã cài MicroPython.
@@ -59,20 +53,91 @@ Web gửi một dòng `KIDO/1 PING <nonce>`, với nonce gồm 32 ký tự hex v
 
 Có thể dùng `idf.py -p COMx monitor` để đối chiếu PING/PONG khi thử Bluetooth. Đóng monitor trước khi kết nối lại USB trên web.
 
+## Nạp chương trình qua Bluetooth OTA
+
+1. Nếu bo đã có OTA v2, ưu tiên nạp bản mới qua Bluetooth bằng trình biên dịch tương ứng với bootloader đang chạy. Kido dùng quyền đã cấp hoặc quy trình ghép đôi của firmware cũ cho lượt chuyển đổi. Với bo chưa có OTA tương thích, cài firmware nền qua USB một lần theo mục bên dưới.
+2. Cấp nguồn cho ESP32, rồi chọn **Kết nối thiết bị → Bluetooth** và đúng tên riêng của bo. Bấm **Nạp chương trình** bằng Chrome hoặc Edge trên Windows, hoặc Chrome hỗ trợ Web Bluetooth trên Android.
+3. Khi **Nhật ký hoạt động** báo chờ quyền OTA, giữ **BOOT** khoảng 2 giây rồi thả trong lúc bo đang chạy. Cửa sổ chờ là 45 giây. Không bấm **EN/RST** lúc này. Nếu hệ điều hành hiện hộp đồng ý kết nối Bluetooth, xác nhận hộp đó. Phiên OTA dùng Just Works nên không yêu cầu nhập PIN.
+4. Chờ **100% · ESP32 đã khởi động lại và xác nhận đang chạy firmware mới qua Bluetooth**. Sau khi đổi trình duyệt, xóa dữ liệu trang hoặc chuyển sang máy khác, chọn lại bo và xác nhận nút BOOT như thường.
+
+Chỉ một thiết bị có thể kết nối với mỗi bo cùng lúc. Quyền sau khi xác nhận hết hạn sau 15 giây nếu chưa bắt đầu ghi. Phiên đang ghi bị hủy khi mất kết nối, bất động 20 giây hoặc quá 10 phút. Dành riêng chân BOOT khi cần nạp Bluetooth. Bo từ chối mở quyền nếu chương trình đang cấu hình chân này làm đầu ra.
+
+### Dùng tablet cùng máy biên dịch Windows
+
+Web Bluetooth trên tablet cần trang HTTPS có chứng chỉ được tablet tin cậy. Kido dùng lại máy biên dịch Windows và API local hiện có. Trên mạng nội bộ tin cậy, chạy máy chủ với IP LAN của máy Windows và chứng chỉ có SAN khớp đúng IP đó.
+
+```powershell
+npm run dev:esp32 -- --lan https://192.168.1.20:3000 --key C:\certs\kido-key.pem --cert C:\certs\kido-cert.pem
+```
+
+Mở đúng địa chỉ HTTPS trên tablet, rồi chọn bo Bluetooth. Cấu hình này là tùy chọn. Lệnh `npm run dev:esp32` vẫn mở máy chủ localhost như trước.
+
+Nạp qua Bluetooth dùng dịch vụ GATT `7da10021-4db8-4662-b149-2f6bec462f7e`. Runtime luôn được liên kết vào firmware từ cả hai trình biên dịch. Dịch vụ browser chỉ gửi application `.bin`. ESP32 ghi vào slot OTA không chạy, xác minh CRC16 từng sector, SHA-256 toàn ảnh và định dạng ESP-IDF trước khi chọn slot mới. Nhật ký ghi riêng thời gian sinh mã, build, kết nối GATT, kết nối OTA, truyền, xác minh và khởi động lại.
+
+Nếu kết nối mất giữa chừng, firmware hủy phiên ghi dở. Kết nối lại và bấm **Nạp chương trình** để truyền lại từ đầu. ESP32 xác nhận slot mới sau khi runtime và quảng bá BLE sẵn sàng. Nếu kiểm tra khởi động thất bại và slot trước còn hợp lệ, bootloader có thể quay về slot đó. Nếu trình duyệt không kết nối lại được sau reboot, Kido báo chưa xác nhận. Nếu cả hai slot không còn chạy được, nạp lại firmware nền qua USB.
+
+ESP-IDF và PlatformIO hiện dùng hai phiên bản ESP-IDF chính khác nhau. Khi đổi trình biên dịch, hãy nạp USB một lần để đồng bộ bootloader với application mới. [Tài liệu về tương thích bootloader](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/bootloader.html#bootloader-compatibility)
+
+OTA v2 áp dụng cơ chế sector 4 KiB, số thứ tự gói và CRC-16/XMODEM của mẫu Espressif trên các UUID Kido. Web Bluetooth đọc ACK sau mỗi sector. Các trường nhiều byte dùng little-endian. Bo công bố kích thước gói theo ATT MTU đã thương lượng, tối đa 244 byte. Khi đặc tính hỗ trợ, trình duyệt dùng Write Without Response xen kẽ các lần ghi có phản hồi. Sau NACK hoặc timeout, Kido đọc offset đã lưu và thử lại sector tối đa hai lần bằng Write With Response.
+
+| UUID bắt đầu bằng | Thao tác | Dữ liệu |
+| --- | --- | --- |
+| `7da10022` | Ghi trong phiên được cấp quyền | `01` + kích thước application (4 byte) + mã bo (1 byte) để bắt đầu. `02` và `03` gửi hai nửa SHA-256, mỗi nửa 16 byte. `04` xác minh, `05` kích hoạt, `06` hủy. Mỗi lệnh kết thúc bằng CRC16. |
+| `7da10023` | Ghi trong phiên được cấp quyền | Chỉ số sector (2 byte), số thứ tự gói (1 byte) và payload. Gói `0xff` kết thúc sector, mang CRC16 của payload sector. Bo cập nhật ACK sau khi kiểm tra và ghi sector. |
+| `7da10024` | Đọc ACK | Phiên bản (1 byte), trạng thái (1 byte), giới hạn gói (2 byte), số byte đã ghi (4 byte), dung lượng slot (4 byte), cờ mã hóa (1 byte), phiên bản chính của bootloader (1 byte), chỉ số slot đích (1 byte) và CRC16 (2 byte). |
+| `7da10025` | Đọc qua liên kết đã mã hóa | Phiên bản (1 byte), trạng thái kiểm tra ảnh khi boot (1 byte), chỉ số slot đang chạy (1 byte), 16 byte đầu của SHA-256 ELF trong descriptor ứng dụng. |
+| `7da10028` | Ghi và đọc | Ghi `01` để yêu cầu xác nhận BOOT, `00` để hủy yêu cầu, `02` để mã hóa kết nối đọc xác nhận sau reboot. Đọc một byte gồm chờ BOOT `01`, đang mã hóa `02`, đã cấp quyền `03`, hết hạn `04`, hoặc không khả dụng `05`. |
+
+Các đặc tính `7da10026` và `7da10027` thuộc luồng khóa trên firmware cũ. Trình duyệt còn đọc được khóa đã lưu để hỗ trợ một lượt chuyển đổi OTA. Lượt nạp sau khi chuyển sang cấp quyền theo phiên chỉ dùng đặc tính `7da10028`.
+
+Tham khảo [mẫu BLE OTA Espressif](https://github.com/espressif/esp-iot-solution/blob/master/examples/bluetooth/ble_ota/README.md), [NimBLE ESP-IDF 5.5.4](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32/api-reference/bluetooth/nimble/index.html) và [API OTA và rollback ESP-IDF 5.5.4](https://docs.espressif.com/projects/esp-idf/en/v5.5.4/esp32/api-reference/system/ota.html).
+
+Để nghiệm thu trên bo thật, lặp lại quy trình USB rồi BLE với từng trình biên dịch. Sửa khối và nạp BLE hai lần liên tiếp. Thử ngắt nguồn hoặc ngắt Bluetooth khi đang truyền và kiểm tra ứng dụng cũ vẫn khởi động. Với firmware sai dòng chip hoặc sai phiên bản bootloader, kiểm tra Kido từ chối và bo vẫn chạy bản trước. Dùng nhật ký UART và xác nhận GATT sau khởi động để đối chiếu.
+
 ## Lưu chương trình Blockly vào flash qua USB
+
+### Trao đổi văn bản bằng khối Bluetooth LE
+
+1. Tạo dự án ESP32 DevKit V1, ESP32-S3 hoặc ESP32-C3. Trong nhóm **Bluetooth LE**, đặt **bật trao đổi Bluetooth LE** vào **khi bắt đầu**.
+2. Đặt **nếu có tin nhắn BLE** vào **lặp mãi**. Bên trong, có thể so sánh **văn bản BLE nhận được** với `ON` để bật GPIO26 trên ESP32 DevKit V1, hoặc dùng **gửi văn bản BLE** để trả về trạng thái. Nhánh nhận đọc tối đa một tin đang chờ trong mỗi lượt vòng lặp.
+3. Bấm **Nạp chương trình** qua USB bằng ESP-IDF hoặc PlatformIO. Chương trình tự chạy khi ESP32 khởi động lại.
+4. Nếu thanh công cụ vẫn hiện **Đã chọn cổng USB nạp**, bấm nút đó để bỏ chọn cổng. Mở Serial Monitor bên ngoài ở 115200 baud. Trên Chrome hoặc Edge dùng **Kết nối thiết bị → Bluetooth** và chọn `KIDO-ESP32`.
+5. Khi hệ điều hành hỏi mã ghép đôi, đọc mã sáu chữ số mới nhất từ Serial Monitor và nhập vào hộp thoại hệ điều hành. Sau đó nhập văn bản vào **Nhật ký hoạt động** và bấm **Gửi BLE**. Mỗi tin giới hạn 20 byte UTF-8.
+
+GATT service chương trình có UUID `7da10011-4db8-4662-b149-2f6bec462f7e`. Kênh ghi có UUID `7da10012-4db8-4662-b149-2f6bec462f7e` và yêu cầu link đã mã hóa, xác thực bằng mã ghép đôi. Kênh Notify có UUID `7da10013-4db8-4662-b149-2f6bec462f7e`. Khi đọc kênh Notify, một byte cho biết chương trình đã bật trao đổi hay chưa. Chương trình chỉ trao đổi sau khi bật bằng khối lệnh, thiết bị đã ghép đôi và đăng ký Notify. BLE lưu tối đa bốn tin nhận đang chờ. Bo lưu khóa ghép đôi trong NVS.
+
+Dịch vụ PING/PONG vẫn dùng UUID cũ để nhận diện bo. ESP32 tiếp tục chạy firmware đã nạp khi trình duyệt ngắt kết nối. Trong mô phỏng, trạng thái BLE luôn chưa sẵn sàng và trình chạy sẽ nhắc dùng bo thật khi gặp khối bật BLE.
+
+### Quy trình nạp qua USB
 
 Trên Windows, mở PowerShell trong thư mục dự án và chạy `npm run dev:esp32`. Nếu đang chạy `npm run dev` ở cùng cổng, dừng phiên đó trước. Mở Kido trên `http://localhost:3000` để tiếp tục dùng các dự án đã lưu trên địa chỉ này.
 
 1. Mở dự án ESP32, kéo thả hoặc sửa các khối cần chạy.
 2. Chọn **ESP-IDF 5.5.4** hoặc **PlatformIO (PIO Home)** trong **Trình biên dịch**.
-3. Bấm **Nạp chương trình** trên Chrome hoặc Edge rồi chọn cổng của bo nếu được hỏi. Kido tự biên dịch nếu cần. Với cả ESP-IDF và PlatformIO, đợi nhật ký hiện **Đang chờ bootloader**, giữ **BOOT**, bấm rồi thả **EN/RST**, sau đó thả **BOOT**. Kido mở cổng và chờ 15 giây cho thao tác này, rồi kết nối bootloader, ghi và xác minh dữ liệu flash trước khi khởi động lại bo.
-4. **Nhật ký hoạt động** hiển thị phần trăm khi ghi flash và báo thành công ở 100% sau khi xác minh. Chương trình tự chạy khi bo khởi động lại. Để xem dữ liệu Serial thông thường, có thể mở Serial Monitor bên ngoài ở 115200 baud sau khi giải phóng cổng USB trong Kido.
+3. Trên Chrome hoặc Edge, chọn cổng của bo qua **Kết nối thiết bị → Chọn cổng USB để nạp**, rồi bấm **Nạp chương trình**. Bạn cũng có thể bấm **Nạp chương trình** trước và chọn cổng khi trình duyệt hỏi. Khi firmware sẵn sàng, Kido mở cổng, thử đưa bo vào bootloader qua DTR/RTS và chuyển sang thao tác tay nếu cần. Khi nhật ký hiện **Đang chờ bootloader**, giữ **BOOT**, bấm rồi thả **EN/RST**, sau đó thả **BOOT**.
+4. Kido đồng bộ và so sánh các ảnh flash ở 115200 baud. Với BOOT thủ công, Kido ghi ở 115200 baud để giữ nguyên kết nối. Với bo tự reset được, Kido thử tốc độ cao và giảm baud nếu đường truyền mất ổn định. Các ảnh bootloader và bảng phân vùng đã khớp được bỏ qua. Kido chỉ ghi các vùng application đã thay đổi, rồi xác minh lại toàn bộ ảnh đã cập nhật. Serial Monitor dùng 115200 baud.
+
+ESP-IDF giữ thư mục `firmware/esp32/build/studio-<target>`, dùng Ninja cho các lượt build tăng dần và bật ccache nếu tìm thấy công cụ. PlatformIO giữ `.pio/build` và dùng thêm thư mục cache object `.pio/kido-object-cache` của dự án PlatformIO. Cache firmware dùng chung cho các lượt nạp local nằm ở `firmware/esp32/build/firmware-cache-v1`.
 
 Với ESP32, nút BOOT giữ GPIO0 ở mức thấp khi bo khởi động lại. Bấm EN/RST trong lúc giữ BOOT để ROM vào chế độ nạp. [Tài liệu Espressif về bootloader](https://docs.espressif.com/projects/esptool/en/latest/esp32/advanced-topics/boot-mode-selection.html)
 
 Nếu nhật ký báo **0x13**, ESP32 đã khởi động từ flash. Tắt nguồn ngoài và, nếu bo tháo được, thử cắm USB trực tiếp vào riêng bo ESP32 để kiểm tra ảnh hưởng của mạch đế. Nếu vẫn gặp 0x13, kiểm tra mạch tự reset và mức GPIO0 khi nhả EN.
 
 Nếu bỏ lỡ thời gian chờ hoặc bo vẫn khởi động từ flash, bấm **Nạp lại với nút BOOT** để mở lại lượt chờ. Nếu đã sửa khối, đợi build hoàn tất trước khi thao tác BOOT.
+
+### Đo hiệu năng luồng nạp
+
+Các lượt đo dưới đây dùng toolchain đã cài trên Windows, profile ESP32 DevKit V1 và chương trình ghi GPIO26. Lượt sửa một khối đổi giá trị chờ từ 471 thành 479 ms. Lượt build đầu dùng thư mục build mới. Các số thời gian này kết thúc khi dịch vụ trả về firmware.
+
+| Ca đo | ESP-IDF trước → sau | PlatformIO trước → sau |
+| --- | ---: | ---: |
+| Build với thư mục mới | 93,2 → 109,3 giây | 137,1 → 112,9 giây |
+| Sửa một khối khi build đã có | 20,7 → 4,6 giây | 12,0 → 11,4 giây |
+| Gửi lại cùng mã qua dịch vụ local | 7,87 → khoảng 0,06 giây | 7,78 → khoảng 0,05 giây |
+
+Trước khi tách mã Blockly ra khỏi thư viện component, hồ sơ Ninja ghi khoảng 12 giây để tạo lại `sections.ld` trong một lượt chỉ đổi khối. Sau khi tách, lượt đo tăng dần chỉ biên dịch tệp được sinh rồi liên kết và tạo binary. Lượt đầu sau khi đổi cấu hình build có thể cần cấu hình lại một lần.
+
+So sánh hai firmware thật cho thấy bootloader và bảng phân vùng vẫn khớp. Lượt sửa một khối chỉ đổi 3/30 vùng application trên ESP-IDF và 2/30 trên PlatformIO. Lượng dữ liệu sau khi nén, tính trên các vùng cần gửi, lần lượt giảm từ khoảng 292 KB xuống 23 KB và từ 297 KB xuống 10 KB. Đây là số byte tính từ binary, chưa bao gồm thời gian giao thức, thao tác BOOT/RST, ghi flash hay xác minh trên bo thật.
 
 ### Nạp từ PowerShell
 
@@ -98,7 +163,7 @@ Script mặc định dùng target `esp32` cho ESP32 DevKit V1. Dùng `-Target es
 .\scripts\build-esp32-pio.ps1 -Source "$env:USERPROFILE\Downloads\Chương trình.platformio.cpp" -Target esp32s3
 ```
 
-Hai môi trường hỗ trợ GPIO số, cảm biến ánh sáng qua ADC, đợi, vòng lặp, điều kiện, biến, toán, logic và in nhật ký. Các khối PWM, servo, động cơ, Wi-Fi và IoT báo lỗi lúc sinh mã. Bluetooth của firmware hỗ trợ phép thử PING/PONG.
+Hai môi trường hỗ trợ GPIO số, cảm biến ánh sáng qua ADC, đợi, vòng lặp, điều kiện, biến, toán, logic, in nhật ký và trao đổi văn bản BLE. Các khối PWM, servo, động cơ, Wi-Fi và IoT báo lỗi lúc sinh mã.
 
 ### Thử mẫu Đèn tự động
 

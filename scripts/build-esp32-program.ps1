@@ -18,27 +18,8 @@ if ($ManualBoot -and -not $Port) {
     throw '-ManualBoot requires -Port.'
 }
 
-if (-not $env:IDF_PATH -or -not $env:IDF_PYTHON_ENV_PATH) {
-    $frameworkPattern = if ($IdfVersion) { '^esp-idf-v' + [regex]::Escape($IdfVersion) + '$' } else { '^esp-idf-v5\.5(\.\d+)?$' }
-    $framework = Get-ChildItem -LiteralPath (Join-Path $EspressifRoot 'frameworks') -Directory -ErrorAction SilentlyContinue |
-        Where-Object Name -Match $frameworkPattern |
-        Sort-Object { [version]($_.Name -replace '^esp-idf-v', '') } -Descending |
-        Select-Object -First 1
-    $pythonEnvironment = Get-ChildItem -LiteralPath (Join-Path $EspressifRoot 'python_env') -Directory -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -like 'idf5.5_*_env' -and (Test-Path (Join-Path $_.FullName 'Scripts/python.exe')) } |
-        Select-Object -First 1
-    if (-not $framework -or -not $pythonEnvironment) {
-        $expected = if ($IdfVersion) { $IdfVersion } else { '5.5' }
-        throw "ESP-IDF $expected tools were not found. Open an activated ESP-IDF PowerShell terminal or configure the Espressif root."
-    }
-    $env:IDF_TOOLS_PATH = $EspressifRoot
-    $env:IDF_PYTHON_ENV_PATH = $pythonEnvironment.FullName
-    $env:Path = (Join-Path $pythonEnvironment.FullName 'Scripts') + ';' + $env:Path
-    & {
-        $ErrorActionPreference = 'Continue'
-        . (Join-Path $framework.FullName 'export.ps1')
-    }
-}
+. (Join-Path $PSScriptRoot 'esp-idf-environment.ps1')
+Initialize-KidoIdfEnvironment -ToolsRoot $EspressifRoot -Version $IdfVersion
 
 $idfPython = Join-Path $env:IDF_PYTHON_ENV_PATH 'Scripts/python.exe'
 $idfCli = Join-Path $env:IDF_PATH 'tools/idf.py'
@@ -53,12 +34,15 @@ function Invoke-IdfPython {
 }
 
 if ($IdfVersion) {
-    $actualVersion = Invoke-IdfPython $idfCli --version
-    $requiredPattern = '\bESP-IDF\s+v?' + [regex]::Escape($IdfVersion) + '(?:-dirty)?(?:\s|$)'
-    if (-not ($actualVersion -match $requiredPattern)) {
-        throw "Expected ESP-IDF $IdfVersion. Found: $actualVersion"
+    $versionSource = Get-Content -LiteralPath (Join-Path $env:IDF_PATH 'tools/cmake/version.cmake') -Raw
+    $parts = foreach ($part in 'MAJOR','MINOR','PATCH') {
+        [regex]::Match($versionSource, "set\(IDF_VERSION_$part\s+(\d+)\)").Groups[1].Value
     }
-    Write-Host $actualVersion
+    $actualVersion = $parts -join '.'
+    if ($actualVersion -ne $IdfVersion) {
+        throw "Expected ESP-IDF $IdfVersion. Found ESP-IDF $actualVersion."
+    }
+    Write-Host "ESP-IDF $actualVersion"
 }
 
 $projectDirectory = (Resolve-Path (Join-Path $PSScriptRoot '../firmware/esp32')).Path
@@ -71,10 +55,40 @@ if (-not (Test-Path -LiteralPath $programSource) -or
     Copy-Item -LiteralPath $program.FullName -Destination $programSource
 }
 $sdkConfig = Join-Path $buildDirectory 'sdkconfig'
+. (Join-Path $PSScriptRoot 'esp32-ota-config.ps1')
+Set-KidoOtaConfig $sdkConfig
+$cacheArgs = @()
+if ($env:IDF_CCACHE_ENABLE -ne '0' -and (Get-Command ccache.exe -CommandType Application -ErrorAction SilentlyContinue)) {
+    $cacheArgs += '--ccache'
+    Write-Host 'ESP-IDF ccache enabled.'
+}
+$stampPath = Join-Path $buildDirectory 'kido-build-environment.txt'
+$cmakeCache = Join-Path $buildDirectory 'CMakeCache.txt'
+$stampInputs = @($env:IDF_PATH, $env:IDF_PYTHON_ENV_PATH, $env:Path, $Target, ($cacheArgs -join ' '))
+foreach ($relative in 'CMakeLists.txt','main/CMakeLists.txt','sdkconfig.defaults',"sdkconfig.defaults.$Target",'dependencies.lock','kido-ota.csv') {
+    $inputFile = Join-Path $projectDirectory $relative
+    if (Test-Path -LiteralPath $inputFile -PathType Leaf) {
+        $stampInputs += (Get-FileHash -LiteralPath $inputFile).Hash
+    }
+}
+$stamp = $stampInputs -join '|'
+$ninja = $null
+if ($ReuseBuild -and -not $Port -and (Test-Path -LiteralPath $stampPath) -and
+    (Get-Content -LiteralPath $stampPath -Raw) -eq $stamp -and (Test-Path -LiteralPath $cmakeCache)) {
+    $ninjaEntry = Select-String -LiteralPath $cmakeCache -Pattern '^CMAKE_MAKE_PROGRAM:FILEPATH=(.+[/\\]ninja\.exe)$'
+    if ($ninjaEntry) { $ninja = $ninjaEntry.Matches[0].Groups[1].Value }
+}
 
 Push-Location $projectDirectory
 try {
-    Invoke-IdfPython $idfCli -B $buildDirectory -D "IDF_TARGET=$Target" -D "SDKCONFIG=$sdkConfig" -D "KIDO_PROGRAM_SOURCE=$programSource" build
+    if ($ninja -and (Test-Path -LiteralPath $ninja -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $buildDirectory 'build.ninja'))) {
+        Write-Host 'Incremental ESP-IDF: Ninja'
+        & $ninja -C $buildDirectory
+        if ($LASTEXITCODE -ne 0) { throw "Ninja build failed ($LASTEXITCODE)." }
+    } else {
+        Invoke-IdfPython $idfCli @cacheArgs -B $buildDirectory -D "IDF_TARGET=$Target" -D "SDKCONFIG=$sdkConfig" -D "KIDO_PROGRAM_SOURCE=$programSource" build
+        if ($ReuseBuild) { [IO.File]::WriteAllText($stampPath, $stamp) }
+    }
     Write-Host "Firmware build: $buildDirectory"
     if ($Port) {
         Write-Host "Flashing $Port"

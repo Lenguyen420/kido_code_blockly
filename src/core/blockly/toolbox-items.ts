@@ -11,6 +11,7 @@ export const toolboxBlock = (type: string, inputs?: Blockly.utils.toolbox.BlockI
 const shadow = (type: string, field: string, value: string | number) => ({ shadow: { type, fields: { [field]: value } } });
 export const numberShadow = (value: number) => shadow("math_number", "NUM", value);
 export const booleanShadow = (value = true) => shadow("logic_boolean", "BOOL", value ? "TRUE" : "FALSE");
+export const textShadow = (value: string) => shadow("text", "TEXT", value);
 
 export function toolboxCategory(name: string, categorystyle: BlockGroup, contents: Blockly.utils.toolbox.FlyoutItemInfo[]) {
   return {

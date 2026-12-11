@@ -1,11 +1,39 @@
 import { describe, expect, it, vi } from "vitest";
 import { workspaceToProgram } from "@/core/blockly/translate";
+import { isSupportedWorkspace } from "@/core/blockly/workspace-schema";
 import { validateProgram } from "@/core/ir/program";
 import { generateCode, generateEspIdfProgram } from "@/core/generators/generate";
 import { runProgram } from "@/core/runtime/interpreter";
 import { templates } from "@/mocks/templates";
+import type { JsonObject } from "@/types/studio";
 
 const blink = templates[0];
+
+it("keeps BLE message values scoped to a receive block in generated ESP32 firmware", () => {
+  const workspace: JsonObject = { blocks: { languageVersion: 0, blocks: [
+    { type: "kido_start", inputs: { BODY: { block: { type: "kido_ble_start" } } } },
+    { type: "kido_forever", inputs: { BODY: { block: {
+      type: "kido_ble_receive", inputs: { BODY: { block: {
+        type: "kido_ble_send", inputs: { TEXT: { block: { type: "kido_ble_message" } } },
+      } } },
+    } } } },
+  ] } };
+  expect(isSupportedWorkspace(workspace)).toBe(true);
+  const program = workspaceToProgram(workspace);
+  for (const board of ["esp32-devkit-v1", "esp32-s3", "esp32-c3"] as const) {
+    const cpp = generateEspIdfProgram(program, board);
+    expect(cpp).toContain("kido_ble_start();");
+    expect(cpp).toContain("kido_ble_receive(bleMessage1)");
+    expect(cpp).toContain("kido_ble_send(bleMessage1.text());");
+  }
+  expect(() => generateCode(program, "python", "esp32-devkit-v1", "usb")).toThrow("Khối Bluetooth LE cần nạp firmware");
+  expect(() => generateEspIdfProgram(validateProgram({
+    version: 1, startup: [{ kind: "log", value: { kind: "bleMessage" } }], forever: [],
+  }), "esp32-devkit-v1")).toThrow("bên trong khối nếu có tin nhắn BLE");
+  expect(() => generateEspIdfProgram(validateProgram({
+    version: 1, startup: [{ kind: "bleSend", value: { kind: "text", value: "ệ".repeat(8) } }], forever: [],
+  }), "esp32-devkit-v1")).toThrow("20 byte UTF-8");
+});
 
 describe("Blockly IR and the virtual LED", () => {
   it("generates each target from the same LED workspace and virtual pin mapping", () => {

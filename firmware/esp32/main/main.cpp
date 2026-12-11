@@ -7,11 +7,15 @@
 #include "esp_err.h"
 #include "driver/uart.h"
 #include "esp_log.h"
+#include "esp_random.h"
+#include "esp_mac.h"
 #include "esp_timer.h"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "kido_ble_program_runtime.hpp"
+#include "kido_ble_ota.hpp"
 
 #ifdef KIDO_HAS_PROGRAM
 void kido_run_program();
@@ -25,12 +29,13 @@ extern "C" {
 #include "os/os_mbuf.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
+void ble_store_config_init(void);
 }
 
 namespace {
 // Wire format and canonical UUIDs are recorded in docs/BLE-PROTOCOL.md.
 constexpr char tag[] = "kido_ble";
-constexpr char name[] = "KIDO-ESP32";
+char name[sizeof("KIDO-ESP32-001122334455")] = "KIDO-ESP32";
 constexpr size_t frame_size = 20;
 constexpr size_t header_size = 8;
 constexpr size_t max_payload = 256;
@@ -94,8 +99,17 @@ const auto service_uuid = uuid(1);
 const auto receive_uuid = uuid(2);
 const auto notify_uuid = uuid(3);
 const auto pairing_uuid = uuid(4);
+const auto program_service_uuid = uuid(17);
+const auto program_receive_uuid = uuid(18);
+const auto program_notify_uuid = uuid(19);
+const auto ota_service_uuid = uuid(33);
+const auto ota_control_uuid = uuid(34);
+const auto ota_data_uuid = uuid(35);
+const auto ota_status_uuid = uuid(36);
+const auto ota_identity_uuid = uuid(37);
+const auto ota_permission_uuid = uuid(40);
 ble_gatt_chr_def characteristics[4]{};
-ble_gatt_svc_def services[2]{};
+ble_gatt_svc_def services[4]{};
 uint16_t notify_handle = 0;
 uint16_t connection = no_connection;
 uint8_t address_type = 0;
@@ -191,15 +205,20 @@ int receive(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
     return 0;
 }
 
-void advertise();
+bool advertise();
 
 int gap_event(ble_gap_event* event, void*) {
+    kido_ble_program::gap(*event);
     switch (event->type) {
         case BLE_GAP_EVENT_CONNECT:
             if (event->connect.status == 0) connection = event->connect.conn_handle;
             else advertise();
             break;
         case BLE_GAP_EVENT_DISCONNECT:
+            ESP_LOGI(tag, "BLE disconnected, reason=%d", event->disconnect.reason);
+            kido_ota_permission::finish_security(event->disconnect.conn.conn_handle);
+            kido_ota_permission::reset();
+            kido_ble_ota::reset();
             connection = no_connection;
             incoming = {};
             notifications = false;
@@ -214,12 +233,31 @@ int gap_event(ble_gap_event* event, void*) {
                 if (!notifications) incoming = {};
             }
             break;
+        case BLE_GAP_EVENT_ENC_CHANGE:
+            kido_ota_permission::security_changed(event->enc_change.conn_handle, event->enc_change.status);
+            break;
+        case BLE_GAP_EVENT_REPEAT_PAIRING:
+            if (!event->repeat_pairing.cur_authenticated && event->repeat_pairing.new_authenticated) {
+                ble_gap_conn_desc peer{};
+                if (ble_gap_conn_find(event->repeat_pairing.conn_handle, &peer) == 0 &&
+                    ble_store_util_delete_peer(&peer.peer_id_addr) == 0) return BLE_GAP_REPEAT_PAIRING_RETRY;
+            }
+            return BLE_GAP_REPEAT_PAIRING_IGNORE;
+        case BLE_GAP_EVENT_PASSKEY_ACTION:
+            if (event->passkey.conn_handle == connection && event->passkey.params.action == BLE_SM_IOACT_DISP) {
+                ble_sm_io passkey{};
+                passkey.action = BLE_SM_IOACT_DISP;
+                passkey.passkey = esp_random() % 1'000'000;
+                ESP_LOGI(tag, "Mã ghép đôi Bluetooth: %06lu", static_cast<unsigned long>(passkey.passkey));
+                ble_sm_inject_io(connection, &passkey);
+            }
+            break;
         default: break;
     }
     return 0;
 }
 
-void advertise() {
+bool advertise() {
     ble_hs_adv_fields fields{};
     fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
     fields.uuids128 = &service_uuid;
@@ -227,7 +265,7 @@ void advertise() {
     fields.uuids128_is_complete = 1;
     ble_hs_adv_fields response{};
     response.name = reinterpret_cast<const uint8_t*>(name);
-    response.name_len = sizeof(name) - 1;
+    response.name_len = std::strlen(name);
     response.name_is_complete = 1;
     ble_gap_adv_params parameters{};
     parameters.conn_mode = BLE_GAP_CONN_MODE_UND;
@@ -235,12 +273,15 @@ void advertise() {
     if (ble_gap_adv_set_fields(&fields) != 0 || ble_gap_adv_rsp_set_fields(&response) != 0 ||
         ble_gap_adv_start(address_type, nullptr, BLE_HS_FOREVER, &parameters, gap_event, nullptr) != 0) {
         ESP_LOGE(tag, "Could not advertise Kido BLE service");
+        return false;
     }
+    return true;
 }
 
 void sync_host() {
-    if (ble_hs_util_ensure_addr(0) == 0 && ble_hs_id_infer_auto(0, &address_type) == 0) advertise();
-    else ESP_LOGE(tag, "BLE address setup failed");
+    if (ble_hs_util_ensure_addr(0) == 0 && ble_hs_id_infer_auto(0, &address_type) == 0) {
+        kido_ble_ota::advertising_ready = advertise();
+    } else ESP_LOGE(tag, "BLE address setup failed");
 }
 
 void host_task(void*) {
@@ -264,21 +305,38 @@ void program_task(void*) {
 #endif
 } // namespace
 
+static void init_ble();
+
 extern "C" void app_main() {
+    kido_ble_ota::check_running_image();
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 512, 0, 0, nullptr, 0));
     ESP_ERROR_CHECK(uart_set_baudrate(UART_NUM_0, 115200));
     ESP_ERROR_CHECK(xTaskCreate(usb_task, "kido_usb", 3072, nullptr, 5, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
-#ifdef KIDO_HAS_PROGRAM
-    ESP_ERROR_CHECK(xTaskCreate(program_task, "kido_program", 4096, nullptr, 4, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
-#endif
     const auto nvs_result = nvs_flash_init();
     if (nvs_result != ESP_OK) {
         ESP_LOGE(tag, "BLE unavailable: %s", esp_err_to_name(nvs_result));
-        return;
+    } else {
+        init_ble();
     }
+#ifdef KIDO_HAS_PROGRAM
+    ESP_ERROR_CHECK(xTaskCreate(program_task, "kido_program", 4096, nullptr, 4, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
+#endif
+    kido_ble_ota::startup_ready = true;
+}
+
+static void init_ble() {
     ESP_ERROR_CHECK(nimble_port_init());
     ble_svc_gap_init();
     ble_svc_gatt_init();
+    uint8_t mac[6]{};
+    ESP_ERROR_CHECK(esp_read_mac(mac, ESP_MAC_BT));
+    constexpr char hex[] = "0123456789ABCDEF";
+    constexpr size_t prefix = sizeof("KIDO-ESP32-") - 1;
+    name[prefix - 1] = '-';
+    for (size_t i = 0; i < sizeof(mac); ++i) {
+        name[prefix + i * 2] = hex[mac[i] >> 4];
+        name[prefix + i * 2 + 1] = hex[mac[i] & 15];
+    }
     check_host(ble_svc_gap_device_name_set(name));
 
     characteristics[0].uuid = &receive_uuid.u;
@@ -295,13 +353,20 @@ extern "C" void app_main() {
     services[0].type = BLE_GATT_SVC_TYPE_PRIMARY;
     services[0].uuid = &service_uuid.u;
     services[0].characteristics = characteristics;
+    kido_ble_program::setup(services[1], &program_service_uuid.u, &program_receive_uuid.u, &program_notify_uuid.u);
+    kido_ble_ota::setup(services[2], &ota_service_uuid.u, &ota_control_uuid.u, &ota_data_uuid.u,
+                       &ota_status_uuid.u, &ota_identity_uuid.u, &ota_permission_uuid.u, board_code);
     check_host(ble_gatts_count_cfg(services));
     check_host(ble_gatts_add_svcs(services));
 
     ble_hs_cfg.sync_cb = sync_host;
-    ble_hs_cfg.sm_io_cap = BLE_HS_IO_NO_INPUT_OUTPUT;
+    ble_hs_cfg.sm_io_cap = BLE_HS_IO_DISPLAY_ONLY;
     ble_hs_cfg.sm_sc = 1;
-    ble_hs_cfg.sm_mitm = 0;
-    ble_hs_cfg.sm_bonding = 0;
+    ble_hs_cfg.sm_mitm = 1;
+    ble_hs_cfg.sm_bonding = 1;
+    ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
+    ble_store_config_init();
     nimble_port_freertos_init(host_task);
 }

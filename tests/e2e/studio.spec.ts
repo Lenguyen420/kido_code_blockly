@@ -62,7 +62,10 @@ test("kéo khối thật, chạy LED và giữ bản nháp Monaco sau tải lạ
   await expect(workspace.getByText("250", { exact: true })).toBeVisible();
   await expect(page.getByText(/Đã lưu/)).toBeVisible();
   await page.getByRole("button", { name: "Chạy khối" }).click();
-  await expect(preview.getByRole("log")).not.toContainText("GPIO2");
+  const activity = preview.getByRole("log");
+  await expect(activity).toContainText("[Info] Đang chạy chương trình khối.");
+  await expect(activity).toContainText("[Info] GPIO2 · Bật");
+  await expect(activity).toContainText("[Info] GPIO2 · Tắt");
   await page.getByRole("button", { name: "Dừng", exact: true }).click();
   await expect(page.getByRole("button", { name: "Chạy khối" })).toBeEnabled();
   await expect(page.getByText("Đã dừng mô phỏng.")).toBeVisible();
@@ -395,6 +398,7 @@ test("xuất mẫu LED thành chương trình khởi động ESP-IDF", async ({ 
 
 test("nạp PlatformIO tự build, lọc Info và build lại sau khi sửa khối", async ({ page }) => {
   const requests: unknown[] = [];
+  const firstBuild = Promise.withResolvers<void>();
   await page.addInitScript(() => {
     const port = Object.assign(new EventTarget(), {
       readable: new ReadableStream<Uint8Array>(),
@@ -406,13 +410,18 @@ test("nạp PlatformIO tự build, lọc Info và build lại sau khi sửa kh�
     window.addEventListener("test-unplug-firmware", () => port.dispatchEvent(new Event("disconnect")));
     Object.defineProperty(navigator, "serial", { value: { async requestPort() {
       if (!navigator.userActivation.isActive) throw new Error("Missing user activation");
-      document.documentElement.dataset.espIdfChooser = "opened";
+      const { dataset } = document.documentElement;
+      dataset.espIdfChooserCount = String(Number(dataset.espIdfChooserCount ?? 0) + 1);
       return port;
     } } });
   });
   await page.route("**/api/local/esp-idf", async (route) => {
     requests.push(route.request().postDataJSON());
+    if (requests.length === 1) await firstBuild.promise;
     await route.fulfill({ contentType: "application/x-ndjson", body: [
+      { type: "timing", stage: "Generate Code", ms: 1 },
+      { type: "timing", stage: "Cache Lookup", ms: 5, cache: "miss" },
+      { type: "timing", stage: "Compile", ms: 50 },
       { type: "line", level: "Info", text: "info-only-build-message" },
       { type: "line", level: "Warning", text: "test.cpp: warning: cảnh báo biên dịch" },
       requests.length === 1
@@ -433,9 +442,17 @@ test("nạp PlatformIO tự build, lọc Info và build lại sau khi sửa kh�
   await expect(log).toContainText("[Info] Trình biên dịch: PlatformIO (PIO Home)");
   await expect(page.getByRole("button", { name: "Biên dịch", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Nạp chương trình", exact: true }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-esp-idf-chooser", "opened");
+  await expect(page.locator("html")).toHaveAttribute("data-esp-idf-chooser-count", "1");
+  await expect.poll(() => requests.length).toBe(1);
+  await expect(page.getByRole("button", { name: "Đang xử lý nạp…" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Đang chờ BOOT/RST…" })).toHaveCount(0);
+  firstBuild.resolve();
   await expect(page.getByRole("button", { name: "Đang chờ BOOT/RST…" })).toBeVisible();
+  await expect(log).toContainText("[Warning] Đang chờ bootloader (tối đa 10 giây).");
   await expect(log).toContainText("[Info] Đang biên dịch bằng PlatformIO (PIO Home)");
+  await expect(log).toContainText("[Info] Generate Code");
+  await expect(log).toContainText("[Info] Cache Lookup");
+  await expect(log).toContainText("[Info] Compile");
   await expect(page.getByRole("button", { name: "Đã chọn cổng USB nạp" })).toBeVisible();
   await expect(log.getByText(/\[Warning\].*cảnh báo biên dịch/)).toBeVisible();
   await expect(log).not.toContainText("info-only-build-message");
@@ -447,9 +464,15 @@ test("nạp PlatformIO tự build, lọc Info và build lại sau khi sửa kh�
   await delay.fill("275");
   await delay.press("Enter");
   await expect(workspace.getByText("275", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Kết nối thiết bị", exact: true }).click();
+  await dialog.getByRole("button", { name: "Chọn cổng USB để nạp", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Đã chọn cổng USB nạp" })).toBeEnabled();
+  await expect(page.locator("html")).toHaveAttribute("data-esp-idf-chooser-count", "2");
   expect(requests).toHaveLength(1);
   await page.getByRole("button", { name: "Nạp chương trình", exact: true }).click();
   await expect(log.getByText(/\[Error\].*Chưa build được firmware/)).toBeVisible();
+  await expect(log).toContainText("[Info] Total Time");
+  await expect(page.locator("html")).toHaveAttribute("data-esp-idf-chooser-count", "2");
   expect(requests).toHaveLength(2);
   expect(requests[1]).toEqual({
     board: "esp32-devkit-v1",

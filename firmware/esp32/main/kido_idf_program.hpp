@@ -13,6 +13,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
+#include "kido_ble_program.hpp"
 
 using std::max;
 using std::min;

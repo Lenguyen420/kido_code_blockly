@@ -10,6 +10,8 @@ export type Expr = ({ blockId?: string } & (
   | { kind: "number"; value: number }
   | { kind: "boolean"; value: boolean }
   | { kind: "text"; value: string }
+  | { kind: "bleMessage" }
+  | { kind: "bleConnected" }
   | { kind: "variable"; name: string }
   | { kind: "light" }
   | { kind: "roverDistance" }
@@ -38,6 +40,9 @@ export type Statement = ({ blockId?: string } & (
   | { kind: "roverWheels"; left: number; right: number }
   | { kind: "roverWhiteLed"; index: number; state: number }
   | { kind: "wifi" }
+  | { kind: "bleStart" }
+  | { kind: "bleSend"; value: Expr }
+  | { kind: "bleReceive"; body: Statement[] }
   | { kind: "publish"; channel: string; value: Expr }
   | { kind: "delay" | "log"; value: Expr }
   | { kind: "set"; name: string; value: Expr }
@@ -57,6 +62,8 @@ const expr: z.ZodType<Expr> = z.lazy(() => z.discriminatedUnion("kind", [
   z.object({ ...metadata, kind: z.literal("number"), value: z.number().min(-1e9).max(1e9) }),
   z.object({ ...metadata, kind: z.literal("boolean"), value: z.boolean() }),
   z.object({ ...metadata, kind: z.literal("text"), value: z.string().max(1000) }),
+  z.object({ ...metadata, kind: z.literal("bleMessage") }),
+  z.object({ ...metadata, kind: z.literal("bleConnected") }),
   z.object({ ...metadata, kind: z.literal("variable"), name: variable }),
   z.object({ ...metadata, kind: z.literal("light") }),
   z.object({ ...metadata, kind: z.literal("roverDistance") }),
@@ -91,6 +98,9 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion("kind"
   z.object({ ...metadata, kind: z.literal("roverWheels"), left: roverWheelSpeed, right: roverWheelSpeed }),
   z.object({ ...metadata, kind: z.literal("roverWhiteLed"), index: z.number().int().min(0).max(2), state: roverBit }),
   z.object({ ...metadata, kind: z.literal("wifi") }),
+  z.object({ ...metadata, kind: z.literal("bleStart") }),
+  z.object({ ...metadata, kind: z.literal("bleSend"), value: expr }),
+  z.object({ ...metadata, kind: z.literal("bleReceive"), body: z.array(statement) }),
   z.object({ ...metadata, kind: z.literal("publish"), channel: z.string().regex(/^[a-zA-Z0-9_-]{1,30}$/), value: expr }),
   z.object({ ...metadata, kind: z.literal("delay"), value: expr }),
   z.object({ ...metadata, kind: z.literal("log"), value: expr }),
@@ -134,8 +144,8 @@ function expressionType(node: Expr): "number" | "boolean" | "text" {
       throw new ProgramError("Phép toán và so sánh cần hai số.", node.blockId);
     }
   }
-  if (node.kind === "text") return "text";
-  return ["boolean", "read", "compare", "roverLine", "roverLinePattern", "roverIrReceived"].includes(node.kind) ? "boolean" : "number";
+  if (node.kind === "text" || node.kind === "bleMessage") return "text";
+  return ["boolean", "read", "compare", "bleConnected", "roverLine", "roverLinePattern", "roverIrReceived"].includes(node.kind) ? "boolean" : "number";
 }
 
 function checkTypes(nodes: Statement[]) {
@@ -145,10 +155,11 @@ function checkTypes(nodes: Statement[]) {
       checkTypes(node.then); checkTypes(node.otherwise);
       continue;
     }
+    if (node.kind === "bleReceive") checkTypes(node.body);
     if (!("value" in node)) continue;
-    const expected = node.kind === "write" ? "boolean" : "number";
+    const expected = node.kind === "write" ? "boolean" : node.kind === "bleSend" ? "text" : "number";
     if (expressionType(node.value) !== expected && node.kind !== "log" && node.kind !== "publish") {
-      throw new ProgramError(expected === "number" ? "Khối này cần giá trị số." : "Khối này cần giá trị đúng hoặc sai.", node.blockId);
+      throw new ProgramError(expected === "number" ? "Khối này cần giá trị số." : expected === "text" ? "Khối này cần văn bản." : "Khối này cần giá trị đúng hoặc sai.", node.blockId);
     }
     if (node.kind === "repeat") checkTypes(node.body);
   }
