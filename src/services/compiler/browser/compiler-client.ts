@@ -7,13 +7,21 @@ export class CompilerClientError extends Error {
   }
 }
 
-export function createHttpCompilerClient(endpoint: string, send: typeof fetch = fetch): CompilerClient {
+export function createHttpCompilerClient(endpoint: string | (() => string), send: typeof fetch = fetch): CompilerClient {
   return {
     async build(request, signal, onLine, onTiming) {
-      if (!endpoint) throw new CompilerClientError("unavailable", "Cấu hình URL backend để biên dịch firmware.");
-      const response = await send(endpoint, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request), signal,
-      });
+      const url = typeof endpoint === "function" ? endpoint() : endpoint;
+      if (!url) throw new CompilerClientError("unavailable",
+        "Chưa có URL biên dịch. Đặt NEXT_PUBLIC_KIDO_FIRMWARE_API_URL hoặc NEXT_PUBLIC_KIDO_API_URL rồi khởi động lại frontend.");
+      let response: Response;
+      try {
+        response = await send(url, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request), signal,
+        });
+      } catch (error) {
+        if (signal.aborted) throw error;
+        throw new CompilerClientError("unavailable", "Không thể kết nối API biên dịch firmware. Kiểm tra backend đang chạy và CORS.");
+      }
       if (!response.ok) {
         const problem = buildProblemSchema.safeParse(await response.json().catch(() => null));
         if (problem.success) throw new CompilerClientError(problem.data.code, problem.data.message);
@@ -49,7 +57,19 @@ export function createHttpCompilerClient(endpoint: string, send: typeof fetch = 
 }
 
 const firmwareApiUrl = (process.env.NEXT_PUBLIC_KIDO_FIRMWARE_API_URL ?? "").trim().replace(/\/+$/, "") || studioApiUrl;
-export const firmwareCompilerClient = createHttpCompilerClient(firmwareApiUrl && firmwareApiUrl + "/firmware/compile");
+
+export function resolveFirmwareEndpoint(
+  apiUrl = firmwareApiUrl,
+  location: Pick<Location, "hostname" | "protocol"> | undefined = globalThis.location,
+) {
+  if (apiUrl) return apiUrl + "/firmware/compile";
+  if (location?.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
+    return "http://127.0.0.1:4001/api/v1/firmware/compile";
+  }
+  return "";
+}
+
+export const firmwareCompilerClient = createHttpCompilerClient(resolveFirmwareEndpoint);
 
 export function withCompilerLock(operation: () => Promise<void>) {
   return navigator.locks.request("kido-esp32-compiler", { ifAvailable: true }, async (lock) => {

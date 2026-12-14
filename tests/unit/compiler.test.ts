@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { CompilerClientError, createHttpCompilerClient } from "@/services/compiler/browser/compiler-client";
+import { CompilerClientError, createHttpCompilerClient, resolveFirmwareEndpoint } from "@/services/compiler/browser/compiler-client";
 import { createCompilerService, type CompilerAdapter } from "@/services/compiler/compiler.service";
 import { readFirmware } from "@/services/compiler/server/firmware.service";
 import { createFirmwareCache } from "@/services/compiler/server/firmware-cache.service";
@@ -93,6 +93,17 @@ describe("compiler service", () => {
 });
 
 describe("compiler client", () => {
+  it("uses the backend port when a local frontend has no compiled API URL", async () => {
+    const send = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ type: "success", firmware }) + "\n"));
+    const loopback = { protocol: "http:", hostname: "localhost" };
+    const publicSite = { protocol: "https:", hostname: "kido.example" };
+    const client = createHttpCompilerClient(() => resolveFirmwareEndpoint("", loopback), send);
+    await expect(client.build(request, new AbortController().signal, vi.fn())).resolves.toEqual(firmware);
+    expect(send).toHaveBeenCalledWith("http://127.0.0.1:4001/api/v1/firmware/compile", expect.any(Object));
+    expect(resolveFirmwareEndpoint("", publicSite)).toBe("");
+    expect(resolveFirmwareEndpoint("https://api.kido.example/api/v1", publicSite))
+      .toBe("https://api.kido.example/api/v1/firmware/compile");
+  });
   it("decodes a fragmented NDJSON response through an injected transport", async () => {
     const line: BuildEvent = { type: "line", level: "Warning", text: "Cảnh báo" };
     const payload = new TextEncoder().encode(JSON.stringify(line) + "\n" + JSON.stringify({ type: "success", firmware }) + "\n");

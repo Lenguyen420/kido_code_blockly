@@ -65,7 +65,7 @@ Các biến dưới đây thuộc cấu hình backend.
 | `KIDO_PIO_EXE` | Đường dẫn đầy đủ đến PlatformIO Core CLI. |
 | `KIDO_POWERSHELL_EXE` | Tên hoặc đường dẫn đầy đủ đến PowerShell dùng để chạy hai script. Mặc định là `powershell.exe`. |
 
-Trình duyệt gửi IR của chương trình Blockly đến `POST /api/v1/firmware/compile` trên backend. Backend xác thực IR, chạy ESP-IDF hoặc PlatformIO và trả nhật ký cùng firmware theo luồng NDJSON. Web Serial và Web Bluetooth nạp firmware lên thiết bị từ trình duyệt. [Kiến trúc biên dịch firmware](docs/COMPILER-ARCHITECTURE.md)
+Trình duyệt gửi IR của chương trình Blockly đến `POST /api/v1/firmware/compile` trên backend. Nếu cả hai biến URL đều trống khi mở frontend bằng HTTP trên localhost, trình biên dịch mặc định gọi `http://127.0.0.1:4001/api/v1`. Trên tên miền triển khai, cấu hình URL API trước khi build frontend. Backend xác thực IR, chạy ESP-IDF hoặc PlatformIO và trả nhật ký cùng firmware theo luồng NDJSON. Web Serial và Web Bluetooth nạp firmware lên thiết bị từ trình duyệt. [Kiến trúc biên dịch firmware](docs/COMPILER-ARCHITECTURE.md)
 
 Trong **Khối lệnh mở rộng**, chọn **Thư viện ESP32 DevKit V1** hoặc **Thư viện ESP32-S3** theo bo mạch của dự án. Mỗi thư viện có mục riêng để thêm hoặc gỡ độc lập, gồm các khối PWM và servo, động cơ, Wi-Fi và IoT mẫu, toán và logic mở rộng.
 
