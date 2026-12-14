@@ -10,7 +10,7 @@ export type ProjectTemplate = {
   category: string;
   description: string;
   workspace?: JsonObject;
-};
+}; 
 
 export async function listBoards() {
   return studioApiEnabled ? studioData<BoardProfile[]>("/boards") : boardIds.map((id) => boardProfiles[id]);
