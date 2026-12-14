@@ -7,6 +7,7 @@ import { Feedback, panelClass } from "@/components/ui/studio-ui";
 import { useStudioTheme } from "@/hooks/use-studio-theme";
 import { BACKUP_LIMIT, exportBackup, parseBackup, restoreBackup } from "@/services/local-backup";
 import { localIoT } from "@/services/local-iot-transport";
+import { studioApiEnabled } from "@/services/studio-api";
 import { useStudioPreferences } from "@/stores/studio-preferences";
 import { downloadText } from "@/utils/download";
 import type { ThemeMode } from "@/types/theme";
@@ -27,7 +28,9 @@ export function LocalDataSettings() {
   return <>
     <section className={panelClass + " space-y-4"} aria-labelledby="data-title">
       <h2 id="data-title" className="text-xl font-semibold">Dữ liệu cục bộ</h2>
-      <p className="text-muted-foreground">Sao lưu dự án, thiết bị mẫu, bảng IoT, lịch sử và tùy chọn giao diện vào tệp JSON.</p>
+      <p className="text-muted-foreground">{studioApiEnabled
+        ? "Sao lưu và khôi phục dữ liệu IndexedDB của trình duyệt này. Dữ liệu đang dùng qua API được lưu trên máy chủ."
+        : "Sao lưu dự án, thiết bị mẫu, bảng IoT, lịch sử và tùy chọn giao diện vào tệp JSON."}</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={busy} onClick={() => void perform(async () => {
           const content = await exportBackup({ theme: (theme ?? "light") as ThemeMode, extensions: preferences.extensions, reduceMotion: preferences.reduceMotion });

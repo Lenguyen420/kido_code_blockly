@@ -3,7 +3,7 @@ import type { BoardId } from "@/types/studio";
 import type { Program } from "@/core/ir/program";
 import { compilerLabels, defaultCompiler } from "@/configs/compiler.config";
 import { serialError } from "@/core/connection/web-serial";
-import { localCompilerClient, withCompilerLock } from "@/services/compiler/browser/compiler-client";
+import { firmwareCompilerClient, withCompilerLock } from "@/services/compiler/browser/compiler-client";
 import { EspIdfBootloaderError, FirmwareDevice } from "@/services/device/firmware-device.service";
 import type { BuildRequest, Esp32Compiler, FirmwareImage } from "@/types/compiler.types";
 import type { BleOtaOptions } from "@/core/connection/ble-ota";
@@ -174,7 +174,7 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
         assertCurrentProgram();
         operation.signal.throwIfAborted();
         const signal = operation.signal;
-        const firmware = await localCompilerClient.build(request, signal, ({ text, level }) => log(text, level), (event) => {
+        const firmware = await firmwareCompilerClient.build(request, signal, ({ text, level }) => log(text, level), (event) => {
           timing(event.stage, event.ms, event.cache === "hit" ? "dùng lại firmware" : event.cache === "miss" ? "chưa có firmware" : "");
           if (event.stage === "Cache Lookup" && event.cache !== "hit") logInfo(`Đang biên dịch bằng ${compilerLabels[compiler]}…`);
         });

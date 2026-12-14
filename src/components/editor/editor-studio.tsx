@@ -47,7 +47,7 @@ export default function EditorStudio({ id }: { id: string }) {
   if (query.error) return <Feedback error message={query.error} />;
   if (query.value === undefined) return <LoadingState message="Đang tải dự án…" />;
   if (query.value === null) return <section className={panelClass + " space-y-4"}>
-    <PageTitle title="Trình lập trình" description="Không tìm thấy dự án trên trình duyệt này."/>
+    <PageTitle title="Trình lập trình" description="Không tìm thấy dự án."/>
     <Button asChild><Link href="/projects">Về danh sách dự án</Link></Button>
   </section>;
   return <EditorWorkspace key={query.value.id} initial={query.value} returnHref={returnHref} />;

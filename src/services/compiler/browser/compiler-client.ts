@@ -1,4 +1,5 @@
 import { buildEventSchema, buildProblemSchema, type BuildErrorCode, type CompilerClient, type FirmwareImage } from "@/types/compiler.types";
+import { studioApiUrl } from "@/services/studio-api";
 
 export class CompilerClientError extends Error {
   constructor(readonly code: BuildErrorCode, message: string) {
@@ -9,6 +10,7 @@ export class CompilerClientError extends Error {
 export function createHttpCompilerClient(endpoint: string, send: typeof fetch = fetch): CompilerClient {
   return {
     async build(request, signal, onLine, onTiming) {
+      if (!endpoint) throw new CompilerClientError("unavailable", "Cấu hình URL backend để biên dịch firmware.");
       const response = await send(endpoint, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request), signal,
       });
@@ -46,7 +48,8 @@ export function createHttpCompilerClient(endpoint: string, send: typeof fetch = 
   };
 }
 
-export const localCompilerClient = createHttpCompilerClient("/api/local/esp-idf");
+const firmwareApiUrl = (process.env.NEXT_PUBLIC_KIDO_FIRMWARE_API_URL ?? "").trim().replace(/\/+$/, "") || studioApiUrl;
+export const firmwareCompilerClient = createHttpCompilerClient(firmwareApiUrl && firmwareApiUrl + "/firmware/compile");
 
 export function withCompilerLock(operation: () => Promise<void>) {
   return navigator.locks.request("kido-esp32-compiler", { ifAvailable: true }, async (lock) => {

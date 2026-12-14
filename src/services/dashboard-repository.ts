@@ -4,15 +4,41 @@ import { dashboardSchema } from "@/core/iot/dashboard";
 import { publishIoTChange } from "@/stores/iot-state";
 import type { Dashboard } from "@/types/studio";
 import type { DashboardRepository } from "./contracts";
+import {
+  changeStudioRecord, getStudioRecord, listStudioRecords, removeStudioRecord, saveStudioRecord,
+  studioApiEnabled,
+} from "./studio-api";
 
 export const dashboardRepository: DashboardRepository = {
-  async list() { await seedDemoData(); return (await openStudioDatabase()).getAll("dashboards"); },
-  async get(id) { await seedDemoData(); return (await openStudioDatabase()).get("dashboards", id); },
-  async save(data) { await (await openStudioDatabase()).put("dashboards", dashboardSchema.parse(data)); publishIoTChange(); },
-  async remove(id) { await (await openStudioDatabase()).delete("dashboards", id); publishIoTChange(); },
+  async list() {
+    if (studioApiEnabled) return listStudioRecords<Dashboard>("dashboards");
+    await seedDemoData();
+    return (await openStudioDatabase()).getAll("dashboards");
+  },
+  async get(id) {
+    if (studioApiEnabled) return getStudioRecord<Dashboard>("dashboards", id);
+    await seedDemoData();
+    return (await openStudioDatabase()).get("dashboards", id);
+  },
+  async save(dashboard) {
+    const data = dashboardSchema.parse(dashboard);
+    if (studioApiEnabled) await saveStudioRecord("dashboards", data);
+    else await (await openStudioDatabase()).put("dashboards", data);
+    publishIoTChange();
+  },
+  async remove(id) {
+    if (studioApiEnabled) await removeStudioRecord("dashboards", id);
+    else await (await openStudioDatabase()).delete("dashboards", id);
+    publishIoTChange();
+  },
 };
 
 export async function changeDashboard(id: string, change: (dashboard: Dashboard) => Dashboard) {
+  if (studioApiEnabled) {
+    await changeStudioRecord("dashboards", id, change, (value) => dashboardSchema.parse(value));
+    publishIoTChange();
+    return;
+  }
   const tx = (await openStudioDatabase()).transaction("dashboards", "readwrite");
   const current = await tx.store.get(id);
   if (!current) { await tx.done; throw new Error("Bảng điều khiển không còn tồn tại."); }

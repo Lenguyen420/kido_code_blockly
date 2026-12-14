@@ -4,10 +4,12 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { CircuitBoard } from "lucide-react";
-import { PageTitle, panelClass } from "@/components/ui/studio-ui";
+import { Feedback, PageTitle, panelClass } from "@/components/ui/studio-ui";
 import { Button } from "@/components/ui/button";
-import { boardIds, boardProfiles } from "@/core/boards/profiles";
+import { LoadingState } from "@/components/layout/loading-state";
 import { editorHref } from "@/core/navigation/routes";
+import { useLocalQuery } from "@/hooks/use-local-query";
+import { listBoards } from "@/services/studio-catalog";
 
 import { createProject } from "@/services/project-repository";
 import type { BoardId } from "@/types/studio";
@@ -16,10 +18,13 @@ import { ProjectForm } from "./project-form";
 export function BoardCatalog() {
   const [selected, setSelected] = useState<BoardId>();
   const router = useRouter();
+  const boards = useLocalQuery(listBoards);
   return <div className="space-y-5">
     <PageTitle title="Bo mạch" description="Chọn bo mạch cho dự án mô phỏng hoặc kết nối thiết bị qua USB hay Bluetooth BLE."/>
-    <div className="grid gap-4 md:grid-cols-2">{boardIds.map((id) => {
-      const board = boardProfiles[id];
+    <Feedback message={boards.error} error />
+    {!boards.value && !boards.error && <LoadingState />}
+    <div className="grid gap-4 md:grid-cols-2">{boards.value?.map((board) => {
+      const { id } = board;
       return <article key={id} className={panelClass}>
         {board.hardware
           ? <Image src={board.hardware.image} unoptimized width={420} height={240} alt={board.label} className="mb-3 h-36 w-full object-contain" />

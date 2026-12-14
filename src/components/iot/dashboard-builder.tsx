@@ -9,7 +9,7 @@ import { LoadingState } from "@/components/layout/loading-state";
 import { useIoTQuery } from "@/hooks/use-iot-query";
 import { changeDashboard, dashboardRepository } from "@/services/dashboard-repository";
 import { deviceRepository, readDeviceHistory } from "@/services/device-repository";
-import { localIoT } from "@/services/local-iot-transport";
+import { takeDemoSnapshot } from "@/services/local-iot-transport";
 import type { Widget, WidgetLayout } from "@/types/studio";
 import type { GridBreakpoint } from "./dashboard-grid";
 import { WidgetForm } from "./widget-form";
@@ -56,7 +56,7 @@ export function DashboardBuilder({ id }: { id: string }) {
       <div className="flex flex-wrap gap-2">
         <Button variant={!editing ? "default" : "outline"} aria-pressed={!editing} onClick={() => { setEditing(false); setWidgetForm(null); }}>Chế độ xem</Button>
         <Button variant={editing ? "default" : "outline"} aria-pressed={editing} onClick={() => setEditing(true)}>Chế độ chỉnh sửa</Button>
-        <Button variant="outline" disabled={!primary || primary.status !== "online" || busy} onClick={() => void act(() => localIoT.snapshot(dashboard.deviceId))}>Lấy mẫu dữ liệu</Button>
+        <Button variant="outline" disabled={!primary || primary.status !== "online" || busy} onClick={() => void act(() => takeDemoSnapshot(dashboard.deviceId))}>Lấy mẫu dữ liệu</Button>
       </div>
     </PageTitle>
     {editing && <div className="flex flex-wrap items-center gap-3">

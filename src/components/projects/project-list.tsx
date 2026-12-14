@@ -13,7 +13,7 @@ import { useLocalQuery } from "@/hooks/use-local-query";
 import { cloneProject, createProject, exportProject, importProject, PROJECT_LIMIT, projectRepository, updateProject } from "@/services/project-repository";
 import { downloadText, safeName } from "@/utils/download";
 import { ProjectForm } from "./project-form";
-import type { Project } from "@/types/studio";
+import type { ProjectSummary } from "@/services/contracts";
 
 export function ProjectList() {
   const router = useRouter();
@@ -21,7 +21,7 @@ export function ProjectList() {
   const fileInput = useRef<HTMLInputElement>(null);
   const [term, setTerm] = useState("");
   const [board, setBoard] = useState("");
-  const [editing, setEditing] = useState<"new" | Project | null>(null);
+  const [editing, setEditing] = useState<"new" | ProjectSummary | null>(null);
   const [result, setResult] = useState({ message: "", error: false });
 
   async function act(action: () => Promise<unknown>, message: string) {
@@ -34,12 +34,18 @@ export function ProjectList() {
     }
   }
 
+  async function loadProject(id: string) {
+    const project = await projectRepository.get(id);
+    if (!project) throw new Error("Dự án không còn tồn tại.");
+    return project;
+  }
+
   const search = term.trim().toLocaleLowerCase("vi");
   const projects = query.value?.filter((project) => (!board || project.boardId === board)
     && [project.name, project.description].some((value) => value.toLocaleLowerCase("vi").includes(search)));
 
   return <div className="space-y-5">
-    <PageTitle title="Dự án" description="Mở, sắp xếp và sao lưu chương trình trên trình duyệt này.">
+    <PageTitle title="Dự án" description="Mở, sắp xếp và sao lưu chương trình Blockly.">
       <div className="flex flex-wrap gap-2">
         <Button type="button" onClick={() => setEditing("new")}><Plus /> Tạo dự án</Button>
         <Button type="button" variant="outline" onClick={() => fileInput.current?.click()}><Upload /> Nhập dự án</Button>
@@ -85,8 +91,11 @@ export function ProjectList() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setEditing(project)}>Sửa</Button>
-          <Button variant="outline" onClick={() => void act(() => cloneProject(project), "Đã nhân bản dự án.")}>Nhân bản</Button>
-          <Button variant="outline" onClick={() => downloadText(safeName(project.name) + ".json", exportProject(project))}><Download /> Xuất</Button>
+          <Button variant="outline" onClick={() => void act(async () => cloneProject(await loadProject(project.id)), "Đã nhân bản dự án.")}>Nhân bản</Button>
+          <Button variant="outline" onClick={() => void act(async () => {
+            const fullProject = await loadProject(project.id);
+            downloadText(safeName(fullProject.name) + ".json", exportProject(fullProject));
+          }, "Đã xuất dự án.")}><Download /> Xuất</Button>
           <Button variant="ghost" className="text-red-700 dark:text-red-300" onClick={() => {
             if (window.confirm("Xóa dự án “" + project.name + "”?")) void act(() => projectRepository.remove(project.id), "Đã xóa dự án.");
           }}>Xóa</Button>

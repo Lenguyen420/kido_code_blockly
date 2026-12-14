@@ -7,7 +7,7 @@ import { boardIds, boardProfiles } from "@/core/boards/profiles";
 import type { BoardId, Project } from "@/types/studio";
 
 export function ProjectForm({ initial, board, onSave, onCancel }: {
-  initial?: Project; board?: BoardId;
+  initial?: Pick<Project, "name" | "boardId" | "description">; board?: BoardId;
   onSave: (name: string, board: BoardId, description: string) => Promise<void>;
   onCancel?: () => void;
 }) {

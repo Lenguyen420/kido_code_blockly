@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Bot, Check, CircuitBoard, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { fieldClass, PageTitle, panelClass } from "@/components/ui/studio-ui";
+import { Feedback, fieldClass, PageTitle, panelClass } from "@/components/ui/studio-ui";
 import { boardIds, boardProfiles } from "@/core/boards/profiles";
-import { extensionCatalog, extensionInstalled, type CatalogId } from "@/core/extensions/manager";
+import { extensionInstalled, type CatalogId } from "@/core/extensions/manager";
+import { useLocalQuery } from "@/hooks/use-local-query";
+import { listExtensions } from "@/services/studio-catalog";
 import type { BoardId } from "@/types/studio";
 import { useStudioPreferences } from "@/stores/studio-preferences";
 
@@ -28,7 +30,9 @@ export function ExtensionCatalog({ board: contextualBoard, focusSearch = false }
   const [announcement, setAnnouncement] = useState("");
   const [boardFilter, setBoardFilter] = useState<BoardId | "">("");
   const board = contextualBoard ?? (boardFilter || undefined);
-  const available = extensionCatalog(board);
+  const load = useCallback(() => listExtensions(board), [board]);
+  const catalog = useLocalQuery(load);
+  const available = catalog.value?.filter(({ entry }) => !board || entry.boardIds.includes(board)) ?? [];
   const categories = ["Tất cả", ...new Set(available.map(({ entry }) => entry.category))];
   const terms = searchable(query).trim().split(/\s+/).filter(Boolean);
 
@@ -65,6 +69,7 @@ export function ExtensionCatalog({ board: contextualBoard, focusSearch = false }
         aria-pressed={category === item} onClick={() => setCategory(item)}>{item}</Button>)}
     </div>}
     <span className="sr-only" role="status">{announcement}</span>
+    <Feedback message={catalog.error} error />
     {shown.length ? <div className="grid gap-3 sm:grid-cols-2">{shown.map(({ id, entry: extension, source }) => {
       const active = extensionInstalled(id, enabled);
       const Icon = icons[id];
@@ -91,7 +96,7 @@ export function ExtensionCatalog({ board: contextualBoard, focusSearch = false }
           {active ? <><Check /> Đã thêm · Bỏ</> : <><Plus /> Thêm khối</>}
         </Button>
       </article>;
-    })}</div> : <p className="rounded-lg border border-border p-4 text-sm text-muted-foreground">Không tìm thấy tiện ích phù hợp.</p>}
+    })}</div> : catalog.value && <p className="rounded-lg border border-border p-4 text-sm text-muted-foreground">Không tìm thấy tiện ích phù hợp.</p>}
   </div>;
 }
 

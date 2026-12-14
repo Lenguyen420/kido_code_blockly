@@ -64,7 +64,7 @@ Chỉ một thiết bị có thể kết nối với mỗi bo cùng lúc. Quyề
 
 ### Dùng tablet cùng máy biên dịch Windows
 
-Web Bluetooth trên tablet cần trang HTTPS có chứng chỉ được tablet tin cậy. Kido dùng lại máy biên dịch Windows và API local hiện có. Trên mạng nội bộ tin cậy, chạy máy chủ với IP LAN của máy Windows và chứng chỉ có SAN khớp đúng IP đó.
+Web Bluetooth trên tablet cần trang HTTPS có chứng chỉ được tablet tin cậy. Trên mạng nội bộ, chạy frontend với IP LAN của máy Windows và chứng chỉ có SAN khớp IP đó. Đặt URL backend HTTPS mà tablet truy cập được vào `NEXT_PUBLIC_KIDO_API_URL` hoặc `NEXT_PUBLIC_KIDO_FIRMWARE_API_URL`. Thêm origin HTTPS của frontend vào `CORS_ORIGINS` bên backend.
 
 ```powershell
 npm run dev:esp32 -- --lan https://192.168.1.20:3000 --key C:\certs\kido-key.pem --cert C:\certs\kido-cert.pem
@@ -110,14 +110,14 @@ Dịch vụ PING/PONG vẫn dùng UUID cũ để nhận diện bo. ESP32 tiếp 
 
 ### Quy trình nạp qua USB
 
-Trên Windows, mở PowerShell trong thư mục dự án và chạy `npm run dev:esp32`. Nếu đang chạy `npm run dev` ở cùng cổng, dừng phiên đó trước. Mở Kido trên `http://localhost:3000` để tiếp tục dùng các dự án đã lưu trên địa chỉ này.
+Khởi động backend Windows có bật API biên dịch và mở frontend Kido bằng Chrome hoặc Edge. Xem [cấu hình API biên dịch](../README.md#cấu-hình-api-biên-dịch).
 
 1. Mở dự án ESP32, kéo thả hoặc sửa các khối cần chạy.
 2. Chọn **ESP-IDF 5.5.4** hoặc **PlatformIO (PIO Home)** trong **Trình biên dịch**.
 3. Trên Chrome hoặc Edge, chọn cổng của bo qua **Kết nối thiết bị → Chọn cổng USB để nạp**, rồi bấm **Nạp chương trình**. Bạn cũng có thể bấm **Nạp chương trình** trước và chọn cổng khi trình duyệt hỏi. Khi firmware sẵn sàng, Kido mở cổng, thử đưa bo vào bootloader qua DTR/RTS và chuyển sang thao tác tay nếu cần. Khi nhật ký hiện **Đang chờ bootloader**, giữ **BOOT**, bấm rồi thả **EN/RST**, sau đó thả **BOOT**.
 4. Kido đồng bộ và so sánh các ảnh flash ở 115200 baud. Với BOOT thủ công, Kido ghi ở 115200 baud để giữ nguyên kết nối. Với bo tự reset được, Kido thử tốc độ cao và giảm baud nếu đường truyền mất ổn định. Các ảnh bootloader và bảng phân vùng đã khớp được bỏ qua. Kido chỉ ghi các vùng application đã thay đổi, rồi xác minh lại toàn bộ ảnh đã cập nhật. Serial Monitor dùng 115200 baud.
 
-ESP-IDF giữ thư mục `firmware/esp32/build/studio-<target>`, dùng Ninja cho các lượt build tăng dần và bật ccache nếu tìm thấy công cụ. PlatformIO giữ `.pio/build` và dùng thêm thư mục cache object `.pio/kido-object-cache` của dự án PlatformIO. Cache firmware dùng chung cho các lượt nạp local nằm ở `firmware/esp32/build/firmware-cache-v1`.
+Trên máy chạy backend, ESP-IDF giữ thư mục `firmware/esp32/build/studio-<target>`, dùng Ninja cho các lượt build tăng dần và bật ccache nếu tìm thấy công cụ. PlatformIO giữ `.pio/build` và dùng thư mục cache object `.pio/kido-object-cache` của dự án PlatformIO. Cache ảnh firmware nằm ở `firmware/esp32/build/firmware-cache-v1`.
 
 Với ESP32, nút BOOT giữ GPIO0 ở mức thấp khi bo khởi động lại. Bấm EN/RST trong lúc giữ BOOT để ROM vào chế độ nạp. [Tài liệu Espressif về bootloader](https://docs.espressif.com/projects/esptool/en/latest/esp32/advanced-topics/boot-mode-selection.html)
 

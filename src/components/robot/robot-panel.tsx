@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Feedback, PageTitle, panelClass } from "@/components/ui/studio-ui";
@@ -32,14 +33,16 @@ export function RobotPanel() {
   const [speedBusy, setSpeedBusy] = useState(false);
   if (query.error) return <Feedback message={query.error} error />;
   if (robot === undefined) return <LoadingState />;
-  if (!robot) return <PageTitle title="Điều khiển robot" description="Thiết bị Robot Car mẫu đã bị xóa." />;
+  if (!robot) return <PageTitle title="Điều khiển robot" description="Chưa có thiết bị Robot Car mẫu.">
+    <Button asChild><Link href="/devices">Mở danh sách thiết bị</Link></Button>
+  </PageTitle>;
   const channel = (id: string) => robot.channels.find((item) => item.id === id);
   const raw = channel("direction")?.value;
   const direction: RobotDirection = movement.find((value) => value === raw) ?? "stop";
   const reported = Number(channel("speed")?.value ?? 0);
 
   return <div className="space-y-5">
-    <PageTitle title="Điều khiển robot" description="Robot Car · Thiết bị mô phỏng trên trình duyệt." />
+    <PageTitle title="Điều khiển robot" description="Robot Car · Thiết bị mô phỏng." />
     <div className="grid gap-4 lg:grid-cols-2">
       <section className={panelClass + " space-y-4"}>
         <h2 className="font-bold">Robot Car · {online ? "Trực tuyến" : "Ngoại tuyến"}</h2>

@@ -12,7 +12,11 @@ export default defineConfig({
   webServer: {
     command: "npm run dev -- --hostname 127.0.0.1 --port 3100",
     url: baseURL,
-    reuseExistingServer: !process.env.CI,
+    env: {
+      NEXT_PUBLIC_KIDO_API_URL: process.env.KIDO_E2E_API_URL ?? "",
+      NEXT_PUBLIC_KIDO_FIRMWARE_API_URL: process.env.KIDO_E2E_API_URL ?? "http://127.0.0.1:4001/api/v1",
+    },
+    reuseExistingServer: !process.env.CI && !process.env.KIDO_E2E_API_URL,
     timeout: 60_000,
   },
 });

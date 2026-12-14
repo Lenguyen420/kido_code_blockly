@@ -415,7 +415,7 @@ test("nạp PlatformIO tự build, lọc Info và build lại sau khi sửa kh�
       return port;
     } } });
   });
-  await page.route("**/api/local/esp-idf", async (route) => {
+  await page.route("**/api/v1/firmware/compile", async (route) => {
     requests.push(route.request().postDataJSON());
     if (requests.length === 1) await firstBuild.promise;
     await route.fulfill({ contentType: "application/x-ndjson", body: [

@@ -4,16 +4,31 @@ import { openStudioDatabase } from "@/db/studio-db";
 import { yolobitRover } from "@/core/boards/yolobit";
 import { parseLocalJson, projectSchema } from "@/core/projects/schema";
 import type { BoardId, JsonObject, Project } from "@/types/studio";
-import type { ProjectRepository } from "./contracts";
+import type { ProjectRepository, ProjectSummary } from "./contracts";
+import {
+  getStudioRecord, listStudioRecords, removeStudioRecord, saveStudioRecord,
+  studioApiEnabled, studioData, StudioApiError, studioRecordPath,
+} from "./studio-api";
 
 export const projectRepository: ProjectRepository = {
-  async list() {
+  async list(maximum?: number) {
+    if (studioApiEnabled) return listStudioRecords<ProjectSummary>("projects", maximum);
     const projects = await (await openStudioDatabase()).getAllFromIndex("projects", "by-updated-at");
-    return projects.reverse();
+    return projects.reverse().slice(0, maximum ?? projects.length);
   },
-  async get(id) { return (await openStudioDatabase()).get("projects", id); },
-  async save(project) { await (await openStudioDatabase()).put("projects", projectSchema.parse(project)); },
-  async remove(id) { await (await openStudioDatabase()).delete("projects", id); },
+  async get(id) {
+    if (studioApiEnabled) return getStudioRecord<Project>("projects", id);
+    return (await openStudioDatabase()).get("projects", id);
+  },
+  async save(project) {
+    const data = projectSchema.parse(project);
+    if (studioApiEnabled) return saveStudioRecord("projects", data);
+    await (await openStudioDatabase()).put("projects", data);
+  },
+  async remove(id) {
+    if (studioApiEnabled) return removeStudioRecord("projects", id);
+    await (await openStudioDatabase()).delete("projects", id);
+  },
 };
 
 export const starterWorkspace: JsonObject = {
@@ -39,6 +54,14 @@ export async function createProject(name: string, boardId: BoardId, description 
 }
 
 export async function updateProject(id: string, changes: Partial<Omit<Project, "id" | "createdAt">>) {
+  if (studioApiEnabled) {
+    const fields = { ...changes };
+    delete fields.updatedAt;
+    return studioData<Project>(studioRecordPath("projects", id), "PATCH", {
+      ...fields,
+      ...(Object.hasOwn(fields, "deviceId") ? { deviceId: fields.deviceId ?? null } : {}),
+    });
+  }
   const tx = (await openStudioDatabase()).transaction("projects", "readwrite");
   const current = await tx.store.get(id);
   if (!current) { await tx.done; throw new Error("Dự án không còn tồn tại."); }
@@ -68,9 +91,17 @@ export function exportProject(project: Project) {
 export async function importProject(text: string) {
   const parsed = projectFile.safeParse(parseLocalJson(text, PROJECT_LIMIT));
   if (!parsed.success) throw new Error("Tệp dự án Kido Code không đúng định dạng.");
-  const tx = (await openStudioDatabase()).transaction("projects", "readwrite");
   const project = { ...parsed.data.project };
   delete project.deviceId;
+  if (studioApiEnabled) {
+    try {
+      return await studioData<Project>("/projects", "POST", project);
+    } catch (error) {
+      if (!(error instanceof StudioApiError) || error.status !== 409) throw error;
+      return studioData<Project>("/projects", "POST", { ...project, id: crypto.randomUUID() });
+    }
+  }
+  const tx = (await openStudioDatabase()).transaction("projects", "readwrite");
   if (await tx.store.getKey(project.id)) project.id = crypto.randomUUID();
   await tx.store.add(project);
   await tx.done;

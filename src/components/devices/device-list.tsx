@@ -9,6 +9,8 @@ import { Feedback, PageTitle, fieldClass, panelClass } from "@/components/ui/stu
 import { boardProfiles } from "@/core/boards/profiles";
 import { useIoTQuery } from "@/hooks/use-iot-query";
 import { changeDevice, deviceRepository } from "@/services/device-repository";
+import { studioApiEnabled } from "@/services/studio-api";
+import { createApiDemo } from "@/services/studio-demo";
 import type { Device } from "@/types/studio";
 import { DeviceForm } from "./device-form";
 
@@ -20,11 +22,20 @@ export function DeviceList() {
   const [term, setTerm] = useState("");
   const [edit, setEdit] = useState<Device | "new" | null>(null);
   const [error, setError] = useState("");
+  const [creatingDemo, setCreatingDemo] = useState(false);
   const devices = query.value?.filter((device) => (!state || device.status === state) &&
     [device.name, device.id].some((item) => item.toLocaleLowerCase().includes(term.trim().toLocaleLowerCase())));
   return <div className="space-y-5">
-    <PageTitle title="Thiết bị" description="Thiết bị và dữ liệu mô phỏng được lưu trên trình duyệt này. Chưa hỗ trợ kết nối thiết bị thật.">
-      <Button onClick={() => setEdit("new")}>Thêm thiết bị</Button>
+    <PageTitle title="Thiết bị" description="Quản lý thiết bị, kênh và dữ liệu IoT mô phỏng.">
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => setEdit("new")}>Thêm thiết bị</Button>
+        {studioApiEnabled && <Button variant="outline" disabled={creatingDemo} onClick={async () => {
+          setCreatingDemo(true); setError("");
+          try { await createApiDemo(); }
+          catch (failure) { setError(failure instanceof Error ? failure.message : "Không thể tạo dữ liệu mẫu."); }
+          finally { setCreatingDemo(false); query.reload(); }
+        }}>Tạo dữ liệu mẫu</Button>}
+      </div>
     </PageTitle>
     {edit && <section className={panelClass}><DeviceForm key={edit === "new" ? edit : edit.id} device={edit === "new" ? undefined : edit}
       cancel={() => setEdit(null)} save={async (fields) => {

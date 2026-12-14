@@ -1,37 +1,29 @@
 # Kiến trúc biên dịch ESP32
 
-## Luồng cục bộ
-
 ```mermaid
 flowchart LR
-  UI["Trình lập trình Blockly"] --> Gen["Generator Service<br/>Blockly JSON → IR"]
-  Gen --> Hook["Hook<br/>Trạng thái và tương tác"]
-  Hook --> Client["CompilerClient<br/>HTTP + NDJSON"]
-  Client --> Route["Route Handler<br/>Loopback và giới hạn request"]
-  Route --> Compiler["Compiler Service<br/>Xác thực IR, sinh C++, khóa build"]
+  UI["Trình lập trình Blockly"] --> IR["IR phiên bản 1"]
+  IR --> HTTP["POST /api/v1/firmware/compile"]
+  HTTP --> Compiler["Backend Express · kiểm tra IR và sinh C++"]
   Compiler --> IDF["ESP-IDF 5.5.4"]
   Compiler --> PIO["PlatformIO"]
-  IDF --> Firmware["Firmware Service<br/>Manifest, offset, Base64, MD5"]
-  PIO --> Firmware
-  Firmware -.->|Sự kiện NDJSON| Client
-  Client -.->|Firmware| Hook
-  Hook --> Device["FirmwareDevice + Web Serial"]
-  Device --> Board["ESP32"]
+  IDF --> Images["Manifest và ảnh firmware"]
+  PIO --> Images
+  Images --> NDJSON["NDJSON · nhật ký, thời gian và firmware"]
+  NDJSON --> Browser["Trình duyệt · Web Serial hoặc Web Bluetooth"]
+  Browser --> ESP32["Bo ESP32"]
 ```
 
-`POST /api/local/esp-idf` nhận `{ board, compiler, program }`. `program` là IR phiên bản 1. API giữ giá trị mặc định `esp-idf` cho yêu cầu cũ thiếu trường `compiler`. Service xác thực IR và sinh C++ ở Node.js trước khi gọi adapter. Chức năng xuất mã dùng cùng bộ sinh mã ở trình duyệt.
+## Hợp đồng HTTP
 
-HTTP từ chối yêu cầu sai cấu hình hoặc xung đột bằng một đối tượng `{ code, message }`. Yêu cầu hợp lệ nhận NDJSON với các sự kiện `line` có `level`, `error` có `code` và `message`, hoặc `success` có các ảnh firmware `{ address, data, md5 }`. Firmware Service kiểm tra chip trong manifest và tính MD5 trên dữ liệu được đệm đến bội số 4 byte, theo cách Web Serial xác minh flash.
+`POST /api/v1/firmware/compile` nhận `{ board, compiler, program }`. `program` là IR phiên bản 1 và `compiler` mặc định là `esp-idf`. Backend dùng lại bộ kiểm tra IR và sinh C++ của Kido Code cho cùng định dạng với chức năng xuất mã nguồn.
 
-Khóa build cục bộ giữ đến khi tiến trình con hoàn tất, kể cả khi người dùng đóng kết nối HTTP. Web Locks ngăn hai tab cùng origin chồng thao tác build/nạp. Trình duyệt lưu firmware theo snapshot gồm bo, trình biên dịch và IR, rồi kiểm tra lại snapshot trước khi nạp.
+Lỗi trước khi chạy build trả JSON `{ code, message }` với HTTP status tương ứng, ví dụ 400 cho IR sai hoặc 409 khi đang có một lượt build. Một yêu cầu hợp lệ trả NDJSON, gồm `timing`, `line`, rồi kết thúc bằng `success` hoặc `error`. Các ảnh firmware chứa địa chỉ flash, dữ liệu Base64 và MD5. Manifest và bảng phân vùng được kiểm tra trước khi trả ảnh, kèm dữ liệu cần thiết để nạp OTA.
 
-## Ranh giới khi triển khai VPS
+## Chạy và triển khai
 
-| Có thể chuyển sang backend | Chạy trên máy người dùng |
-| --- | --- |
-| DTO và schema biên dịch, xác thực IR, sinh C++, điều phối build, adapter toolchain, xử lý manifest và lưu firmware | Blockly JSON, thao tác trong trình lập trình, trạng thái UI và nhật ký |
-| Route HTTP hoặc adapter cho hàng đợi build, trả trạng thái và ảnh firmware | Adapter `CompilerClient`, Web Serial, Web Bluetooth, chọn cổng và kiểm tra flash |
+Bật `KIDO_FIRMWARE_ENABLED=1` trong backend Windows đã cài toolchain. Backend dùng mã TypeScript, script và cây firmware từ repo `kido_code_blockly` cùng cấp hoặc đường dẫn `KIDO_COMPILER_ROOT`. PlatformIO sử dụng thêm repo `esp32_Devkit_M1` cạnh frontend.
 
-Khi chuyển sang VPS, giữ hợp đồng `CompilerClient` và thay phần tạo client HTTP trong lớp service hoặc cung cấp adapter khác. Các script PowerShell hiện tại là adapter Windows. Worker Linux cần adapter gọi toolchain Linux và môi trường build riêng theo job. Khóa cục bộ hiện tại chỉ điều phối trong một tiến trình Node.js. Khi chạy nhiều worker, cần phối hợp bằng hàng đợi và tách thư mục build theo job.
+Frontend lấy URL API từ `NEXT_PUBLIC_KIDO_API_URL` hoặc biến riêng `NEXT_PUBLIC_KIDO_FIRMWARE_API_URL`. Với frontend HTTPS, dịch vụ firmware phải có URL HTTPS mà trình duyệt truy cập được và origin của frontend phải nằm trong `CORS_ORIGINS`.
 
-Trước khi nhận yêu cầu từ xa, backend cần xác thực người dùng, giới hạn dung lượng và thời gian chạy, cô lập tiến trình build, và kiểm soát quyền đọc firmware. Với firmware lớn hoặc job chạy lâu, có thể trả ID job và tải ảnh firmware riêng qua adapter mà giao diện đang dùng.
+Backend giữ khóa build cho đến khi tiến trình công cụ kết thúc, kể cả khi trình duyệt đã đóng kết nối. Dùng một tiến trình backend cho mỗi cây build. Trình duyệt dùng Web Locks để điều phối thao tác nạp của các tab và kiểm tra lại snapshot Blockly trước khi ghi flash.

@@ -3,14 +3,36 @@ import { seedDemoData } from "@/db/seed";
 import { deviceSchema } from "@/core/iot/validation";
 import { publishIoTChange } from "@/stores/iot-state";
 import { robotId } from "@/mocks/devices";
-import type { Device } from "@/types/studio";
+import type { Ack, Command, Device, Telemetry } from "@/types/studio";
 import type { DeviceRepository } from "./contracts";
+import {
+  changeStudioRecord, getStudioRecord, listStudioRecords, removeStudioRecord, saveStudioRecord,
+  studioApiEnabled, studioData, StudioApiError, studioRecordPath,
+} from "./studio-api";
 
 export const deviceRepository: DeviceRepository = {
-  async list() { await seedDemoData(); return (await openStudioDatabase()).getAll("devices"); },
-  async get(id) { await seedDemoData(); return (await openStudioDatabase()).get("devices", id); },
-  async save(device) { await (await openStudioDatabase()).put("devices", deviceSchema.parse(device)); publishIoTChange(); },
+  async list() {
+    if (studioApiEnabled) return listStudioRecords<Device>("devices");
+    await seedDemoData();
+    return (await openStudioDatabase()).getAll("devices");
+  },
+  async get(id) {
+    if (studioApiEnabled) return getStudioRecord<Device>("devices", id);
+    await seedDemoData();
+    return (await openStudioDatabase()).get("devices", id);
+  },
+  async save(device) {
+    const data = deviceSchema.parse(device);
+    if (studioApiEnabled) await saveStudioRecord("devices", data);
+    else await (await openStudioDatabase()).put("devices", data);
+    publishIoTChange();
+  },
   async remove(id) {
+    if (studioApiEnabled) {
+      await removeStudioRecord("devices", id);
+      publishIoTChange();
+      return;
+    }
     const tx = (await openStudioDatabase()).transaction(["devices", "commands", "telemetry"], "readwrite");
     await tx.objectStore("devices").delete(id);
     const range = IDBKeyRange.bound([id], [id, []]);
@@ -24,6 +46,11 @@ export const deviceRepository: DeviceRepository = {
 };
 
 export async function changeDevice(id: string, change: (device: Device) => Device) {
+  if (studioApiEnabled) {
+    const next = await changeStudioRecord("devices", id, change, (device) => deviceSchema.parse(device));
+    publishIoTChange();
+    return next;
+  }
   const tx = (await openStudioDatabase()).transaction(["devices", "telemetry", "settings"], "readwrite");
   const devices = tx.objectStore("devices");
   const device = await devices.get(id);
@@ -54,8 +81,16 @@ export async function setDeviceStatus(id: string, status: Device["status"]) {
   }));
 }
 
-export type DeviceHistory = Awaited<ReturnType<typeof readDeviceHistory>>;
-export async function readDeviceHistory(id: string) {
+export type DeviceHistory = { telemetry: Telemetry[]; commands: (Command & { ack?: Ack })[] };
+export async function readDeviceHistory(id: string): Promise<DeviceHistory> {
+  if (studioApiEnabled) {
+    try {
+      return await studioData<DeviceHistory>(studioRecordPath("devices", id) + "/history");
+    } catch (error) {
+      if (error instanceof StudioApiError && error.status === 404) return { telemetry: [], commands: [] };
+      throw error;
+    }
+  }
   const db = await openStudioDatabase();
   const tx = db.transaction(["telemetry", "commands"], "readonly");
   const range = IDBKeyRange.bound([id], [id, []]);

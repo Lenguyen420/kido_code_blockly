@@ -7,7 +7,6 @@ import { parseArgs } from "node:util";
 const require = createRequire(import.meta.url);
 const { values } = parseArgs({ options: { lan: { type: "string" }, key: { type: "string" }, cert: { type: "string" } } });
 const args = [require.resolve("next/dist/bin/next"), "dev"];
-let origin = "";
 if (values.lan) {
   const url = new URL(values.lan);
   const [first, second] = url.hostname.split(".").map(Number);
@@ -17,7 +16,6 @@ if (values.lan) {
       !values.key || !values.cert || !statSync(values.key).isFile() || !statSync(values.cert).isFile()) {
     throw new Error("Dùng --lan với một địa chỉ HTTPS nội bộ và hai tệp --key, --cert.");
   }
-  origin = url.origin;
   args.push("--hostname", url.hostname, "--port", url.port || "443", "--experimental-https",
     "--experimental-https-key", values.key, "--experimental-https-cert", values.cert);
 } else {
@@ -25,7 +23,6 @@ if (values.lan) {
   args.push("--hostname", "127.0.0.1");
 }
 const server = spawn(process.execPath, args, {
-  env: { ...process.env, KIDO_LOCAL_ESP_IDF: "1", KIDO_LOCAL_COMPILER_ORIGIN: origin },
   stdio: "inherit",
 });
 server.on("error", (error) => {

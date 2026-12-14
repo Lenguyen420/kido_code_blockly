@@ -7,7 +7,10 @@ export interface Repository<RecordType> {
   remove(id: string): Promise<void>;
 }
 
-export type ProjectRepository = Repository<Project>;
+export type ProjectSummary = Omit<Project, "workspace" | "generatedCode" | "editedCode" | "components">;
+export type ProjectRepository = Omit<Repository<Project>, "list"> & {
+  list(maximum?: number): Promise<ProjectSummary[]>;
+};
 export type DeviceRepository = Repository<Device>;
 export type DashboardRepository = Repository<Dashboard>;
 

@@ -11,7 +11,7 @@ export function compilerEnvironment(env: Record<string, string | undefined> = pr
     .flatMap((dir) => ["pio.exe", "platformio.exe"].map((name) => join(dir.replace(/^"|"$/g, ""), name))).find(existsSync);
   return {
     projectRoot,
-    powerShell: env.KIDO_POWERSHELL_EXE || "powershell.exe",
+    powerShell: env.KIDO_POWERSHELL_EXE || join(env.SystemRoot || "C:/Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
     espIdfProject: join(/* turbopackIgnore: true */ projectRoot, "firmware", "esp32"),
     espressifRoot,
     idfFramework: env.IDF_PATH || join(espressifRoot, "frameworks", `esp-idf-v${espIdfVersion}`),
@@ -28,4 +28,4 @@ export function compilerEnvironment(env: Record<string, string | undefined> = pr
   };
 }
 
-export type CompilerEnvironment = ReturnType<typeof compilerEnvironment>;
+export type CompilerEnvironment = ReturnType<typeof compilerEnvironment> & { timeoutMs?: number; signal?: AbortSignal };

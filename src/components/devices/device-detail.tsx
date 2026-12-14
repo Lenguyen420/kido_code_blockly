@@ -7,7 +7,7 @@ import { Feedback, PageTitle, panelClass } from "@/components/ui/studio-ui";
 import { LoadingState } from "@/components/layout/loading-state";
 import { useIoTQuery } from "@/hooks/use-iot-query";
 import { changeDevice, deviceRepository, readDeviceHistory, setDeviceStatus } from "@/services/device-repository";
-import { localIoT } from "@/services/local-iot-transport";
+import { reportDemoStatus, takeDemoSnapshot } from "@/services/local-iot-transport";
 import { boardProfiles } from "@/core/boards/profiles";
 import type { Channel, ChannelValue } from "@/types/studio";
 import { ChannelForm } from "./channel-form";
@@ -43,9 +43,9 @@ export function DeviceDetail({ id }: { id: string }) {
         <Button variant="outline" disabled={busy} onClick={() => void act(async () => {
           const status = online ? "offline" : "online";
           await setDeviceStatus(id, status);
-          localIoT.reportStatus(id, status);
+          reportDemoStatus(id, status);
         })}>{online ? "Chuyển ngoại tuyến" : "Chuyển trực tuyến"}</Button>
-        <Button disabled={busy || !online} onClick={() => void act(() => localIoT.snapshot(id))}>Lấy mẫu dữ liệu</Button>
+        <Button disabled={busy || !online} onClick={() => void act(() => takeDemoSnapshot(id))}>Lấy mẫu dữ liệu</Button>
       </div>
     </PageTitle>
     <p className="text-sm text-muted-foreground">Phiên bản {device.firmwareVersion || "—"} · Lần cập nhật {device.lastSeen ? new Date(device.lastSeen).toLocaleString("vi-VN") : "chưa có"}</p>

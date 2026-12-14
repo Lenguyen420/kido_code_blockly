@@ -8,6 +8,7 @@ import { publishIoTChange } from "@/stores/iot-state";
 import type { Ack, Channel, ChannelValue, Command, Device, Telemetry } from "@/types/studio";
 import { deviceConnectionKey } from "./device-repository";
 import type { IoTEvent, IoTTransport } from "./contracts";
+import { studioApiEnabled, studioData, studioRecordPath } from "./studio-api";
 
 const RESPONSE_MS = 110;
 const MAX_HISTORY = 60;
@@ -191,6 +192,23 @@ class LocalIoTTransport implements IoTTransport {
 export const localIoT = new LocalIoTTransport();
 
 export async function sendDemoCommand(deviceId: string, channelId: string, value: ChannelValue, ttlMs = 2500) {
+  if (studioApiEnabled) {
+    const ack = await studioData<Ack>(studioRecordPath("devices", deviceId) + "/commands", "POST", {
+      commandId: crypto.randomUUID(), channelId, value, issuedAt: new Date().toISOString(), ttlMs,
+    });
+    publishIoTChange();
+    return ack;
+  }
   await localIoT.connect();
   return localIoT.submit({ commandId: crypto.randomUUID(), deviceId, channelId, value, issuedAt: new Date().toISOString(), ttlMs });
+}
+
+export async function takeDemoSnapshot(deviceId: string) {
+  if (!studioApiEnabled) return localIoT.snapshot(deviceId);
+  await studioData(studioRecordPath("devices", deviceId) + "/snapshot", "POST");
+  publishIoTChange();
+}
+
+export function reportDemoStatus(deviceId: string, status: Device["status"]) {
+  if (!studioApiEnabled) localIoT.reportStatus(deviceId, status);
 }

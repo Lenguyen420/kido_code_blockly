@@ -1,5 +1,6 @@
 import { compilerLabels, idfTargets } from "@/configs/compiler.config";
-import { compileProgramSource } from "@/services/generator/code-generator.service";
+import { generateEspIdfProgram } from "@/core/generators/generate";
+import { validateProgram } from "@/core/ir/program";
 import { buildRequestSchema, type BuildErrorCode, type BuildEvent, type Esp32Board, type Esp32Compiler, type Esp32Target, type FirmwareImage } from "@/types/compiler.types";
 
 export type CompilerAdapter = (source: string, target: Esp32Target, onLine: (text: string) => void) => Promise<FirmwareImage[]>;
@@ -72,7 +73,7 @@ export function createCompilerService(adapters: Record<Esp32Compiler, CompilerAd
       const started = performance.now();
       let source: string;
       try {
-        source = compileProgramSource(program, board);
+        source = generateEspIdfProgram(validateProgram(program), board);
       } catch (error) {
         throw new CompilerRequestError("invalid_request", error instanceof Error ? error.message : "Chương trình không hợp lệ.");
       }
