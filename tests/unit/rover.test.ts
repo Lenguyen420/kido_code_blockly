@@ -128,10 +128,12 @@ it("falls back to Friendly REPL when BLE firmware ignores Ctrl+A", async () => {
 }, 10_000);
 
 it("retries Yolo:Bit writes at the same offset when acknowledgements are lost or bytes are missing", async () => {
-  const payload = new TextEncoder().encode("Dữ liệu gốc\n".repeat(9));
+  const payload = new TextEncoder().encode("Dữ liệu gốc\n".repeat(20));
   const received = new Uint8Array(payload.length);
   const writes: number[] = [];
+  const lengths: number[] = [];
   const reopen = vi.fn();
+  const onBackoff = vi.fn();
   const execute = vi.fn(async (command: string) => {
     const chunk = /^_kido_write_chunk\((\d+), (\d+), "([A-Za-z0-9+/=]+)", "([^"]+)"\)$/.exec(command);
     if (chunk) {
@@ -139,20 +141,23 @@ it("retries Yolo:Bit writes at the same offset when acknowledgements are lost or
       const length = Number(chunk[2]);
       const bytes = Uint8Array.from(atob(chunk[3]), (character) => character.charCodeAt(0));
       writes.push(offset);
+      lengths.push(length);
       if (writes.length === 1) {
         received.set(bytes, offset);
         throw new DOMException("Lost BLE notification", "TimeoutError");
       }
-      if (writes.length === 3) received.set(bytes.subarray(0, length - 1), offset);
+      if (writes.length === 5) received.set(bytes.subarray(0, length - 1), offset);
       else received.set(bytes, offset);
       return { stdout: `${chunk[4]} ${offset} ${btoa(String.fromCharCode(...received.slice(offset, offset + length)))}`, stderr: "" };
     }
     const marker = /print\("(KIDO_FILE_[^"\r\n]+)"\)$/.exec(command)?.[1];
     return { stdout: marker ?? "", stderr: "" };
   });
-  await uploadVerifiedMainProgram({ execute }, payload, { reopen });
+  await uploadVerifiedMainProgram({ execute }, payload, { reopen, fast: true, onBackoff });
   expect(reopen).toHaveBeenCalledOnce();
-  expect(writes.slice(0, 4)).toEqual([0, 0, 64, 64]);
+  expect(onBackoff).toHaveBeenCalledOnce();
+  expect(writes.slice(0, 6)).toEqual([0, 0, 64, 128, 192, 192]);
+  expect(lengths.slice(0, 3)).toEqual([192, 64, 64]);
   expect(received).toEqual(payload);
   expect(execute.mock.lastCall?.[0]).toContain('os.rename("_kido_main.tmp", "main.py")');
 });

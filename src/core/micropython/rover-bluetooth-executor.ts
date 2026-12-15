@@ -24,9 +24,12 @@ export function runRoverBluetoothProbe(transport: RoverBleTransport, probe: Rove
 }
 
 export function uploadRoverBluetoothProgram(transport: RoverBleTransport, source: Uint8Array, onPrompt: () => void,
-  refreshSession: () => Promise<void>) {
+  refreshSession: () => Promise<void>, pace: { fast: boolean; onBackoff: () => void }) {
   return withRepl(transport, onPrompt, async (execute, reopen) => {
-    await uploadVerifiedMainProgram({ execute }, source, { signal: transport.signal, beforeCommand: refreshSession, reopen });
+    await uploadVerifiedMainProgram({ execute }, source, {
+      signal: transport.signal, beforeCommand: refreshSession, reopen,
+      fast: pace.fast && transport.repl.mode === "raw", onBackoff: pace.onBackoff,
+    });
     return ["main.py"];
   });
 }

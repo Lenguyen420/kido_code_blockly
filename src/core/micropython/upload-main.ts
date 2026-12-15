@@ -6,20 +6,29 @@ type UploadOptions = {
 };
 
 type FileRepl = Pick<MicroPythonRepl, "execute">;
+type FileRequest = { command: string; expected: string };
 
 export async function uploadVerifiedMainProgram(repl: FileRepl, source: Uint8Array, options: UploadOptions & {
   reopen: () => Promise<void>;
+  fast?: boolean;
+  onBackoff?: () => void;
 }) {
   const temporaryFile = "_kido_main.tmp";
   const transfer = crypto.randomUUID().slice(0, 8);
+  let fast = options.fast === true;
 
-  async function confirmed(command: string, expected: string, step: string) {
+  async function confirmed(request: FileRequest | (() => FileRequest), step: string) {
     let reopen = false;
     for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0 && fast) {
+        fast = false;
+        options.onBackoff?.();
+      }
       options.signal?.throwIfAborted();
       await options.beforeCommand?.();
       if (reopen) await options.reopen();
 
+      const { command, expected } = typeof request === "function" ? request() : request;
       let result;
       try {
         result = await repl.execute(command, 8_000, options.signal);
@@ -29,7 +38,11 @@ export async function uploadVerifiedMainProgram(repl: FileRepl, source: Uint8Arr
         reopen = true;
         continue;
       }
-      if (result.stderr.trim()) throw new Error(result.stderr.trim());
+      if (result.stderr.trim()) {
+        // Truncated source can still reach the interpreter and produce a syntax error.
+        if (fast && /(?:^|[\r\n])(?:SyntaxError|IndentationError):/.test(result.stderr.trim())) continue;
+        throw new Error(result.stderr.trim());
+      }
       if (result.stdout.split(/[\r\n]+/).some((line) => line.trim() === expected)) return;
       reopen = false;
     }
@@ -37,7 +50,7 @@ export async function uploadVerifiedMainProgram(repl: FileRepl, source: Uint8Arr
   }
 
   const start = `KIDO_FILE_${transfer}_START`;
-  await confirmed([
+  await confirmed({ expected: start, command: [
     "import os",
     "from ubinascii import a2b_base64, b2a_base64",
     `open("${temporaryFile}", "wb").close()`,
@@ -49,27 +62,33 @@ export async function uploadVerifiedMainProgram(repl: FileRepl, source: Uint8Arr
     "        file.seek(offset)",
     "        print(ack, offset, b2a_base64(file.read(size)).decode().strip())",
     `print("${start}")`,
-  ].join("\n"), start, "tạo tệp tạm");
+  ].join("\n") }, "tạo tệp tạm");
 
-  const chunkSize = 64;
-  for (let offset = 0; offset < source.length; offset += chunkSize) {
-    const chunk = source.subarray(offset, offset + chunkSize);
-    const encoded = btoa(String.fromCharCode(...chunk));
+  for (let offset = 0; offset < source.length;) {
+    let size = 0;
     const ack = `KIDO_FILE_${transfer}_${offset}`;
     // An absolute offset allows retrying even if the write succeeded and only its acknowledgement was lost.
-    await confirmed(`_kido_write_chunk(${offset}, ${chunk.length}, "${encoded}", "${ack}")`,
-      `${ack} ${offset} ${encoded}`, `dữ liệu tại byte ${offset + 1}/${source.length}`);
+    await confirmed(() => {
+      const chunk = source.subarray(offset, offset + (fast ? 192 : 64));
+      size = chunk.length;
+      const encoded = btoa(String.fromCharCode(...chunk));
+      return {
+        command: `_kido_write_chunk(${offset}, ${size}, "${encoded}", "${ack}")`,
+        expected: `${ack} ${offset} ${encoded}`,
+      };
+    }, `dữ liệu tại byte ${offset + 1}/${source.length}`);
+    offset += size;
   }
 
   const saved = `KIDO_FILE_${transfer}_SAVED`;
   // A retry after a lost acknowledgement may find the already committed file.
-  await confirmed([
+  await confirmed({ expected: saved, command: [
     `if "${temporaryFile}" in os.listdir():`,
     `    assert os.stat("${temporaryFile}")[6] == ${source.length}, "KIDO: incomplete file"`,
     `    os.rename("${temporaryFile}", "main.py")`,
     `assert os.stat("main.py")[6] == ${source.length}, "KIDO: incomplete file"`,
     `print("${saved}")`,
-  ].join("\n"), saved, "lưu main.py");
+  ].join("\n") }, "lưu main.py");
 }
 
 export function uploadMainProgram(repl: FileRepl, source: Uint8Array, options?: UploadOptions) {

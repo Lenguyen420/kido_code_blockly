@@ -185,6 +185,8 @@ Kido gửi `0x12` để mở phiên lập trình và `0x13` để đóng phiên 
 
 **Nạp chương trình** lưu mã MicroPython vào `main.py` qua Bluetooth. Nếu chưa kết nối, nút này mở danh sách thiết bị của trình duyệt và tự nạp sau khi bo được chọn và xác minh. Kido ghi từng phần tại vị trí xác định trong tệp tạm rồi đọc lại để đối chiếu dữ liệu. Mỗi phần có tối đa ba lần gửi nếu phản hồi quá hạn hoặc dữ liệu đọc lại bị thiếu. Kido kiểm tra độ dài và thay `main.py` sau khi các phần đều được xác nhận. Thao tác nạp không cần dùng nút trên bo. Chọn **Chạy khối** để chạy thử ngay hoặc để bo chạy `main.py` trong lần khởi động tiếp theo.
 
+Với Raw REPL và Write With Response, Kido gửi phần tệp tối đa 192 byte và rút khoảng cách giữa các gói dữ liệu xuống 20 ms. Nếu quá hạn, dữ liệu đọc lại sai hoặc REPL báo lỗi cú pháp khi truyền nhanh, Kido thử lại cùng vị trí với phần tệp 64 byte và khoảng cách 45 ms. Write Without Response và Friendly REPL dùng nhịp này ngay từ đầu.
+
 Nhật ký hoạt động ghi giờ địa phương cho cảnh báo, lỗi và kết quả thành công. Thu gọn hoặc mở lại bảng bằng nút mũi tên. Chọn **Sao chép nhật ký** nếu cần gửi kết quả trên bo thật.
 
 Sau khi Rover báo sẵn sàng, **Chạy khối** và **Dừng** điều khiển bo đang kết nối. Sau khi ngắt kết nối thiết bị, **Chạy khối** chuyển về mô phỏng. Bluetooth Rover dùng firmware Yolo:Bit. [Hướng dẫn Rover của OhStem](https://wiki.ohstem.vn/robot_rover/rover-orc-junior/lap-trinh) · [Mã nguồn BLE UART và REPL](https://github.com/AITT-VN/yolobit_bluetooth).

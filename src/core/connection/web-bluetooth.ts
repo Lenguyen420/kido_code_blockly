@@ -61,6 +61,7 @@ interface Session {
   repl: RoverBleTransport["repl"];
   testing?: boolean;
   uploading?: boolean;
+  uploadPace?: "fast" | "conservative";
   ohstemReplOpen?: boolean;
   pendingWrite?: Promise<void>;
   programReceive?: Characteristic;
@@ -444,6 +445,8 @@ export class WebBluetoothTransport {
     const characteristic = session.receive;
     if (!characteristic) throw new Error("Bluetooth UART chưa sẵn sàng.");
     const withoutResponse = characteristic.properties?.write === false && characteristic.properties.writeWithoutResponse;
+    const fastUpload = session.uploading && session.uploadPace === "fast" && session.repl.mode === "raw";
+    const packetDelay = fastUpload && value.length > 1 ? 20 : 45;
     const bytes = new TextEncoder().encode(value);
     for (let offset = 0; offset < bytes.length; offset += roverUart.chunkSize) {
       signal.throwIfAborted();
@@ -457,7 +460,7 @@ export class WebBluetoothTransport {
         const clear = () => { if (session.pendingWrite === write) session.pendingWrite = undefined; };
         void write.then(clear, clear);
       }
-      if (session.uploading || offset + roverUart.chunkSize < bytes.length) await wait(45, signal);
+      if (session.uploading || offset + roverUart.chunkSize < bytes.length) await wait(packetDelay, signal);
     }
   }
 
@@ -509,11 +512,17 @@ export class WebBluetoothTransport {
     session.uploading = true;
     try {
       if (dependencies.length) await this.verifyRoverDrivers(session, dependencies);
+      const fast = session.uploadPace !== "conservative" && session.receive?.properties?.write === true;
+      if (fast) session.uploadPace = "fast";
       await this.roverTask(session, "Nạp chương trình", 30_000 + bytes.length * 25,
-        (transport, onPrompt, refreshSession) => uploadRoverBluetoothProgram(transport, bytes, onPrompt, refreshSession));
+        (transport, onPrompt, refreshSession) => uploadRoverBluetoothProgram(transport, bytes, onPrompt, refreshSession, {
+          fast,
+          onBackoff: () => { session.uploadPace = "conservative"; },
+        }));
       return this.session === session;
     } finally {
       session.uploading = false;
+      if (session.uploadPace === "fast") session.uploadPace = undefined;
     }
   }
 
