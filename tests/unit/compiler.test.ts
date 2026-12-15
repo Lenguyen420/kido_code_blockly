@@ -167,6 +167,52 @@ describe("compiler client", () => {
     expect(send).toHaveBeenCalledWith("/compiler", expect.objectContaining({ body: JSON.stringify(request), signal }));
   });
 
+  it("uses the token returned by compile and retries once without a stale token", async () => {
+    const success = (token: string) => new Response(JSON.stringify({ type: "success", firmware }) + "\n", {
+      headers: { "X-Guest-Token": token },
+    });
+    const send = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(success("first-guest"))
+      .mockResolvedValueOnce(Response.json({ code: "forbidden", message: "Token đã hết hạn" }, { status: 401 }))
+      .mockResolvedValueOnce(success("new-guest"))
+      .mockResolvedValueOnce(success("other-endpoint-guest"));
+    let url = "/compiler";
+    const client = createHttpCompilerClient(() => url, send);
+    const signal = new AbortController().signal;
+
+    await expect(client.build(request, signal, vi.fn())).resolves.toEqual(firmware);
+    await expect(client.build(request, signal, vi.fn())).resolves.toEqual(firmware);
+    url = "/other-compiler";
+    await expect(client.build(request, signal, vi.fn())).resolves.toEqual(firmware);
+    expect(send.mock.calls.map(([endpoint, init]) => ({
+      endpoint,
+      token: new Headers(init?.headers).get("X-Guest-Token"),
+      authorization: new Headers(init?.headers).get("Authorization"),
+      credentials: init?.credentials,
+      body: init?.body,
+      signal: init?.signal,
+    }))).toEqual([
+      ["/compiler", null],
+      ["/compiler", "first-guest"],
+      ["/compiler", null],
+      ["/other-compiler", null],
+    ].map(([endpoint, token]) => ({ endpoint, token, authorization: null, credentials: "omit", body: JSON.stringify(request), signal })));
+  });
+
+  it("reports a denied anonymous request and uses Retry-After without sending another build", async () => {
+    const send = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ code: "forbidden", message: "Token không hợp lệ" }, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ statusCode: 429, message: "Quá nhiều yêu cầu" }, {
+        status: 429, headers: { "Retry-After": "15" },
+      }));
+    const client = createHttpCompilerClient("/compiler", send);
+    const signal = new AbortController().signal;
+    await expect(client.build(request, signal, vi.fn())).rejects.toMatchObject({ code: "forbidden" });
+    expect(send).toHaveBeenCalledTimes(1);
+    await expect(client.build(request, signal, vi.fn())).rejects.toMatchObject({ code: "busy", message: expect.stringContaining("15 giây") });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
   it("returns typed HTTP failures and rejects a truncated firmware result", async () => {
     const send = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json({ code: "busy", message: "Đang bận" }, { status: 409 }))

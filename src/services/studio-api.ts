@@ -1,5 +1,6 @@
 export const studioApiUrl = (process.env.NEXT_PUBLIC_KIDO_API_URL ?? "").trim().replace(/\/+$/, "");
-export const studioApiEnabled = studioApiUrl.length > 0 || process.env.NODE_ENV === "production";
+const guestMode = process.env.NEXT_PUBLIC_KIDO_GUEST_MODE ?? (process.env.NODE_ENV === "production" ? "1" : "0");
+export const studioApiEnabled = guestMode === "0" && studioApiUrl.length > 0;
 
 export class StudioApiError extends Error {
   constructor(readonly status: number, message: string) { super(message); }

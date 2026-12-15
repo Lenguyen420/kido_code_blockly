@@ -398,6 +398,7 @@ test("xuất mẫu LED thành chương trình khởi động ESP-IDF", async ({ 
 
 test("nạp PlatformIO tự build, lọc Info và build lại sau khi sửa khối", async ({ page }) => {
   const requests: unknown[] = [];
+  const tokens: (string | undefined)[] = [];
   const firstBuild = Promise.withResolvers<void>();
   await page.addInitScript(() => {
     const port = Object.assign(new EventTarget(), {
@@ -416,9 +417,25 @@ test("nạp PlatformIO tự build, lọc Info và build lại sau khi sửa kh�
     } } });
   });
   await page.route("**/api/v1/firmware/compile", async (route) => {
+    const headers = {
+      "Access-Control-Allow-Origin": new URL(page.url()).origin,
+      "Access-Control-Expose-Headers": "X-Guest-Token",
+    };
+    if (route.request().method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: {
+        ...headers, "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type, X-Guest-Token",
+      } });
+      return;
+    }
+    tokens.push(route.request().headers()["x-guest-token"]);
+    expect(route.request().headers()["authorization"]).toBeUndefined();
     requests.push(route.request().postDataJSON());
+    if (requests.length === 2) {
+      await route.fulfill({ status: 401, headers, json: { code: "forbidden", message: "Token đã hết hạn" } });
+      return;
+    }
     if (requests.length === 1) await firstBuild.promise;
-    await route.fulfill({ contentType: "application/x-ndjson", body: [
+    await route.fulfill({ headers: { ...headers, "X-Guest-Token": "test-guest" }, contentType: "application/x-ndjson", body: [
       { type: "timing", stage: "Generate Code", ms: 1 },
       { type: "timing", stage: "Cache Lookup", ms: 5, cache: "miss" },
       { type: "timing", stage: "Compile", ms: 50 },
@@ -473,7 +490,9 @@ test("nạp PlatformIO tự build, lọc Info và build lại sau khi sửa kh�
   await expect(log.getByText(/\[Error\].*Chưa build được firmware/)).toBeVisible();
   await expect(log).toContainText("[Info] Total Time");
   await expect(page.locator("html")).toHaveAttribute("data-esp-idf-chooser-count", "2");
-  expect(requests).toHaveLength(2);
+  expect(tokens).toEqual([undefined, "test-guest", undefined]);
+  expect(requests).toHaveLength(3);
+  expect(requests[2]).toEqual(requests[1]);
   expect(requests[1]).toEqual({
     board: "esp32-devkit-v1",
     compiler: "platformio",

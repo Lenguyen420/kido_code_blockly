@@ -15,16 +15,17 @@ Mở [Kido Code tại localhost](http://localhost:3000). Trong **Mẫu dự án*
 
 ### Cấu hình frontend triển khai
 
-Trong project frontend trên nền tảng triển khai, khai báo hai URL API ở môi trường Production trước khi build.
+Guest Mode mặc định bật trong bản production. Học sinh mở Studio, kéo thả và nạp chương trình trực tiếp. Dự án và dữ liệu mô phỏng của khách được lưu bằng IndexedDB theo trình duyệt và origin.
 
 ```dotenv
-NEXT_PUBLIC_KIDO_API_URL=https://blocklybe.vercel.app/api/v1
-NEXT_PUBLIC_KIDO_FIRMWARE_API_URL=https://<tên-miền-dịch-vụ-biên-dịch>/api/v1
+NEXT_PUBLIC_KIDO_GUEST_MODE=1
+NEXT_PUBLIC_KIDO_API_URL=https://api.blockly.skilltripx.com.vn/api/v1
+NEXT_PUBLIC_KIDO_FIRMWARE_API_URL=https://firmware.blockly.skilltripx.com.vn/api/v1
 ```
 
-Thêm origin của frontend vào `CORS_ORIGINS` trên cả API Studio và dịch vụ biên dịch. Triển khai lại frontend sau khi cập nhật biến môi trường.
+Origin production của Studio là `https://kidocodeblockly.vercel.app`. Dịch vụ firmware phải cho phép origin này trong `CORS_ORIGINS`. Triển khai lại frontend sau khi cập nhật biến môi trường.
 
-Frontend sử dụng API Studio cho dự án, danh mục Blockly, thiết bị, bảng IoT, lệnh và dữ liệu mô phỏng. Có thể bấm **Tạo dữ liệu mẫu** ở trang **Thiết bị** để thêm Robot Car và bảng Nhà thông minh vào máy chủ. Dữ liệu mẫu trùng ID được giữ nguyên.
+Các bản triển khai có quyền truy cập Studio API có thể đặt `NEXT_PUBLIC_KIDO_GUEST_MODE=0` và cấu hình `NEXT_PUBLIC_KIDO_API_URL` để dùng dữ liệu máy chủ. Chế độ đó dùng cơ chế xác thực của môi trường triển khai.
 
 Chế độ phát triển và kiểm thử có thể bỏ trống `NEXT_PUBLIC_KIDO_API_URL` để mở dữ liệu IndexedDB cũ. Để chuyển một dự án, xuất JSON từ IndexedDB rồi dùng **Nhập dự án** trên bản frontend đã kết nối API. Chuỗi MongoDB thuộc cấu hình backend.
 
@@ -55,9 +56,9 @@ Sau khi nạp firmware hỗ trợ OTA qua USB một lần, chọn **Kết nối 
 
 ### Cấu hình API biên dịch
 
-Đặt `NEXT_PUBLIC_KIDO_API_URL=https://blocklybe.vercel.app/api/v1` cho dữ liệu và `NEXT_PUBLIC_KIDO_FIRMWARE_API_URL` thành URL HTTPS của container biên dịch, kết thúc bằng `/api/v1`. Cấu hình hai biến trước khi build frontend. Container biên dịch được đóng gói ở `blockly_be/deploy/firmware/Dockerfile`. Thêm origin frontend vào `CORS_ORIGINS` của các API cần gọi.
+API firmware mặc định trên production là `https://firmware.blockly.skilltripx.com.vn/api/v1`. Dùng `NEXT_PUBLIC_KIDO_FIRMWARE_API_URL` nếu chạy với worker khác. URL kết thúc bằng `/api/v1`.
 
-Trình duyệt gửi IR Blockly đến `POST /api/v1/firmware/compile` trên dịch vụ biên dịch. Backend xác thực IR, chạy ESP-IDF hoặc PlatformIO và trả nhật ký cùng firmware theo luồng NDJSON. Web Serial và Web Bluetooth nạp firmware lên thiết bị từ trình duyệt. [Kiến trúc biên dịch firmware](docs/COMPILER-ARCHITECTURE.md)
+Trình duyệt gửi IR Blockly đến `POST /api/v1/firmware/compile`. Worker có thể trả `X-Guest-Token`, được giữ trong bộ nhớ trang để dùng cho lần biên dịch sau. Nếu worker trả 401 khi nhận token cũ, frontend gửi lại yêu cầu một lần để worker tự cấp token. Backend trả nhật ký và firmware theo luồng NDJSON. Web Serial và Web Bluetooth nạp firmware từ trình duyệt. [Kiến trúc biên dịch firmware](docs/COMPILER-ARCHITECTURE.md)
 
 Trong **Khối lệnh mở rộng**, chọn **Thư viện ESP32 DevKit V1** hoặc **Thư viện ESP32-S3** theo bo mạch của dự án. Mỗi thư viện có mục riêng để thêm hoặc gỡ độc lập, gồm các khối PWM và servo, động cơ, Wi-Fi và IoT mẫu, toán và logic mở rộng.
 
@@ -80,7 +81,7 @@ Các kiểm thử trình duyệt mặc định dùng IndexedDB. Để chạy `np
 
 1. Đưa phiên bản muốn triển khai lên GitHub. Trong Vercel, chọn **Add New → Project** rồi nhập kho `Lenguyen420/kido_code_blockly`.
 2. Dùng preset **Next.js** và giữ **Root Directory** ở thư mục gốc của repo. `package.json` đặt Node.js 24. `vercel.json` cấu hình `npm ci --include=dev` và `npm run build`. Bước `postinstall` tự sao chép tài nguyên Blockly. [Next.js trên Vercel](https://vercel.com/docs/frameworks/full-stack/nextjs) · [Cấu hình Node.js](https://vercel.com/docs/functions/runtimes/node-js/node-js-versions)
-3. Chọn **Deploy**. Để dùng backend, đặt `NEXT_PUBLIC_KIDO_API_URL` thành URL HTTPS của API trước khi build và thêm origin của frontend vào `CORS_ORIGINS` trên backend.
+3. Chọn **Deploy**. Giữ Guest Mode cho Studio học sinh và kiểm tra origin Vercel có trong `CORS_ORIGINS` của worker firmware.
 
 Trong chế độ cục bộ, dữ liệu IndexedDB theo từng địa chỉ trang. Nếu chuyển dữ liệu từ localhost sang tên miền Vercel, xuất bản sao lưu ở địa chỉ cũ rồi nhập tại **Cài đặt** trên địa chỉ mới.
 
