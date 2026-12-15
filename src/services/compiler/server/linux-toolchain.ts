@@ -1,0 +1,101 @@
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { espIdfVersion, pioEnvironments } from "@/configs/compiler.config";
+import type { CompilerAdapter } from "../compiler.service";
+import type { CompilerEnvironment } from "./compiler-environment";
+import { readFirmware } from "./firmware.service";
+
+type RunTool = (
+  command: string, args: string[], cwd: string, onLine: (line: string) => void,
+) => Promise<void>;
+
+function toolRunner(config: CompilerEnvironment): RunTool {
+  return (command, args, cwd, onLine) => {
+    config.signal?.throwIfAborted();
+    return new Promise((resolve, reject) => {
+      const env = { ...process.env, PYTHONUNBUFFERED: "1", PYTHONIOENCODING: "utf-8" };
+      delete (env as NodeJS.ProcessEnv).MONGODB_URI;
+      const child = spawn(command, args, {
+        cwd, env, detached: true, stdio: ["ignore", "pipe", "pipe"],
+      });
+      for (const stream of [child.stdout, child.stderr]) {
+        createInterface({ input: stream, crlfDelay: Infinity }).on("line", (line) => {
+          if (line.trim()) onLine(line.slice(0, 8192));
+        });
+      }
+
+      let failed: Error | undefined;
+      let forceKill: ReturnType<typeof setTimeout> | undefined;
+      const killGroup = (signal: NodeJS.Signals) => {
+        if (!child.pid) return;
+        try { process.kill(-child.pid, signal); }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ESRCH") child.kill(signal);
+        }
+      };
+      const stop = (message: string) => {
+        if (failed) return;
+        failed = new Error(message);
+        killGroup("SIGTERM");
+        forceKill = setTimeout(() => killGroup("SIGKILL"), 3000);
+        forceKill.unref();
+      };
+      const abort = () => stop("Máy chủ đang dừng trình biên dịch.");
+      config.signal?.addEventListener("abort", abort, { once: true });
+      const deadline = setTimeout(() => stop("Trình biên dịch vượt thời gian cho phép."), config.timeoutMs ?? 600_000);
+      deadline.unref();
+
+      child.once("error", (error) => { failed ??= error; });
+      child.once("close", (code) => {
+        if (forceKill) killGroup("SIGKILL");
+        clearTimeout(forceKill);
+        clearTimeout(deadline);
+        config.signal?.removeEventListener("abort", abort);
+        if (failed) reject(failed);
+        else if (code === 0) resolve();
+        else reject(new Error(`Trình biên dịch kết thúc với mã ${code ?? "không xác định"}. Xem nhật ký build.`));
+      });
+    });
+  };
+}
+
+async function writeChanged(file: string, value: string) {
+  const current = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  if (current !== value) await writeFile(file, value);
+}
+
+export function linuxAdapters(config: CompilerEnvironment, run = toolRunner(config)) {
+  const idf: CompilerAdapter = async (source, target, onLine) => {
+    const project = config.espIdfProject;
+    const build = join(project, "build", "studio-" + target);
+    const generated = join(build, "kido_program.cpp");
+    const versionFile = await readFile(join(config.idfFramework, "tools", "cmake", "version.cmake"), "utf8");
+    const installed = ["MAJOR", "MINOR", "PATCH"].map((part) =>
+      new RegExp(`set\\(IDF_VERSION_${part}\\s+(\\d+)\\)`).exec(versionFile)?.[1],
+    ).join(".");
+    if (installed !== espIdfVersion) throw new Error(`Máy chủ cần ESP-IDF ${espIdfVersion}.`);
+    await mkdir(build, { recursive: true });
+    await writeChanged(generated, source);
+    await run(join(config.idfFramework, "tools", "idf.py"), [
+      "-B", build, "-D", `IDF_TARGET=${target}`, "-D", `SDKCONFIG=${join(build, "sdkconfig")}`,
+      "-D", `KIDO_PROGRAM_SOURCE=${generated}`, "build",
+    ], project, onLine);
+    return readFirmware(build, "flasher_args.json", target);
+  };
+
+  const platformio: CompilerAdapter = async (source, target, onLine) => {
+    const project = config.platformIoProject;
+    const environment = pioEnvironments[target];
+    await writeChanged(join(project, "src", `kido_program.${target}.cpp`), source);
+    await run(config.platformIoExecutable ?? "pio", [
+      "run", "--project-dir", project, "--environment", environment,
+    ], project, onLine);
+    return readFirmware(join(project, ".pio", "build", environment), "kido-flash.json", target);
+  };
+
+  return { "esp-idf": idf, platformio };
+}

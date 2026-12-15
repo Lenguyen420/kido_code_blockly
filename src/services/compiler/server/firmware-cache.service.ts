@@ -8,7 +8,7 @@ import type { CompilerEnvironment } from "./compiler-environment";
 
 const cachedImages = z.array(firmwareImageSchema).min(1);
 const maxEntries = 24;
-const cacheFormat = 2;
+const cacheFormat = 3;
 
 const sha256 = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === "ENOENT";
@@ -54,6 +54,7 @@ async function buildInputs(config: CompilerEnvironment, compiler: Esp32Compiler,
     join(idf, "sdkconfig.defaults"), join(idf, "kido-ota.csv"),
     join(config.projectRoot, "scripts", "esp32-ota-config.ps1"),
     join(config.projectRoot, "src", "configs", "compiler-targets.json"),
+    join(config.projectRoot, "src", "services", "compiler", "server", "linux-toolchain.ts"),
     ...await inputTree(join(idf, "main")),
   ];
   if (compiler === "esp-idf") {
@@ -87,7 +88,7 @@ export function createFirmwareCache(config: CompilerEnvironment) {
       const sdkconfigPath = compiler === "esp-idf" ? join(config.espIdfProject, "build", `studio-${target}`, "sdkconfig")
         : join(config.platformIoProject, `sdkconfig.${pioEnvironments[target]}`);
       const [, sdkconfig] = await fingerprintFile(sdkconfigPath);
-      const stable = sha256(JSON.stringify([compiler, board, target, espIdfVersion, source, config.buildEnvironment, inputs]));
+      const stable = sha256(JSON.stringify([process.platform, compiler, board, target, espIdfVersion, source, config.buildEnvironment, inputs]));
       return { digest: sha256(JSON.stringify([cacheFormat, stable, sdkconfig])), inputs: stable, sdkconfig };
     },
     async read(key: string): Promise<FirmwareImage[] | undefined> {

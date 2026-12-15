@@ -13,19 +13,20 @@ npm run dev
 
 Mở [Kido Code tại localhost](http://localhost:3000). Trong **Mẫu dự án**, chọn **Đèn LED nhấp nháy** hoặc **Đèn tự động**, sau đó chọn **Chạy khối**. Các bản nháp JavaScript, Python và C++ được lưu riêng theo ngôn ngữ. Các dự án và tệp sao lưu có thể xuất sang JSON.
 
-### Kết nối backend Blockly
+### Cấu hình frontend triển khai
 
-Trong thư mục frontend, tạo `.env.local` từ `.env.example` nếu chưa có, rồi đặt địa chỉ gốc của API.
+Trong project frontend trên nền tảng triển khai, khai báo hai URL API ở môi trường Production trước khi build.
 
 ```dotenv
-NEXT_PUBLIC_KIDO_API_URL=http://127.0.0.1:4001/api/v1
+NEXT_PUBLIC_KIDO_API_URL=https://blocklybe.vercel.app/api/v1
+NEXT_PUBLIC_KIDO_FIRMWARE_API_URL=https://<tên-miền-dịch-vụ-biên-dịch>/api/v1
 ```
 
-Khởi động `npm run dev` trong `blockly_be`, sau đó khởi động frontend ở cổng `3000`. Cấu hình `CORS_ORIGINS` của backend phải có origin đang mở frontend, mặc định là `http://localhost:3000` hoặc `http://127.0.0.1:3000`. Khởi động lại frontend sau khi sửa `.env.local`.
+Thêm origin của frontend vào `CORS_ORIGINS` trên cả API Studio và dịch vụ biên dịch. Triển khai lại frontend sau khi cập nhật biến môi trường.
 
-Khi có URL API, frontend sử dụng backend cho dự án, danh mục Blockly, thiết bị, bảng IoT, lệnh và dữ liệu mô phỏng. Có thể bấm **Tạo dữ liệu mẫu** ở trang **Thiết bị** để thêm Robot Car và bảng Nhà thông minh vào máy chủ. Dữ liệu mẫu trùng ID được giữ nguyên.
+Frontend sử dụng API Studio cho dự án, danh mục Blockly, thiết bị, bảng IoT, lệnh và dữ liệu mô phỏng. Có thể bấm **Tạo dữ liệu mẫu** ở trang **Thiết bị** để thêm Robot Car và bảng Nhà thông minh vào máy chủ. Dữ liệu mẫu trùng ID được giữ nguyên.
 
-Để sử dụng IndexedDB, bỏ trống `NEXT_PUBLIC_KIDO_API_URL`. Dữ liệu IndexedDB đã có vẫn thuộc trình duyệt và origin cũ. Để chuyển một dự án, xuất JSON khi đang dùng IndexedDB rồi dùng **Nhập dự án** sau khi bật API. Phần sao lưu trong **Cài đặt** thao tác trên IndexedDB. Chỉ đặt URL API trong frontend; chuỗi MongoDB thuộc file `.env` của backend.
+Chế độ phát triển và kiểm thử có thể bỏ trống `NEXT_PUBLIC_KIDO_API_URL` để mở dữ liệu IndexedDB cũ. Để chuyển một dự án, xuất JSON từ IndexedDB rồi dùng **Nhập dự án** trên bản frontend đã kết nối API. Chuỗi MongoDB thuộc cấu hình backend.
 
 ## Khối Rover từ AITT-VN
 
@@ -35,14 +36,14 @@ Mọi bo mạch có cùng các nhóm Blockly mặc định. Trong dự án **Yol
 
 Trong trình lập trình, chọn **Kết nối thiết bị → USB KIDO-ESP32** hoặc **Bluetooth** để xác minh bo chạy firmware KIDO-ESP32 qua PING/PONG. Chọn **USB MicroPython** để chạy khối trên bo đã cài MicroPython. [Cách build, nạp và kiểm tra firmware trên bo](docs/BLE-PROTOCOL.md)
 
-Chạy backend Windows có bật biên dịch firmware, sau đó mở frontend bằng Chrome hoặc Edge. Thanh công cụ của các dự án ESP32 có hai lựa chọn **Trình biên dịch**. Lựa chọn được lưu trong trình duyệt.
+Mở frontend bằng Chrome hoặc Edge. Thanh công cụ của các dự án ESP32 có hai lựa chọn **Trình biên dịch**. Lựa chọn được lưu trong trình duyệt và gửi đến API biên dịch từ xa.
 
-| Trình biên dịch | Công cụ cục bộ | Thư mục firmware |
+| Trình biên dịch | Công cụ trên máy chủ | Thư mục firmware |
 | --- | --- | --- |
-| ESP-IDF 5.5.4 (mặc định) | ESP-IDF 5.5.4 cùng môi trường Python và toolchain đã cài. Kido kiểm tra đúng phiên bản trước khi build. Script dùng terminal ESP-IDF đã kích hoạt, `KIDO_ESPRESSIF_ROOT`, `IDF_TOOLS_PATH` hoặc thư mục `Espressif` trên ổ hệ thống. | `firmware/esp32/build/studio-<target>/` |
-| PlatformIO (PIO Home) | PlatformIO Core từ PATH hoặc `%USERPROFILE%\.platformio\penv\Scripts\pio.exe`. Có thể đặt `KIDO_PIO_EXE` thành đường dẫn đầy đủ đến `pio.exe`. Giữ `esp32_Devkit_M1` cạnh `kido_code_blockly`. | `../esp32_Devkit_M1/.pio/build/<env>/` |
+| ESP-IDF 5.5.4 (mặc định) | ESP-IDF cùng môi trường Python và toolchain đi kèm image dịch vụ. Kido kiểm tra phiên bản trước khi build. | `firmware/esp32/build/studio-<target>/` |
+| PlatformIO (PIO Home) | PlatformIO Core và Espressif 32 9.0.0 đi kèm image dịch vụ. | `../esp32_Devkit_M1/.pio/build/<env>/` |
 
-PlatformIO dùng Espressif 32 9.0.0 với ESP-IDF 6.1.1. PIO Home mặc định chọn ESP32-S3-DevKitM-1. Kido chọn môi trường theo bo của dự án, gồm ESP32 DevKit V1, ESP32-S3 và ESP32-C3. Lần biên dịch đầu có thể tải toolchain và các gói ESP-IDF qua mạng. Quá trình biên dịch chạy trên máy Windows.
+Kido chọn môi trường biên dịch theo bo của dự án, gồm ESP32 DevKit V1, ESP32-S3 và ESP32-C3.
 
 - Bạn có thể chọn cổng trước qua **Kết nối thiết bị → Chọn cổng USB để nạp** hoặc bấm **Nạp chương trình** để chọn cổng khi được hỏi. Kido tra cache hoặc biên dịch trước, rồi thử tự kết nối bootloader. Làm thao tác BOOT và EN/RST khi **Nhật ký hoạt động** hiện hướng dẫn.
 - **Xuất mã nguồn** tải tệp `.esp-idf.cpp` hoặc `.platformio.cpp`. Hai tệp dùng chung bộ sinh mã.
@@ -54,18 +55,9 @@ Sau khi nạp firmware hỗ trợ OTA qua USB một lần, chọn **Kết nối 
 
 ### Cấu hình API biên dịch
 
-Trong `.env` của `blockly_be`, đặt `KIDO_FIRMWARE_ENABLED=1` và chạy `npm run dev` trên máy Windows đã cài toolchain. Trong `.env.local` của frontend, dùng `NEXT_PUBLIC_KIDO_API_URL=http://127.0.0.1:4001/api/v1`. Nếu dịch vụ biên dịch có URL riêng hoặc chỉ dùng IndexedDB cho dự án, đặt `NEXT_PUBLIC_KIDO_FIRMWARE_API_URL` thành URL gốc của API biên dịch. Khởi động lại frontend sau khi đổi URL.
+Đặt `NEXT_PUBLIC_KIDO_API_URL=https://blocklybe.vercel.app/api/v1` cho dữ liệu và `NEXT_PUBLIC_KIDO_FIRMWARE_API_URL` thành URL HTTPS của container biên dịch, kết thúc bằng `/api/v1`. Cấu hình hai biến trước khi build frontend. Container biên dịch được đóng gói ở `blockly_be/deploy/firmware/Dockerfile`. Thêm origin frontend vào `CORS_ORIGINS` của các API cần gọi.
 
-Các biến dưới đây thuộc cấu hình backend.
-
-| Biến | Công dụng |
-| --- | --- |
-| `KIDO_COMPILER_ROOT` | Thư mục `kido_code_blockly` chứa mã nguồn compiler, `scripts` và `firmware`. Mặc định dùng repo cùng cấp với `blockly_be`. Project PIO nằm cạnh thư mục này. |
-| `KIDO_ESPRESSIF_ROOT` | Thư mục cài Espressif có các thư mục con `frameworks` và `python_env`. Đặt biến này khi cần chỉ định nơi tìm SDK. |
-| `KIDO_PIO_EXE` | Đường dẫn đầy đủ đến PlatformIO Core CLI. |
-| `KIDO_POWERSHELL_EXE` | Tên hoặc đường dẫn đầy đủ đến PowerShell dùng để chạy hai script. Mặc định là `powershell.exe`. |
-
-Trình duyệt gửi IR của chương trình Blockly đến `POST /api/v1/firmware/compile` trên backend. Nếu cả hai biến URL đều trống khi mở frontend bằng HTTP trên localhost, trình biên dịch mặc định gọi `http://127.0.0.1:4001/api/v1`. Trên tên miền triển khai, cấu hình URL API trước khi build frontend. Backend xác thực IR, chạy ESP-IDF hoặc PlatformIO và trả nhật ký cùng firmware theo luồng NDJSON. Web Serial và Web Bluetooth nạp firmware lên thiết bị từ trình duyệt. [Kiến trúc biên dịch firmware](docs/COMPILER-ARCHITECTURE.md)
+Trình duyệt gửi IR Blockly đến `POST /api/v1/firmware/compile` trên dịch vụ biên dịch. Backend xác thực IR, chạy ESP-IDF hoặc PlatformIO và trả nhật ký cùng firmware theo luồng NDJSON. Web Serial và Web Bluetooth nạp firmware lên thiết bị từ trình duyệt. [Kiến trúc biên dịch firmware](docs/COMPILER-ARCHITECTURE.md)
 
 Trong **Khối lệnh mở rộng**, chọn **Thư viện ESP32 DevKit V1** hoặc **Thư viện ESP32-S3** theo bo mạch của dự án. Mỗi thư viện có mục riêng để thêm hoặc gỡ độc lập, gồm các khối PWM và servo, động cơ, Wi-Fi và IoT mẫu, toán và logic mở rộng.
 

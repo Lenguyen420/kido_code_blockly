@@ -1,5 +1,4 @@
 import { buildEventSchema, buildProblemSchema, type BuildErrorCode, type CompilerClient, type FirmwareImage } from "@/types/compiler.types";
-import { studioApiUrl } from "@/services/studio-api";
 
 export class CompilerClientError extends Error {
   constructor(readonly code: BuildErrorCode, message: string) {
@@ -12,7 +11,7 @@ export function createHttpCompilerClient(endpoint: string | (() => string), send
     async build(request, signal, onLine, onTiming) {
       const url = typeof endpoint === "function" ? endpoint() : endpoint;
       if (!url) throw new CompilerClientError("unavailable",
-        "Chưa có URL biên dịch. Đặt NEXT_PUBLIC_KIDO_FIRMWARE_API_URL hoặc NEXT_PUBLIC_KIDO_API_URL rồi khởi động lại frontend.");
+        "Chưa cấu hình dịch vụ biên dịch. Đặt NEXT_PUBLIC_KIDO_FIRMWARE_API_URL rồi triển khai lại frontend.");
       let response: Response;
       try {
         response = await send(url, {
@@ -56,17 +55,11 @@ export function createHttpCompilerClient(endpoint: string | (() => string), send
   };
 }
 
-const firmwareApiUrl = (process.env.NEXT_PUBLIC_KIDO_FIRMWARE_API_URL ?? "").trim().replace(/\/+$/, "") || studioApiUrl;
+const firmwareApiUrl = process.env.NEXT_PUBLIC_KIDO_FIRMWARE_API_URL ?? "";
 
-export function resolveFirmwareEndpoint(
-  apiUrl = firmwareApiUrl,
-  location: Pick<Location, "hostname" | "protocol"> | undefined = globalThis.location,
-) {
-  if (apiUrl) return apiUrl + "/firmware/compile";
-  if (location?.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
-    return "http://127.0.0.1:4001/api/v1/firmware/compile";
-  }
-  return "";
+export function resolveFirmwareEndpoint(apiUrl = firmwareApiUrl) {
+  const endpoint = apiUrl.trim().replace(/\/+$/, "");
+  return endpoint ? endpoint + "/firmware/compile" : "";
 }
 
 export const firmwareCompilerClient = createHttpCompilerClient(resolveFirmwareEndpoint);

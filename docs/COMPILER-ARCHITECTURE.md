@@ -22,8 +22,8 @@ Lỗi trước khi chạy build trả JSON `{ code, message }` với HTTP status
 
 ## Chạy và triển khai
 
-Bật `KIDO_FIRMWARE_ENABLED=1` trong backend Windows đã cài toolchain. Backend dùng mã TypeScript, script và cây firmware từ repo `kido_code_blockly` cùng cấp hoặc đường dẫn `KIDO_COMPILER_ROOT`. PlatformIO sử dụng thêm repo `esp32_Devkit_M1` cạnh frontend.
+Triển khai container `blockly_be/deploy/firmware/Dockerfile` trên máy chủ. Image đóng gói ESP-IDF, PlatformIO và cây firmware từ repo `kido_code_blockly`. Dịch vụ biên dịch chạy độc lập với MongoDB.
 
-Frontend lấy URL API từ `NEXT_PUBLIC_KIDO_API_URL` hoặc biến riêng `NEXT_PUBLIC_KIDO_FIRMWARE_API_URL`. Với frontend HTTPS, dịch vụ firmware phải có URL HTTPS mà trình duyệt truy cập được và origin của frontend phải nằm trong `CORS_ORIGINS`.
+Frontend dùng `NEXT_PUBLIC_KIDO_API_URL` cho dữ liệu và `NEXT_PUBLIC_KIDO_FIRMWARE_API_URL` cho biên dịch. Dịch vụ firmware cần URL HTTPS mà trình duyệt truy cập được và origin của frontend phải nằm trong `CORS_ORIGINS`.
 
 Backend giữ khóa build cho đến khi tiến trình công cụ kết thúc, kể cả khi trình duyệt đã đóng kết nối. Dùng một tiến trình backend cho mỗi cây build. Trình duyệt dùng Web Locks để điều phối thao tác nạp của các tab và kiểm tra lại snapshot Blockly trước khi ghi flash.

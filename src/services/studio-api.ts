@@ -1,5 +1,5 @@
 export const studioApiUrl = (process.env.NEXT_PUBLIC_KIDO_API_URL ?? "").trim().replace(/\/+$/, "");
-export const studioApiEnabled = studioApiUrl.length > 0;
+export const studioApiEnabled = studioApiUrl.length > 0 || process.env.NODE_ENV === "production";
 
 export class StudioApiError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
@@ -13,6 +13,7 @@ export function studioRecordPath(resource: Resource, id: string) {
 }
 
 async function request(path: string, method: Method, body?: object, revision?: string) {
+  if (!studioApiUrl) throw new Error("Chưa cấu hình NEXT_PUBLIC_KIDO_API_URL cho frontend.");
   let response: Response;
   try {
     response = await fetch(studioApiUrl + path, {

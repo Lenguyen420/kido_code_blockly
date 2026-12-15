@@ -62,15 +62,9 @@ Có thể dùng `idf.py -p COMx monitor` để đối chiếu PING/PONG khi th�
 
 Chỉ một thiết bị có thể kết nối với mỗi bo cùng lúc. Quyền sau khi xác nhận hết hạn sau 15 giây nếu chưa bắt đầu ghi. Phiên đang ghi bị hủy khi mất kết nối, bất động 20 giây hoặc quá 10 phút. Dành riêng chân BOOT khi cần nạp Bluetooth. Bo từ chối mở quyền nếu chương trình đang cấu hình chân này làm đầu ra.
 
-### Dùng tablet cùng máy biên dịch Windows
+### Dùng trên tablet
 
-Web Bluetooth trên tablet cần trang HTTPS có chứng chỉ được tablet tin cậy. Trên mạng nội bộ, chạy frontend với IP LAN của máy Windows và chứng chỉ có SAN khớp IP đó. Đặt URL backend HTTPS mà tablet truy cập được vào `NEXT_PUBLIC_KIDO_API_URL` hoặc `NEXT_PUBLIC_KIDO_FIRMWARE_API_URL`. Thêm origin HTTPS của frontend vào `CORS_ORIGINS` bên backend.
-
-```powershell
-npm run dev:esp32 -- --lan https://192.168.1.20:3000 --key C:\certs\kido-key.pem --cert C:\certs\kido-cert.pem
-```
-
-Mở đúng địa chỉ HTTPS trên tablet, rồi chọn bo Bluetooth. Cấu hình này là tùy chọn. Lệnh `npm run dev:esp32` vẫn mở máy chủ localhost như trước.
+Mở frontend HTTPS trên trình duyệt hỗ trợ Web Bluetooth của tablet, sau đó chọn bo Bluetooth. Đặt URL HTTPS của dịch vụ biên dịch vào `NEXT_PUBLIC_KIDO_FIRMWARE_API_URL` của frontend và thêm origin frontend vào `CORS_ORIGINS` của dịch vụ.
 
 Nạp qua Bluetooth dùng dịch vụ GATT `7da10021-4db8-4662-b149-2f6bec462f7e`. Runtime luôn được liên kết vào firmware từ cả hai trình biên dịch. Dịch vụ browser chỉ gửi application `.bin`. ESP32 ghi vào slot OTA không chạy, xác minh CRC16 từng sector, SHA-256 toàn ảnh và định dạng ESP-IDF trước khi chọn slot mới. Nhật ký ghi riêng thời gian sinh mã, build, kết nối GATT, kết nối OTA, truyền, xác minh và khởi động lại.
 
@@ -110,7 +104,7 @@ Dịch vụ PING/PONG vẫn dùng UUID cũ để nhận diện bo. ESP32 tiếp 
 
 ### Quy trình nạp qua USB
 
-Khởi động backend Windows có bật API biên dịch và mở frontend Kido bằng Chrome hoặc Edge. Xem [cấu hình API biên dịch](../README.md#cấu-hình-api-biên-dịch).
+Mở frontend Kido bằng Chrome hoặc Edge sau khi triển khai dịch vụ biên dịch. Xem [cấu hình API biên dịch](../README.md#cấu-hình-api-biên-dịch).
 
 1. Mở dự án ESP32, kéo thả hoặc sửa các khối cần chạy.
 2. Chọn **ESP-IDF 5.5.4** hoặc **PlatformIO (PIO Home)** trong **Trình biên dịch**.

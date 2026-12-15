@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ import { createCompilerService, type CompilerAdapter } from "@/services/compiler
 import { readFirmware } from "@/services/compiler/server/firmware.service";
 import { createFirmwareCache } from "@/services/compiler/server/firmware-cache.service";
 import { compilerEnvironment } from "@/services/compiler/server/compiler-environment";
+import { linuxAdapters } from "@/services/compiler/server/linux-toolchain";
 import { flashCompareChunkSize } from "@/types/compiler.types";
 import type { BuildEvent, BuildRequest, FirmwareImage } from "@/types/compiler.types";
 
@@ -19,6 +20,52 @@ const request = {
 const firmware: FirmwareImage[] = [{ address: 0x10000, data: "AA==", md5: "0".repeat(32) }];
 
 describe("compiler service", () => {
+  it("passes cloud ESP-IDF and PlatformIO builds fixed paths and reads their firmware manifest", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "kido-cloud-toolchain-"));
+    try {
+      const root = join(directory, "kido_code_blockly");
+      const framework = join(directory, "idf");
+      const config = compilerEnvironment({ IDF_PATH: framework, KIDO_PIO_EXE: "pio" }, root);
+      const version = join(framework, "tools", "cmake");
+      await mkdir(version, { recursive: true });
+      await mkdir(join(config.platformIoProject, "src"), { recursive: true });
+      await writeFile(join(version, "version.cmake"),
+        "set(IDF_VERSION_MAJOR 5)\nset(IDF_VERSION_MINOR 5)\nset(IDF_VERSION_PATCH 4)\n");
+      const source = "void kido_run_program() {}";
+      const run = vi.fn(async (command: string, args: string[], cwd: string) => {
+        const idf = command === join(framework, "tools", "idf.py");
+        const build = idf ? join(config.espIdfProject, "build", "studio-esp32")
+          : join(config.platformIoProject, ".pio", "build", "esp32dev");
+        const program = idf ? join(build, "kido_program.cpp")
+          : join(config.platformIoProject, "src", "kido_program.esp32.cpp");
+        expect(await readFile(program, "utf8")).toBe(source);
+        expect(cwd).toBe(idf ? config.espIdfProject : config.platformIoProject);
+        expect(args).toContain(idf ? "IDF_TARGET=esp32" : "esp32dev");
+        await mkdir(build, { recursive: true });
+        const partitions = Buffer.alloc(32);
+        partitions.writeUInt16LE(0x50aa);
+        partitions.writeUInt32LE(0x10000, 4);
+        partitions.writeUInt32LE(0xf0000, 8);
+        await Promise.all([
+          writeFile(join(build, "bootloader.bin"), Buffer.from([0xe9])),
+          writeFile(join(build, "partitions.bin"), partitions),
+          writeFile(join(build, "app.bin"), Buffer.from([0xe9])),
+          writeFile(join(build, idf ? "flasher_args.json" : "kido-flash.json"), JSON.stringify({
+            extra_esptool_args: { chip: "esp32" },
+            flash_files: { "0x1000": "bootloader.bin", "0x8000": "partitions.bin", "0x10000": "app.bin" },
+          })),
+        ]);
+      });
+      const adapters = linuxAdapters(config, run);
+      for (const adapter of Object.values(adapters)) {
+        const images = await adapter(source, "esp32", vi.fn());
+        expect(images.map(({ address }) => address)).toEqual([4096, 32768, 65536]);
+      }
+      expect(run).toHaveBeenCalledTimes(2);
+    } finally {
+      await rm(directory, { recursive: true });
+    }
+  });
   it("includes hashes for partial flashing and pads the final chunk to four bytes", async () => {
     const directory = await mkdtemp(join(tmpdir(), "kido-firmware-"));
     try {
@@ -93,16 +140,15 @@ describe("compiler service", () => {
 });
 
 describe("compiler client", () => {
-  it("uses the backend port when a local frontend has no compiled API URL", async () => {
+  it("requires a separate firmware endpoint and uses the configured URL", async () => {
     const send = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ type: "success", firmware }) + "\n"));
-    const loopback = { protocol: "http:", hostname: "localhost" };
-    const publicSite = { protocol: "https:", hostname: "kido.example" };
-    const client = createHttpCompilerClient(() => resolveFirmwareEndpoint("", loopback), send);
+    const missing = createHttpCompilerClient(() => resolveFirmwareEndpoint(""), send);
+    await expect(missing.build(request, new AbortController().signal, vi.fn()))
+      .rejects.toMatchObject({ code: "unavailable" });
+    expect(send).not.toHaveBeenCalled();
+    const client = createHttpCompilerClient(() => resolveFirmwareEndpoint("https://firmware.kido.example/api/v1/"), send);
     await expect(client.build(request, new AbortController().signal, vi.fn())).resolves.toEqual(firmware);
-    expect(send).toHaveBeenCalledWith("http://127.0.0.1:4001/api/v1/firmware/compile", expect.any(Object));
-    expect(resolveFirmwareEndpoint("", publicSite)).toBe("");
-    expect(resolveFirmwareEndpoint("https://api.kido.example/api/v1", publicSite))
-      .toBe("https://api.kido.example/api/v1/firmware/compile");
+    expect(send).toHaveBeenCalledWith("https://firmware.kido.example/api/v1/firmware/compile", expect.any(Object));
   });
   it("decodes a fragmented NDJSON response through an injected transport", async () => {
     const line: BuildEvent = { type: "line", level: "Warning", text: "Cảnh báo" };
