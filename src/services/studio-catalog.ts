@@ -1,4 +1,5 @@
-import { boardIds, boardProfiles } from "@/core/boards/profiles";
+import { selectableBoardIds, boardProfiles } from "@/core/boards/profiles";
+import { isYolobit, yolobit } from "@/core/boards/yolobit";
 import { extensionCatalog } from "@/core/extensions/manager";
 import { templates } from "@/mocks/templates";
 import type { BoardId, BoardProfile, JsonObject } from "@/types/studio";
@@ -12,8 +13,10 @@ export type ProjectTemplate = {
   workspace?: JsonObject;
 }; 
 
-export async function listBoards() {
-  return studioApiEnabled ? studioData<BoardProfile[]>("/boards") : boardIds.map((id) => boardProfiles[id]);
+export async function listBoards(): Promise<BoardProfile[]> {
+  if (!studioApiEnabled) return selectableBoardIds.map((id) => boardProfiles[id]);
+  const boards = await studioData<BoardProfile[]>("/boards");
+  return [...boards.filter(({ id }) => !isYolobit(id)), yolobit];
 }
 
 export async function listTemplates(): Promise<readonly ProjectTemplate[]> {
@@ -21,10 +24,12 @@ export async function listTemplates(): Promise<readonly ProjectTemplate[]> {
 }
 
 export async function listExtensions(board?: BoardId) {
-  if (!studioApiEnabled) return extensionCatalog(board);
+  const local = extensionCatalog(board);
+  if (!studioApiEnabled || isYolobit(board)) return local;
   const catalog = await studioData<ReturnType<typeof extensionCatalog>>(
     board ? "/extensions?boardId=" + encodeURIComponent(board) : "/extensions",
   );
-  const supported = new Set(extensionCatalog(board).map(({ id }) => id));
-  return catalog.filter(({ id }) => supported.has(id));
+  const supported = new Set(local.map(({ id }) => id));
+  return [...catalog.filter(({ id, entry }) => supported.has(id) && !entry.boardIds.some(isYolobit)),
+    ...local.filter(({ entry }) => entry.boardIds.some(isYolobit))];
 }

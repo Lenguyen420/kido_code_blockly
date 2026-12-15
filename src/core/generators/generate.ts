@@ -1,3 +1,4 @@
+import { isYolobit } from "@/core/boards/yolobit";
 import { compareOps, mathOps, ProgramError, type Expr, type Program, type Statement } from "@/core/ir/program";
 import type { BoardId, TextLanguage } from "@/types/studio";
 import { idfTargets } from "@/configs/compiler.config";
@@ -9,7 +10,7 @@ export const textExtensions = { javascript: "js", python: "py", cpp: "cpp" };
 
 
 export function generateEspIdfProgram(program: Program, board: BoardId) {
-  if (board === "yolobit-rover") throw new ProgramError("ESP-IDF dùng cho dự án ESP32.");
+  if (isYolobit(board)) throw new ProgramError("ESP-IDF dùng cho dự án ESP32.");
   if (!program.startup.length && !program.forever.length) throw new ProgramError("Hãy thêm ít nhất một lệnh vào chương trình.");
   return emitCode(program, "cpp", board, "esp-idf");
 }
@@ -39,6 +40,7 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
   function expression(node: Expr, received?: string): string {
     const render = (value: Expr) => expression(value, received);
     switch (node.kind) {
+      case "kitExpression": throw new ProgramError("Khối thư viện này cần dự án Yolo:Bit.", node.blockId);
       case "bleConnected":
         requireBleFirmware(node);
         return "kido_ble_connected()";
@@ -92,6 +94,7 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
       const emit = (line: string) => result.push(indent + line);
       const val = "value" in node ? expression(node.value, received) : "";
       switch (node.kind) {
+        case "kitStatement": throw new ProgramError("Khối thư viện này cần dự án Yolo:Bit.", node.blockId);
         case "mode":
           emit(idf ? `kido_mode<${node.pin}, GPIO_MODE_${node.mode}>();` : python ? pinFunction + "(" + node.pin + ", Pin." + (node.mode === "INPUT" ? "IN" : "OUT") + ")" :
             cpp ? "pinMode(" + node.pin + ", " + node.mode + ");" : "studio.pinMode(" + node.pin + ", " + JSON.stringify(node.mode) + ");");
@@ -194,7 +197,7 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
       ...(program.forever.length ? ["while True:", ...lines(program.forever, 1), "  sleep_ms(1)"] : [])]), "",
   ].join("\n");
 
-  if (idf && board !== "yolobit-rover") return [
+  if (idf && !isYolobit(board)) return [
     "// Kido Code · ESP-IDF", '#include "kido_idf_program.hpp"',
     `#if !defined(CONFIG_IDF_TARGET_${idfTargets[board].toUpperCase()})`,
     `#error Select ESP-IDF target ${idfTargets[board]} for this Blockly project`, "#endif", "",

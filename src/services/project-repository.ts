@@ -1,7 +1,7 @@
 import { omitCredentialKeys } from "@/utils/credential-keys";
 import { z } from "zod";
 import { openStudioDatabase } from "@/db/studio-db";
-import { yolobitRover } from "@/core/boards/yolobit";
+import { isYolobit } from "@/core/boards/yolobit";
 import { parseLocalJson, projectSchema } from "@/core/projects/schema";
 import type { BoardId, JsonObject, Project } from "@/types/studio";
 import type { ProjectRepository, ProjectSummary } from "./contracts";
@@ -43,7 +43,7 @@ const roverWorkspace: JsonObject = {
 };
 
 export async function createProject(name: string, boardId: BoardId, description = "",
-  workspace = boardId === yolobitRover.id ? roverWorkspace : starterWorkspace) {
+  workspace = isYolobit(boardId) ? roverWorkspace : starterWorkspace) {
   const now = new Date().toISOString();
   const project: Project = {
     id: crypto.randomUUID(), name: name.trim(), description, boardId, language: "blocks",

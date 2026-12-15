@@ -1,3 +1,4 @@
+import { isYolobit } from "@/core/boards/yolobit";
 import * as Blockly from "blockly";
 import "blockly/blocks";
 import * as vi from "blockly/msg/vi";
@@ -77,7 +78,7 @@ export function toolbox(extensions: readonly ExtensionId[], board: BoardId): Blo
     category("Biến", "variables", [block("kido_set", { VALUE: numeric(0) }), block("kido_change", { VALUE: numeric(1) }), block("kido_variable")]),
     category("Đầu vào", "input", [block("kido_sensor")]),
     category("GPIO và LED", "gpio", [block("kido_gpio_mode"), block("kido_gpio_write", { VALUE: truth() }), block("kido_gpio_read"), block("kido_led", { VALUE: truth() }), block("kido_led_toggle")]),
-    ...(board === "yolobit-rover" ? [] : [category("Bluetooth LE", "network", [
+    ...(isYolobit(board) ? [] : [category("Bluetooth LE", "network", [
       block("kido_ble_start"), block("kido_ble_connected"), block("kido_ble_receive"), block("kido_ble_message"),
       block("kido_ble_send", { TEXT: textShadow("Xin chào") }),
     ])]),

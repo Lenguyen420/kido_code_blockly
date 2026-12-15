@@ -2,6 +2,7 @@ import { boardProfiles, virtualBoardIds } from "@/core/boards/profiles";
 import { booleanShadow, numberShadow, toolboxBlock, toolboxCategory, toolboxSection } from "@/core/blockly/toolbox-items";
 import type { ExtensionEntry } from "./contract";
 import { roverFeatureIds, type RoverFeatureId } from "./rover/manifest";
+import { yolobitKits, type YolobitKitId } from "./yolobit-kits";
 
 
 const esp32Blocks = [
@@ -32,5 +33,5 @@ export function esp32Package(board: Esp32BoardId) {
 
 // Keep these persisted IDs so saved preferences and backups remain compatible.
 export const legacyEsp32Ids = ["signals", "drive", "network", "math-tools", "logic-tools"] as const;
-export type ExtensionId = Esp32BoardId | (typeof legacyEsp32Ids)[number] | RoverFeatureId;
-export const extensionIds: ExtensionId[] = [...virtualBoardIds, ...legacyEsp32Ids, ...roverFeatureIds];
+export type ExtensionId = Esp32BoardId | (typeof legacyEsp32Ids)[number] | RoverFeatureId | YolobitKitId;
+export const extensionIds: ExtensionId[] = [...virtualBoardIds, ...legacyEsp32Ids, ...roverFeatureIds, ...yolobitKits.map(({ entry }) => entry.id)];

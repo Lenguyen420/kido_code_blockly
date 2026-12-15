@@ -2,20 +2,26 @@ import { workspaceToProgram } from "@/core/blockly/translate";
 import { isSupportedWorkspace } from "@/core/blockly/workspace-schema";
 import { compareOps, mathOps, ProgramError, type Expr, type Statement } from "@/core/ir/program";
 import type { JsonObject } from "@/types/studio";
+import { kitForBlock } from "../yolobit-kits";
+import type { KitPythonContext } from "../contract";
 import { roverImport, roverStop, type RoverCapability } from "./adapter";
 
 const indent = (body: string[]) => (body.length ? body : ["pass"]).map((line) => "    " + line);
 
-function wrap(body: string[], setup: string[] = [], cleanup = roverStop) {
+function wrap(body: string[], setup: string[] = [], cleanup = roverStop, usesRover = true) {
   return [
-    "import time", roverImport, "", roverStop, ...setup, "", "try:",
-    ...indent(body), "finally:", ...indent(cleanup.split("\n")), "",
+    "import time", ...(usesRover ? [roverImport, "", roverStop] : []), ...setup, "", "try:",
+    ...indent(body), "finally:", ...indent(cleanup ? cleanup.split("\n") : []), "",
   ].join("\n");
 }
 
 export const firstMotorTest = wrap(["rover.forward(30)", "time.sleep_ms(1000)"]);
 
 export function generateRoverProgram(workspace: JsonObject) {
+  return generateYolobitProgram(workspace, { legacyRover: true });
+}
+
+export function generateYolobitProgram(workspace: JsonObject, { legacyRover = false, persistent = false } = {}) {
   if (!isSupportedWorkspace(workspace)) throw new ProgramError("Workspace Blockly không hợp lệ.");
   const program = workspaceToProgram(workspace, true);
   let duration = 0;
@@ -23,11 +29,43 @@ export function generateRoverProgram(workspace: JsonObject) {
   let outputBytes = 0;
   let moves = false;
   let savesRatio = false;
+  let usesRover = legacyRover;
   const servoPorts = new Set<number>();
   const encoder = new TextEncoder();
   const required = new Set<RoverCapability>();
+  const dependencies = new Set<string>();
+  const kitSetup = new Map<string, string[]>();
+  const kitStartup = new Set<string>();
+  const kitCleanup = new Set<string>();
+  const reserved = new Map<string, string>();
+  const kitContext: KitPythonContext = {
+    use(key, lines, dependency) {
+      kitSetup.set(key, lines);
+      if (dependency) dependencies.add(dependency);
+    },
+    reserve(resource, owner) {
+      const previous = reserved.get(resource);
+      if (previous && previous !== owner) throw new ProgramError(`${previous} và ${owner} cùng dùng ${resource}. Chỉ dùng một mắt nhận hồng ngoại.`);
+      reserved.set(resource, owner);
+    },
+    start(line) { kitStartup.add(line); },
+    cleanup(line) { kitCleanup.add(line); },
+  };
+  const includeYolobitImport = () => kitContext.use("yolobit", ["import yolobit as _kido_yolo"]);
+  const emitKit = (node: Extract<Expr | Statement, { kind: "kitExpression" | "kitStatement" }>) => {
+    includeYolobitImport();
+    return kitForBlock(node.type).emit(node, (name) => expression(node.values[name]), kitContext);
+  };
+  const gpio = (pin: number, blockId?: string) => {
+    if (![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 19, 20].includes(pin)) {
+      throw new ProgramError("Chọn chân P hợp lệ của Yolo:Bit.", blockId);
+    }
+    includeYolobitImport();
+    return `_kido_yolo.pin${pin}`;
+  };
 
   function expression(node: Expr): string {
+    if (node.kind.startsWith("rover")) usesRover = true;
     switch (node.kind) {
       case "number": return String(node.value);
       case "boolean": return node.value ? "True" : "False";
@@ -61,7 +99,11 @@ export function generateRoverProgram(workspace: JsonObject) {
         const op = compareOps[node.op as keyof typeof compareOps];
         return "(" + expression(node.left) + " " + op + " " + expression(node.right) + ")";
       }
-      case "read": case "light": throw new ProgramError("Đầu vào ảo dùng trong mô phỏng. Trên Rover thật, hãy chọn cảm biến trong nhóm Rover.", node.blockId);
+      case "kitExpression": return emitKit(node);
+      case "read":
+        if (!legacyRover) return `bool(${gpio(node.pin, node.blockId)}.read_digital())`;
+        throw new ProgramError("Đầu vào ảo dùng trong mô phỏng. Trên Rover thật, hãy chọn cảm biến trong nhóm Rover.", node.blockId);
+      case "light": throw new ProgramError("Cảm biến ánh sáng ảo dùng trong mô phỏng. Hãy chọn khối đọc ánh sáng của thư viện phần cứng.", node.blockId);
       case "bleConnected": case "bleMessage": throw new ProgramError("Khối Bluetooth LE này dùng cho firmware ESP32.", node.blockId);
     }
   }
@@ -85,7 +127,9 @@ export function generateRoverProgram(workspace: JsonObject) {
       if (operations > 1000 || depth > 8) {
         throw new ProgramError("Chương trình Rover có quá nhiều thao tác hoặc vòng lặp lồng nhau.", node.blockId);
       }
+      if (node.kind.startsWith("rover")) usesRover = true;
       switch (node.kind) {
+        case "kitStatement": return emitKit(node).split("\n");
         case "roverMove": {
           moves ||= times > 0;
           if (node.direction !== "forward") required.add(node.direction);
@@ -161,7 +205,16 @@ export function generateRoverProgram(workspace: JsonObject) {
           const no = lines(node.otherwise, times, depth + 1, repeating);
           return ["if " + test + ":", ...indent(yes), ...(no.length ? ["else:", ...indent(no)] : [])];
         }
-        case "mode": case "write": case "pwm": case "motor": case "servo":
+        case "mode":
+          if (!legacyRover) {
+            kitContext.use("machine-pin", ["from machine import Pin"]);
+            return [`Pin(${gpio(node.pin, node.blockId)}.pin, Pin.${node.mode === "INPUT" ? "IN" : "OUT"})`];
+          }
+          throw new ProgramError("GPIO ảo dùng trong mô phỏng Rover.", node.blockId);
+        case "write":
+          if (!legacyRover) return [`${gpio(node.pin, node.blockId)}.write_digital(int(${expression(node.value)}))`];
+          throw new ProgramError("GPIO ảo dùng trong mô phỏng Rover.", node.blockId);
+        case "pwm": case "motor": case "servo":
           throw new ProgramError("Các chân GPIO ảo dùng trong mô phỏng. Trên Rover thật, hãy dùng khối điều khiển của Rover.", node.blockId);
         default: throw new ProgramError("Rover chưa hỗ trợ khối này.", node.blockId);
       }
@@ -170,16 +223,31 @@ export function generateRoverProgram(workspace: JsonObject) {
   const body = lines(program.startup, 1, 0);
   if (continuous) {
     const loop = lines(program.forever, 1, 0, true);
-    if (handlers.length) {
+    const roverHandlers = handlers.filter((event) => !event.kit);
+    if (roverHandlers.length) {
+      usesRover = true;
       required.add("ir_receiver");
       loop.unshift("_kido_code = rover_ir_rx.get_code()", "if _kido_code is not None:", "    rover_ir_rx.clear_code()",
-        ...indent(handlers.flatMap((event) => ["_kido_event_code = " + event.variable + " = _kido_code", ...lines(event.body, 1, 0, true)])),
+        ...indent(roverHandlers.flatMap((event) => ["_kido_event_code = " + event.variable + " = _kido_code", ...lines(event.body, 1, 0, true)])),
         "    _kido_event_code = None");
     }
-    body.push("while _kido_remaining() > 0:", ...indent([...loop, "_kido_wait(20)"]));
+    const kitEvents = new Map<string, string[]>();
+    for (const event of handlers) {
+      if (!event.kit) continue;
+      includeYolobitImport();
+      const receiver = kitForBlock(event.kit.type).receiver(event.kit.fields, kitContext);
+      const actions = kitEvents.get(receiver) ?? [];
+      actions.push(`${event.variable} = _kido_code`, ...lines(event.body, 1, 0, true));
+      kitEvents.set(receiver, actions);
+    }
+    for (const [receiver, actions] of kitEvents) {
+      loop.unshift(`_kido_code = ${receiver}.get_code()`, "if _kido_code is not None:", ...indent([...actions, `${receiver}.clear_code()`]));
+    }
+    body.push(persistent && !usesRover ? "while True:" : "while _kido_remaining() > 0:", ...indent([...loop, "_kido_wait(20)"]));
   }
   if (duration > 60_000) throw new ProgramError("Tổng thời gian chờ và di chuyển theo thời gian tối đa là 60 giây.");
   const needsIr = required.has("ir_receiver");
+  if (needsIr) kitContext.reserve("Timer(3)", "hồng ngoại Rover");
   const setup = ["v1 = v2 = v3 = v4 = v5 = 0"];
   if (needsIr) setup.push("_kido_event_code = None");
   if (continuous) setup.push(
@@ -187,12 +255,13 @@ export function generateRoverProgram(workspace: JsonObject) {
     "    _kido_output += len(message.encode()) + 2", "    if _kido_output <= 8192:", "        print(message)",
   );
   if (needsDeadline) setup.push(
-    "_kido_deadline = time.ticks_add(time.ticks_ms(), 60000)",
-    "def _kido_remaining():", "    return time.ticks_diff(_kido_deadline, time.ticks_ms())",
+    ...(persistent && !usesRover
+      ? ["def _kido_remaining():", "    return 60000"]
+      : ["_kido_deadline = time.ticks_add(time.ticks_ms(), 60000)", "def _kido_remaining():", "    return time.ticks_diff(_kido_deadline, time.ticks_ms())"]),
     "def _kido_wait(ms):", "    time.sleep_ms(max(0, min(int(ms), _kido_remaining())))",
   );
-  const cleanup = [roverStop, ...[...servoPorts].map((port) => "rover.servo360_write(" + port + ", 0)"),
-    ...(needsIr ? ["rover_ir_rx.stop()"] : [])].join("\n");
-  return { program, source: wrap(needsIr ? ["rover_ir_rx.start()", ...body] : body, setup, cleanup),
-    required: [...required], moves, savesRatio, cleanup, empty: !body.length };
+  const cleanup = [...(usesRover ? [roverStop] : []), ...[...servoPorts].map((port) => "rover.servo360_write(" + port + ", 0)"),
+    ...(needsIr ? ["rover_ir_rx.stop()"] : []), ...kitCleanup].join("\n");
+  return { program, source: wrap([...(needsIr ? ["rover_ir_rx.start()"] : []), ...kitStartup, ...body], [...kitSetup.values()].flat().concat(setup), cleanup, usesRover),
+    required: [...required], dependencies: [...dependencies], usesRover, moves, savesRatio, cleanup, empty: !body.length };
 }

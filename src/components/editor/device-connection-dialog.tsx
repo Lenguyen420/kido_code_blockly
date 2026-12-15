@@ -11,8 +11,8 @@ export function DeviceConnectionDialog({ dialog, onConnect, onChooseFlashPort, r
   rover: boolean;
 }) {
   const scanAll = useRef<HTMLInputElement>(null);
-  function select(transport: DeviceTransport, interruptRover = false) {
-    const options = rover && transport === "bluetooth" ? { interruptRover, scanAll: scanAll.current?.checked } : undefined;
+  function select(transport: DeviceTransport) {
+    const options = rover && transport === "bluetooth" ? { scanAll: scanAll.current?.checked } : undefined;
     dialog.current?.close();
     onConnect(transport, options);
   }
@@ -33,12 +33,10 @@ export function DeviceConnectionDialog({ dialog, onConnect, onChooseFlashPort, r
       <Button variant="outline" className="justify-start" onClick={() => select("bluetooth")}><Bluetooth /> Bluetooth</Button>
     </div>
     <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{rover
-      ? "Chọn đúng bo Yolo:Bit của Rover. Nếu đang dùng OhStem App, hãy ngắt Bluetooth ở đó trước."
+      ? "Kết nối Yolo:Bit qua USB MicroPython hoặc Bluetooth để nạp chương trình. Nếu OhStem App đang giữ kết nối, hãy ngắt ở đó trước."
       : "Bạn có thể chọn cổng USB ngay tại đây hoặc khi bấm Nạp chương trình. Với bo đã cài firmware Kido hỗ trợ OTA, chọn Bluetooth để nạp không dây. USB MicroPython chạy khối trên bo đã cài MicroPython. USB KIDO-ESP32 kiểm tra firmware KIDO qua PING/PONG."}</p>
-    {rover && <div className="mt-3 space-y-3">
+    {rover && <div className="mt-3">
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" ref={scanAll} /> Tìm cả bo đã đổi tên</label>
-      <Button type="button" variant="outline" className="h-auto whitespace-normal text-left"
-        onClick={() => select("bluetooth", true)}>Dừng chương trình trên bo và kết nối lại</Button>
     </div>}
   </dialog>;
 }

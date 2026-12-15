@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Bot, Check, CircuitBoard, Plus, Search } from "lucide-react";
+import { Bot, Check, CircuitBoard, House, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Feedback, fieldClass, PageTitle, panelClass } from "@/components/ui/studio-ui";
-import { boardIds, boardProfiles } from "@/core/boards/profiles";
+import { selectableBoardIds, boardProfiles } from "@/core/boards/profiles";
 import { extensionInstalled, type CatalogId } from "@/core/extensions/manager";
 import { useLocalQuery } from "@/hooks/use-local-query";
 import { listExtensions } from "@/services/studio-catalog";
@@ -12,7 +12,7 @@ import type { BoardId } from "@/types/studio";
 import { useStudioPreferences } from "@/stores/studio-preferences";
 
 const icons = {
-  rover: Bot, "esp32-devkit-v1": CircuitBoard, "esp32-s3": CircuitBoard,
+  rover: Bot, "homebit-v3": House, "esp32-devkit-v1": CircuitBoard, "esp32-s3": CircuitBoard,
 } satisfies Record<CatalogId, typeof Bot>;
 
 function searchable(text: string) {
@@ -61,7 +61,7 @@ export function ExtensionCatalog({ board: contextualBoard, focusSearch = false }
         setCategory("Tất cả");
       }}>
         <option value="">Tất cả bo mạch</option>
-        {boardIds.map((id) => <option key={id} value={id}>{boardProfiles[id].label}</option>)}
+        {selectableBoardIds.map((id) => <option key={id} value={id}>{boardProfiles[id].label}</option>)}
       </select>
     </label>}
     {categories.length > 2 && <div role="group" aria-label="Lọc theo nhóm" className="flex flex-wrap gap-2">
@@ -90,6 +90,7 @@ export function ExtensionCatalog({ board: contextualBoard, focusSearch = false }
         {source && <details className="text-xs text-muted-foreground">
           <summary className="cursor-pointer font-medium">Phiên bản {source.version}</summary>
           <p>{source.licenseStatus}</p>
+          <a className="underline" href={`${source.repository}/tree/${source.revision}`} target="_blank" rel="noreferrer">Mã nguồn thư viện</a>
         </details>}
         <Button variant={active ? "outline" : "default"} aria-label={(active ? "Bỏ " : "Thêm ") + extension.label}
           onClick={() => changeExtension(id, extension.label, active)}>

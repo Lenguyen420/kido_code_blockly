@@ -1,3 +1,4 @@
+import { isYolobit } from "@/core/boards/yolobit";
 import { useEffect, useRef, useState } from "react";
 import type { BoardId } from "@/types/studio";
 import type { Program } from "@/core/ir/program";
@@ -35,7 +36,7 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
   const bluetoothFlash = useRef(false);
 
   useEffect(() => {
-    if (board !== "yolobit-rover") logInfo(`Trình biên dịch: ${compilerLabels[compiler]}`);
+    if (!isYolobit(board)) logInfo(`Trình biên dịch: ${compilerLabels[compiler]}`);
   }, [board, compiler, logInfo]);
 
   useEffect(() => {
@@ -89,7 +90,7 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
 
   async function connect() {
     const session = device.current;
-    if (active.current || port.current || board === "yolobit-rover" || !session) return;
+    if (active.current || port.current || isYolobit(board) || !session) return;
     const operation = new AbortController();
     active.current = operation;
     setBusy("connect");
@@ -143,7 +144,7 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
 
   async function flash(program: () => Program, uploadBluetooth?: BluetoothUpload) {
     const session = device.current;
-    if (active.current || board === "yolobit-rover" || !session) return;
+    if (active.current || isYolobit(board) || !session) return;
     const started = performance.now();
     const operation = new AbortController();
     active.current = operation;

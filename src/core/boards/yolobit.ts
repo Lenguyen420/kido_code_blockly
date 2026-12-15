@@ -1,4 +1,14 @@
-import type { BoardProfile } from "@/types/studio";
+import type { BoardId, BoardProfile } from "@/types/studio";
+
+export const yolobit = {
+  id: "yolobit", label: "Yolo:Bit", virtual: false, pins: [], demoMapping: {},
+  hardware: { transport: "Web Serial / Bluetooth", firmware: "MicroPython", baudRate: 115200,
+    capabilities: ["USB", "Bluetooth", "Thư viện mở rộng"] },
+} as const satisfies BoardProfile;
+
+export function isYolobit(board: BoardId | undefined) {
+  return board === "yolobit" || board === "yolobit-rover";
+}
 
 export const yolobitRover = {
   id: "yolobit-rover",

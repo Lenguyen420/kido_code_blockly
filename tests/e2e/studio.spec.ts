@@ -174,16 +174,80 @@ test("robot dừng khi thả phím hoặc chuyển ngoại tuyến", async ({ pa
   await expect(state).toHaveAttribute("data-direction", "stop");
 });
 
-test("Rover mô phỏng bằng nút chung và giữ mô phỏng khi hủy chọn cổng USB", async ({ page }) => {
+test("Rover mô phỏng khi hủy chọn cổng và nạp Blockly qua USB khi đã kết nối", async ({ page }) => {
+  test.setTimeout(45_000);
   await page.addInitScript(() => {
+    const encoder = new TextEncoder();
+    let input: ReadableStreamDefaultController<Uint8Array>;
+    let command = "";
+    let staged: number[] = [];
+    let cancelChooser = true;
+    let failNextUpload = false;
+    const send = (text: string) => input.enqueue(encoder.encode(text));
+    const port = Object.assign(new EventTarget(), {
+      readable: new ReadableStream<Uint8Array>({ start(controller) { input = controller; } }),
+      writable: new WritableStream<Uint8Array>({ write(bytes) {
+        const text = new TextDecoder().decode(bytes);
+        if (text === "\x01") {
+          command = "";
+          send("raw REPL; CTRL-B to exit\r\n>");
+        } else if (text === "\x04") {
+          const source = command;
+          command = "";
+          const marker = source.match(/print\("(KIDO_OK|KIDO_(?:ROVER|STOP)_[a-f0-9-]+)"\)/)?.[1];
+          if (marker) {
+            if (source.includes("try:\n    import homebit3_rgbled") && !document.documentElement.dataset.usbDriver) {
+              send("OK\x04ImportError: Cài driver qua USB MicroPython: homebit3_rgbled.py.\r\n\x04>");
+              return;
+            }
+            send(`OK${marker}\r\n\x04\x04>`);
+            if (source.includes("rover.forward(42)")) throw new Error("Upload should only save the program");
+          } else if (/open\("_kido_(main|homebit3_rgbled)\.tmp", "wb"\)/.test(source)) {
+            staged = [];
+            send("OK\x04\x04>");
+          } else if (/open\("_kido_(main|homebit3_rgbled)\.tmp", "ab"\)/.test(source)) {
+            if (failNextUpload) {
+              failNextUpload = false;
+              send("OK\x04OSError: ENOSPC\r\n\x04>");
+              return;
+            }
+            const encoded = /_kido_decode\("([A-Za-z0-9+/=]+)"\)/.exec(source)?.[1];
+            if (!encoded) throw new Error("Invalid USB upload chunk");
+            staged.push(...Array.from(atob(encoded), (byte) => byte.charCodeAt(0)));
+            send("OK\x04\x04>");
+          } else if (source.includes('os.rename("_kido_main.tmp", "main.py")')) {
+            if (!source.includes(`[6] == ${staged.length},`)) throw new Error("Invalid USB upload size");
+            document.documentElement.dataset.usbMain = new TextDecoder().decode(Uint8Array.from(staged));
+            send("OK\x04\x04>");
+          } else if (source.includes('os.rename("_kido_homebit3_rgbled.tmp", "homebit3_rgbled.py")')) {
+            document.documentElement.dataset.usbDriver = new TextDecoder().decode(Uint8Array.from(staged));
+            send("OK\x04\x04>");
+          } else {
+            throw new Error("Unexpected USB command");
+          }
+        } else if (!text.includes("\x03") && text !== "\x02") command += text;
+      } }),
+      async open({ baudRate }: { baudRate: number }) {
+        if (baudRate !== 115200) throw new Error("Unexpected baud rate");
+      },
+      async close() {},
+    });
+    window.addEventListener("test-rover-fail-usb-upload", () => { failNextUpload = true; });
     Object.defineProperty(navigator, "serial", { value: {
-      requestPort: async () => { throw new DOMException("Canceled", "NotFoundError"); },
+      requestPort: async () => {
+        if (!navigator.userActivation.isActive) throw new DOMException("Missing user activation", "SecurityError");
+        if (cancelChooser) {
+          cancelChooser = false;
+          throw new DOMException("Canceled", "NotFoundError");
+        }
+        return port;
+      },
     } });
   });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/boards");
-  const board = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Yolo:Bit Rover" }) });
+  const board = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Yolo:Bit" }) });
   await board.getByRole("button", { name: "Tạo dự án với bo mạch này" }).click();
   await board.getByLabel("Tên dự án").fill("Thử Rover");
   await board.getByRole("button", { name: "Tạo và mở trình lập trình" }).click();
@@ -209,6 +273,7 @@ test("Rover mô phỏng bằng nút chung và giữ mô phỏng khi hủy chọn
           const project = request.result;
           project.workspace.blocks.blocks[0].inputs = { BODY: { block: {
             id: "rover-test-forward", type: "kido_rover_timed", fields: { SPEED: 30, SECONDS: 0.1 },
+            next: { block: { id: "homebit-test-led", type: "kido_homebit_rgb" } },
           } } };
           store.put(project);
         };
@@ -232,6 +297,40 @@ test("Rover mô phỏng bằng nút chung và giữ mô phỏng khi hủy chọn
   await expect(page.getByRole("log").getByText(/Chưa chọn cổng USB/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Chạy khối" })).toBeEnabled();
   await expect(page.getByRole("region", { name: "Nhật ký hoạt động" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Kết nối thiết bị", exact: true }).click();
+  await page.getByRole("dialog", { name: "Kết nối thiết bị" }).getByRole("button", { name: "USB MicroPython", exact: true }).click();
+  const connected = page.getByRole("button", { name: "Đã kết nối", exact: true });
+  const upload = page.getByRole("button", { name: "Nạp chương trình", exact: true });
+  const success = page.getByRole("log").getByText("Đã nạp chương trình vào Yolo:Bit qua USB (main.py).");
+  await expect(connected).toBeVisible();
+  await upload.click();
+  await expect(page.getByRole("log")).toContainText("Cài driver qua USB MicroPython: homebit3_rgbled.py.");
+  await expect(page.locator("html")).not.toHaveAttribute("data-usb-main");
+  await page.getByLabel("Ngôn ngữ").selectOption("blocks");
+  await page.getByRole("button", { name: "Khối lệnh mở rộng", exact: true }).click();
+  await page.getByRole("button", { name: "Thêm HOME:BIT V3", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("treeitem", { name: "HOME:BIT V3", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cài driver .py", exact: true })).toBeEnabled();
+  const driver = "class RGBLed:\n    def show(self, index, color):\n        pass\n";
+  await page.getByLabel("Tệp driver .py").setInputFiles({
+    name: "homebit3_rgbled.py", mimeType: "text/x-python", buffer: Buffer.from(driver),
+  });
+  await expect(page.getByRole("log")).toContainText("Đã cài driver qua USB: homebit3_rgbled.py.");
+  await expect(page.locator("html")).toHaveAttribute("data-usb-driver", driver);
+  await upload.click();
+  await expect(success).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-usb-main", /rover\.forward\(42\)[\s\S]+finally:\s+rover\.stop\(\)/);
+  await expect(page.locator("html")).toHaveAttribute("data-usb-main", /_kido_home_rgb_14\.show\(0, \(255, 0, 0\)\)/);
+  await page.evaluate(() => window.dispatchEvent(new Event("test-rover-fail-usb-upload")));
+  await upload.click();
+  await expect(page.getByRole("log")).toContainText("OSError: ENOSPC");
+  await expect(page.locator("html")).toHaveAttribute("data-usb-main", /rover\.forward\(42\)/);
+  await upload.click();
+  await expect(success).toHaveCount(2);
+  await connected.click();
+  await expect(page.getByRole("button", { name: "Kết nối thiết bị", exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -514,7 +613,7 @@ test("nạp PlatformIO tự build, lọc Info và build lại sau khi sửa kh�
 
 test("cài một lần để mở toàn bộ khối Rover trong một nhóm", async ({ page }) => {
   await page.goto("/boards");
-  const board = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Yolo:Bit Rover" }) });
+  const board = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Yolo:Bit" }) });
   await board.getByRole("button", { name: "Tạo dự án với bo mạch này" }).click();
   await board.getByLabel("Tên dự án").fill("Mở rộng Rover");
   await board.getByRole("button", { name: "Tạo và mở trình lập trình" }).click();
@@ -563,15 +662,15 @@ test("lọc bo mạch và thêm hoặc gỡ cả thư viện Rover", async ({ pa
   await expect(page.getByRole("heading", { name: "Thư viện Rover" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Thư viện ESP32-S3" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Thư viện ESP32 DevKit V1" })).toHaveCount(0);
-  await page.getByLabel("Bo mạch tương thích").selectOption("yolobit-rover");
-  await expect(page.locator('main a[href*="github.com"]')).toHaveCount(0);
+  await page.getByLabel("Bo mạch tương thích").selectOption("yolobit");
+  await expect(page.getByRole("heading", { name: "HOME:BIT V3", exact: true })).toBeVisible();
   const search = page.getByPlaceholder("Tìm theo tên hoặc chức năng");
   await search.fill("https://github.com/AITT-VN/yolobit_extension_rover.git");
   await expect(page.getByText("Không tìm thấy tiện ích phù hợp.")).toBeVisible();
   await search.fill("Thư viện Rover");
   await page.getByRole("button", { name: "Thêm Thư viện Rover" }).click();
   await page.goto("/boards");
-  const board = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Yolo:Bit Rover" }) });
+  const board = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Yolo:Bit" }) });
   await board.getByRole("button", { name: "Tạo dự án với bo mạch này" }).click();
   await board.getByLabel("Tên dự án").fill("Dự án thư viện Rover");
   await board.getByRole("button", { name: "Tạo và mở trình lập trình" }).click();

@@ -7,6 +7,8 @@ import { runProgram } from "@/core/runtime/interpreter";
 import { isSupportedWorkspace } from "@/core/blockly/workspace-schema";
 import { extensionCatalog, extensionForBoard, extensionInstalled, extensionToolbox, setExtensionInstalled } from "@/core/extensions/manager";
 import type { JsonObject } from "@/types/studio";
+import { generateYolobitProgram } from "@/core/extensions/rover/generator";
+import { homebitBlocks } from "@/core/extensions/homebit-v3/blocks";
 
 it("keeps saved Rover hex colors and uses Vietnamese labels for preset values", () => {
   registerBlocks();
@@ -71,9 +73,47 @@ it("installs the two ESP32 libraries independently and preserves shared legacy s
   expect(group.contents.filter(({ kind }) => kind === "label").map((item) => "text" in item && item.text))
     .toEqual(["PWM và servo", "Động cơ", "Wi-Fi và IoT mẫu", "Toán mở rộng", "Logic mở rộng"]);
   expect(group.contents.filter(({ kind }) => kind === "block")).toHaveLength(9);
-  expect(extensionCatalog("yolobit-rover").map(({ id }) => id)).toEqual(["rover"]);
+  expect(extensionCatalog("yolobit").map(({ id }) => id)).toEqual(["rover", "homebit-v3"]);
   expect(setExtensionInstalled([], "esp32-devkit-v1", true, "esp32-s3")).toEqual([]);
   expect(setExtensionInstalled([], "esp32-s3", true, "yolobit-rover")).toEqual([]);
+});
+
+it("loads every HOME:BIT V3 block and generates Python with only the required drivers", () => {
+  registerBlocks();
+  const instance = new Blockly.Workspace();
+  try {
+    for (const { type } of homebitBlocks) expect(instance.newBlock(type).type).toBe(type);
+  } finally { instance.dispose(); }
+
+  const enabled = setExtensionInstalled(["signals"], "homebit-v3", true, "yolobit");
+  expect(extensionToolbox(enabled, "yolobit").map(({ name }) => name)).toEqual(["HOME:BIT V3"]);
+  expect(setExtensionInstalled(enabled, "homebit-v3", false, "yolobit")).toEqual(["signals"]);
+  expect(extensionToolbox(enabled, "esp32-devkit-v1").map(({ name }) => name)).toEqual(["ESP32 DevKit V1"]);
+
+  const block = (type: string) => ({ type });
+  const commands = homebitBlocks.filter(({ type }) => !type.endsWith("_event")).map((definition) => {
+    const value = block(definition.type);
+    return "output" in definition ? { type: "kido_log", inputs: { VALUE: { block: value } } } : value;
+  });
+  const sequence = commands.reduceRight<JsonObject | undefined>((next, command) => ({ ...command, ...(next ? { next: { block: next } } : {}) }), undefined)!;
+  const workspace: JsonObject = { blocks: { languageVersion: 0, blocks: [
+    { type: "kido_start", inputs: { BODY: { block: sequence } } },
+    { type: "kido_homebit_ir_event", fields: { PIN: "1", VARIABLE: "v2" } },
+  ] } };
+  const plan = generateYolobitProgram(workspace, { persistent: true });
+  expect(plan.usesRover).toBe(false);
+  expect(plan.dependencies.sort()).toEqual(["homebit3_dht20.py", "homebit3_ir_receiver.py", "homebit3_lcd1602.py", "homebit3_rgbled.py"]);
+  expect(plan.source).toContain("while True:");
+  expect(plan.source).toContain("_kido_home_rgb_14.show(0, (255, 0, 0))");
+  expect(plan.source).toContain("v2 = _kido_code");
+  expect(plan.source.match(/ = IR_RX\(/g)).toHaveLength(1);
+  expect(plan.source).not.toContain("from rover import");
+  expect(() => generateYolobitProgram({ blocks: { languageVersion: 0, blocks: [
+    { type: "kido_homebit_ir_event", fields: { PIN: "10;broken", VARIABLE: "v2" } },
+  ] } })).toThrow("Tùy chọn thư viện không hợp lệ.");
+  expect(() => generateYolobitProgram({ blocks: { languageVersion: 0, blocks: [
+    { type: "kido_homebit_ir_event", fields: { PIN: "1" } }, { type: "kido_rover_ir_event" },
+  ] } })).toThrow("cùng dùng Timer(3)");
 });
 
 it("normalizes stock Blockly control blocks into a Rover program and rejects hidden input branches", () => {

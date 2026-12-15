@@ -6,6 +6,8 @@ const variable = z.string().regex(/^v[1-5]$/);
 export const roverDirections = ["forward", "backward", "turn_left", "turn_right"] as const;
 const roverWheelSpeed = z.number().int().min(-100).max(100);
 const roverBit = z.number().int().min(0).max(1);
+export interface KitBlock { type: string; fields: Record<string, string>; values: Record<string, Expr> }
+const kitFields = { type: z.string().regex(/^kido_\w+$/), fields: z.record(z.string().regex(/^\w+$/), z.string().max(32)) };
 export type Expr = ({ blockId?: string } & (
   | { kind: "number"; value: number }
   | { kind: "boolean"; value: boolean }
@@ -19,6 +21,7 @@ export type Expr = ({ blockId?: string } & (
   | { kind: "roverLineValue"; index: number }
   | { kind: "roverIrReceived"; code: number }
   | { kind: "roverLinePattern"; pattern: [number, number, number, number] }
+  | ({ kind: "kitExpression"; output: "number" | "boolean" } & KitBlock)
   | { kind: "read"; pin: number }
   | { kind: "abs" | "not"; operand: Expr }
   | { kind: "minmax"; op: "MIN" | "MAX"; left: Expr; right: Expr }
@@ -39,6 +42,7 @@ export type Statement = ({ blockId?: string } & (
   | { kind: "roverRgb"; index: number; color: string }
   | { kind: "roverWheels"; left: number; right: number }
   | { kind: "roverWhiteLed"; index: number; state: number }
+  | ({ kind: "kitStatement" } & KitBlock)
   | { kind: "wifi" }
   | { kind: "bleStart" }
   | { kind: "bleSend"; value: Expr }
@@ -53,7 +57,7 @@ export interface Program {
   version: 1;
   startup: Statement[];
   forever: Statement[];
-  events?: { variable: string; body: Statement[]; blockId?: string }[];
+  events?: { variable: string; body: Statement[]; blockId?: string; kit?: Omit<KitBlock, "values"> }[];
 }
 export const mathOps = { ADD: "+", SUB: "-", MUL: "*", DIV: "/", POWER: "**" } as const;
 export const compareOps = { LT: "<", LE: "<=", EQ: "==", GE: ">=", GT: ">", NE: "!=" } as const;
@@ -71,6 +75,7 @@ const expr: z.ZodType<Expr> = z.lazy(() => z.discriminatedUnion("kind", [
   z.object({ ...metadata, kind: z.literal("roverLineValue"), index: z.number().int().min(1).max(4) }),
   z.object({ ...metadata, kind: z.literal("roverIrReceived"), code: z.number().int().min(0).max(255) }),
   z.object({ ...metadata, kind: z.literal("roverLinePattern"), pattern: z.tuple([roverBit, roverBit, roverBit, roverBit]) }),
+  z.object({ ...metadata, ...kitFields, kind: z.literal("kitExpression"), output: z.enum(["number", "boolean"]), values: z.record(z.string(), expr) }),
   z.object({ ...metadata, kind: z.literal("read"), pin }),
   z.object({ ...metadata, kind: z.literal("abs"), operand: expr }),
   z.object({ ...metadata, kind: z.literal("not"), operand: expr }),
@@ -97,6 +102,7 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion("kind"
   z.object({ ...metadata, kind: z.literal("roverRgb"), index: z.number().int().min(0).max(6), color: z.string().regex(/^#[0-9a-f]{6}$/i) }),
   z.object({ ...metadata, kind: z.literal("roverWheels"), left: roverWheelSpeed, right: roverWheelSpeed }),
   z.object({ ...metadata, kind: z.literal("roverWhiteLed"), index: z.number().int().min(0).max(2), state: roverBit }),
+  z.object({ ...metadata, ...kitFields, kind: z.literal("kitStatement"), values: z.record(z.string(), expr) }),
   z.object({ ...metadata, kind: z.literal("wifi") }),
   z.object({ ...metadata, kind: z.literal("bleStart") }),
   z.object({ ...metadata, kind: z.literal("bleSend"), value: expr }),
@@ -110,7 +116,7 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion("kind"
 ]));
 const schema = z.object({
   version: z.literal(1), startup: z.array(statement), forever: z.array(statement),
-  events: z.array(z.object({ ...metadata, variable, body: z.array(statement) })).max(8).optional(),
+  events: z.array(z.object({ ...metadata, variable, body: z.array(statement), kit: z.object(kitFields).optional() })).max(8).optional(),
 }).strict();
 
 export class ProgramError extends Error {
@@ -121,6 +127,7 @@ export class ProgramError extends Error {
 }
 
 function expressionType(node: Expr): "number" | "boolean" | "text" {
+  if (node.kind === "kitExpression") return node.output;
   if (node.kind === "logic" || node.kind === "not") {
     const operands = node.kind === "logic" ? [node.left, node.right] : [node.operand];
     if (operands.some((operand) => expressionType(operand) !== "boolean")) {

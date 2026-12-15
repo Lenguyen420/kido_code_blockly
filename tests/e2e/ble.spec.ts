@@ -141,7 +141,8 @@ test("xác minh ESP32 qua PONG và nạp BLE OTA khi firmware đã hỗ trợ", 
 
 });
 
-test("xác minh BLE Rover tự động rồi chạy và dừng Blockly trên thiết bị", async ({ page }) => {
+test("xác minh, nạp, chạy và dừng Blockly qua BLE Rover", async ({ page }) => {
+  test.setTimeout(60_000);
   await page.addInitScript(() => {
     const service = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
     const receiveUuid = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
@@ -156,6 +157,10 @@ test("xác minh BLE Rover tự động rồi chạy và dừng Blockly trên thi
     let cancelChooser = false;
     let missingUart = false;
     let ohstemSession = false;
+    let rawRepl = false;
+    let programAtBoot = true;
+    let failUpload = false;
+    let staged: number[] = [];
     let roverLibrary = false;
     let runCount = 0;
     const emit = (text: string) => {
@@ -168,7 +173,7 @@ test("xác minh BLE Rover tự động rồi chạy và dừng Blockly trên thi
     const receive = {
       async writeValueWithResponse(data: Uint8Array) {
         const text = new TextDecoder().decode(data);
-        if (data.length > 20 || /[\x01\x04]/.test(text)) throw new Error("Unexpected Raw REPL write");
+        if (data.length > 20) throw new Error("Unexpected BLE chunk size");
         if (text === "\x12") {
           if (ohstemSession) throw new Error("OhStem REPL session already open");
           ohstemSession = true;
@@ -180,13 +185,50 @@ test("xác minh BLE Rover tự động rồi chạy và dừng Blockly trên thi
           return;
         }
         if (text === "\x03") {
+          if (!ohstemSession) throw new Error("Interrupt requires an OhStem session");
+          programAtBoot = false;
           command = "";
           emit("KeyboardInterrupt\r\n>>> ");
           return;
         }
         if (text === "\x02") {
+          if (programAtBoot) return;
+          rawRepl = false;
           command = "";
           emit("\r\nMicroPython\r\n>>> ");
+          return;
+        }
+        if (text === "\x01") {
+          if (!ohstemSession || programAtBoot) throw new Error("Raw REPL unavailable");
+          rawRepl = true;
+          emit("raw REPL; CTRL-B to exit\r\n>");
+          return;
+        }
+        if (rawRepl) {
+          if (text !== "\x04") {
+            command += text;
+            return;
+          }
+          if (command.includes('open("_kido_main.tmp", "wb")')) {
+            staged = [];
+          } else if (command.includes('open("_kido_main.tmp", "ab")')) {
+            if (failUpload) {
+              failUpload = false;
+              command = "";
+              emit("OK\x04OSError: ENOSPC\r\n\x04>");
+              return;
+            }
+            const encoded = /_kido_decode\("([A-Za-z0-9+/=]+)"\)/.exec(command)?.[1];
+            if (!encoded) throw new Error("Invalid upload chunk");
+            staged.push(...Array.from(atob(encoded), (byte) => byte.charCodeAt(0)));
+          } else if (command.includes('os.rename("_kido_main.tmp", "main.py")')) {
+            if (!command.includes(`[6] == ${staged.length},`)) throw new Error("Invalid file size check");
+            document.documentElement.dataset.roverMain = new TextDecoder().decode(Uint8Array.from(staged));
+          } else {
+            throw new Error("Unexpected upload command");
+          }
+          command = "";
+          emit("OK\x04\x04>");
           return;
         }
         command += text;
@@ -222,7 +264,7 @@ test("xác minh BLE Rover tự động rồi chạy và dừng Blockly trên thi
             command = "";
             return;
           }
-          if (source !== 'import time\nprint("KIDO_START")\ntime.sleep_ms(500)\nprint("KIDO_END")') {
+          if (source !== 'import time, yolobit\nassert hasattr(yolobit, "pin0"), "Yolo:Bit API"\nprint("KIDO_START")\ntime.sleep_ms(500)\nprint("KIDO_END")') {
             throw new Error("Unexpected BLE program");
           }
           emit("KIDO_START\r\n");
@@ -237,7 +279,7 @@ test("xác minh BLE Rover tự động rồi chạy và dừng Blockly trên thi
     const gatt = {
       connected: false,
       async connect() { this.connected = true; return this; },
-      disconnect() { this.connected = false; command = ""; ohstemSession = false; },
+      disconnect() { this.connected = false; command = ""; ohstemSession = false; rawRepl = false; programAtBoot = true; },
       async getPrimaryService(uuid: string) {
         if (uuid !== service) throw new Error("Unexpected Rover service");
         if (missingUart) {
@@ -260,6 +302,7 @@ test("xác minh BLE Rover tự động rồi chạy và dừng Blockly trên thi
     window.addEventListener("test-rover-library", () => { roverLibrary = true; });
     window.addEventListener("test-rover-cancel-chooser", () => { cancelChooser = true; });
     window.addEventListener("test-rover-missing-uart", () => { missingUart = true; });
+    window.addEventListener("test-rover-fail-upload", () => { failUpload = true; });
     Object.defineProperty(navigator, "bluetooth", { value: {
       async requestDevice(options: { filters?: { namePrefix?: string }[]; acceptAllDevices?: boolean; optionalServices?: string[] }) {
         const expectedFilter = missingUart
@@ -276,7 +319,7 @@ test("xác minh BLE Rover tự động rồi chạy và dừng Blockly trên thi
     } });
   });
   await page.goto("/boards");
-  const board = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Yolo:Bit Rover", exact: true }) });
+  const board = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Yolo:Bit", exact: true }) });
   await board.getByRole("button", { name: "Tạo dự án với bo mạch này" }).click();
   await board.getByLabel("Tên dự án").fill("BLE Rover");
   await board.getByRole("button", { name: "Tạo và mở trình lập trình" }).click();
@@ -326,6 +369,7 @@ test("xác minh BLE Rover tự động rồi chạy và dừng Blockly trên thi
   const log = monitor.getByRole("log");
   const run = page.getByRole("button", { name: "Chạy khối", exact: true });
   const stop = page.getByRole("button", { name: "Dừng", exact: true });
+  const upload = page.getByRole("button", { name: "Nạp chương trình", exact: true });
   const retry = monitor.getByRole("button", { name: "Kiểm tra lại" });
   await expect(connected).toBeVisible();
   await expect(run).toBeDisabled();
@@ -338,6 +382,14 @@ test("xác minh BLE Rover tự động rồi chạy và dừng Blockly trên thi
   await retry.click();
   await expect(run).toBeEnabled();
   await expect(log.getByText("Rover đã sẵn sàng chạy khối qua Bluetooth.")).toBeVisible();
+  await upload.click();
+  await expect(log.getByText("Đã nạp chương trình vào Yolo:Bit qua Bluetooth (main.py).")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-rover-main", /rover\.forward\(30\)[\s\S]+finally:\s+rover\.stop\(\)/);
+  await expect(page.locator("html")).not.toHaveAttribute("data-rover-runs");
+  await page.evaluate(() => window.dispatchEvent(new Event("test-rover-fail-upload")));
+  await upload.click();
+  await expect(log).toContainText("OSError: ENOSPC");
+  await expect(page.locator("html")).toHaveAttribute("data-rover-main", /rover\.forward\(30\)/);
 
   await page.getByRole("button", { name: "Thu gọn nhật ký hoạt động" }).click();
   await expect(monitor).toBeHidden();
@@ -353,8 +405,8 @@ test("xác minh BLE Rover tự động rồi chạy và dừng Blockly trên thi
   await page.evaluate(() => window.dispatchEvent(new Event("test-rover-radio-loss")));
   await expect(connect).toBeVisible();
   await expect(log).toContainText("Trạng thái động cơ chưa xác định.");
-  await connect.click();
-  await bluetooth.click();
+  await upload.click();
+  await expect(log.getByText("Đã nạp chương trình vào Yolo:Bit qua Bluetooth (main.py).")).toHaveCount(2, { timeout: 15_000 });
   await expect(run).toBeEnabled();
   await expect(page.locator("html")).toHaveAttribute("data-rover-runs", "2");
 });

@@ -26,7 +26,7 @@ export function BoardCatalog() {
     <div className="grid gap-4 md:grid-cols-2">{boards.value?.map((board) => {
       const { id } = board;
       return <article key={id} className={panelClass}>
-        {board.hardware
+        {board.hardware?.image
           ? <Image src={board.hardware.image} unoptimized width={420} height={240} alt={board.label} className="mb-3 h-36 w-full object-contain" />
           : <CircuitBoard aria-hidden className="mb-3 text-primary" size={34}/>}
         <h2 className="text-xl font-bold">{board.label}</h2>

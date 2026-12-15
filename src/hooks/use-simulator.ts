@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { extensionForBoard } from "@/core/extensions/manager";
+import { isYolobit } from "@/core/boards/yolobit";
 import { ProgramError } from "@/core/ir/program";
 import { workspaceToProgram } from "@/core/blockly/translate";
+import { isSupportedWorkspace } from "@/core/blockly/workspace-schema";
 import type { RuntimeRequest, RuntimeResponse } from "@/core/runtime/protocol";
 import type { BoardId, JsonObject } from "@/types/studio";
 
@@ -30,8 +31,9 @@ export function useSimulator(onActivity?: (text: string, level?: "Info" | "Succe
   function run(workspace: JsonObject, board?: BoardId) {
     reset();
     try {
-      const extension = board && extensionForBoard(board);
-      const program = extension ? extension.runtime.prepareSimulation(workspace) : workspaceToProgram(workspace);
+      const yolobit = isYolobit(board);
+      if (yolobit && !isSupportedWorkspace(workspace)) throw new ProgramError("Workspace Blockly không hợp lệ.");
+      const program = workspaceToProgram(workspace, yolobit);
       const worker = new Worker(new URL("../core/runtime/simulator.worker.ts", import.meta.url));
       const id = crypto.randomUUID();
       active.current = { worker, id };

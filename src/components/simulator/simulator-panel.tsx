@@ -1,5 +1,6 @@
 "use client";
 
+import { isYolobit } from "@/core/boards/yolobit";
 import { Button } from "@/components/ui/button";
 import { Bot, MonitorPlay, Pause, Play, RotateCcw } from "lucide-react";
 import type { useSimulator } from "@/hooks/use-simulator";
@@ -23,9 +24,9 @@ export function SimulationControls({ simulator, onRun, runDisabled = false, stop
 }
 
 export function SimulatorPanel({ simulator, board, editor = false }: { simulator: Simulator; board: BoardId; editor?: boolean }) {
-  if (board === "yolobit-rover") return <section className="space-y-2 p-4" aria-label="Mạch mô phỏng">
-    <h2 className="flex items-center gap-2 font-bold">{editor && <span className="editor-panel-icon"><Bot className="size-5" aria-hidden /></span>}Mô phỏng Rover</h2>
-    <p className="text-sm text-muted-foreground">Thao tác điều khiển hiển thị trong nhật ký. Cảm biến và nhận hồng ngoại cần Rover thật.</p>
+  if (isYolobit(board)) return <section className="space-y-2 p-4" aria-label="Mạch mô phỏng">
+    <h2 className="flex items-center gap-2 font-bold">{editor && <span className="editor-panel-icon"><Bot className="size-5" aria-hidden /></span>}Mô phỏng {boardProfiles[board].label}</h2>
+    <p className="text-sm text-muted-foreground">Thao tác mô phỏng hiển thị trong nhật ký. Đọc cảm biến và nhận hồng ngoại cần thiết bị thật.</p>
   </section>;
   const lit = Boolean(simulator.pins[2]);
   return <section className="space-y-4 px-4 py-5" aria-label="Mạch mô phỏng">

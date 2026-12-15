@@ -21,7 +21,10 @@ export function wait(ms: number, signal: AbortSignal) {
 
 export async function runProgram(input: unknown, runtime: Runtime) {
   const program = validateProgram(input);
-  if (program.events?.length) throw new ProgramError("Hãy kết nối Rover thật để nhận sự kiện hồng ngoại.", program.events[0].blockId);
+  if (program.events?.length) {
+    const event = program.events[0];
+    throw new ProgramError(`Hãy kết nối ${event.kit ? "Yolo:Bit" : "Rover"} thật để nhận sự kiện hồng ngoại.`, event.blockId);
+  }
   const pins = new Map<number, boolean>();
   const pinModes = new Map<number, "INPUT" | "OUTPUT">();
   const variables = new Map<string, number>();
@@ -32,6 +35,7 @@ export async function runProgram(input: unknown, runtime: Runtime) {
 
   function expression(node: Expr): ChannelValue {
     switch (node.kind) {
+      case "kitExpression": throw new ProgramError("Khối thư viện này cần Yolo:Bit thật.", node.blockId);
       case "number": case "boolean": case "text": return node.value;
       case "bleConnected": return false;
       case "bleMessage": return "";
@@ -73,6 +77,7 @@ export async function runProgram(input: unknown, runtime: Runtime) {
       if (Date.now() - logWindow >= 1000) { logWindow = Date.now(); logCount = 0; }
       if (++steps % 120 === 0) await wait(8, runtime.signal);
       switch (node.kind) {
+        case "kitStatement": throw new ProgramError("Khối thư viện này cần Yolo:Bit thật.", node.blockId);
         case "mode": pinModes.set(node.pin, node.mode); break;
         case "write": {
           if (pinModes.get(node.pin) === "INPUT") throw new ProgramError("GPIO đang ở chế độ đầu vào.", node.blockId);

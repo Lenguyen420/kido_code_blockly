@@ -1,6 +1,7 @@
 import { ProgramError, roverDirections, validateProgram } from "@/core/ir/program";
-import type { Expr, Program, Statement } from "@/core/ir/program";
+import type { Expr, KitBlock, Program, Statement } from "@/core/ir/program";
 import { roverRemoteCodes } from "@/core/extensions/rover/remote";
+import { yolobitKitBlocks } from "@/core/extensions/yolobit-kits";
 import type { JsonObject, JsonValue } from "@/types/studio";
 import { standardIfElseCount } from "./workspace-schema";
 
@@ -39,6 +40,27 @@ function remoteCode(block: JsonObject) {
 }
 const outputPin = (block: JsonObject) => Number(field(block, "PIN") ?? 2);
 const isDisabled = (block: JsonObject) => block.enabled === false || Array.isArray(block.disabledReasons) && block.disabledReasons.length > 0;
+
+function kitBlock(block: JsonObject, definition: NonNullable<ReturnType<typeof yolobitKitBlocks.get>>, depth: number): KitBlock {
+  const fields: KitBlock["fields"] = {};
+  const values: KitBlock["values"] = {};
+  for (const arg of definition.args0) {
+    const stored = field(block, arg.name);
+    if (arg.type === "field_dropdown" && "options" in arg && arg.options) {
+      const selected = stored ?? arg.options[0][1];
+      if (typeof selected !== "string" || !arg.options.some((option) => option[1] === selected)) {
+        throw new ProgramError("Tùy chọn thư viện không hợp lệ.", blockId(block));
+      }
+      fields[arg.name] = selected;
+    } else if (arg.type === "kido_field_rover_color") {
+      fields[arg.name] = roverColor(block, arg.name, "#ff0000");
+    } else if (arg.type === "input_value") {
+      const input = branch(block, arg.name);
+      values[arg.name] = input ? expression(input, depth + 1) : number(0);
+    }
+  }
+  return { type: definition.type, fields, values };
+}
 
 function expression(block: JsonObject, depth: number): Expr {
   const id = blockId(block);
@@ -88,7 +110,11 @@ function expression(block: JsonObject, depth: number): Expr {
     case "kido_gpio_read": return { kind: "read", pin: outputPin(block), blockId: id };
     case "kido_math": return { kind: "math", op: String(field(block, "OP") ?? "ADD"), left: get("A"), right: get("B"), blockId: id };
     case "logic_compare": case "kido_compare": return { kind: "compare", op: String(field(block, "OP") ?? (block.type === "logic_compare" ? "EQ" : "LT")), left: get("A"), right: get("B"), blockId: id };
-    default: throw new ProgramError("Biểu thức chưa được hỗ trợ: " + String(block.type), id);
+    default: {
+      const kit = yolobitKitBlocks.get(String(block.type));
+      if (kit && "output" in kit) return { ...kitBlock(block, kit, depth), kind: "kitExpression", output: kit.output === "Boolean" ? "boolean" : "number", blockId: id };
+      throw new ProgramError("Biểu thức chưa được hỗ trợ: " + String(block.type), id);
+    }
   }
 }
 
@@ -214,7 +240,11 @@ function statements(first: JsonObject | undefined, depth: number): Statement[] {
       }
       case "kido_repeat": result.push({ kind: "repeat", value: get("COUNT", number(3)), body: body("BODY"), blockId: id }); break;
       case "kido_if": result.push({ kind: "if", test: get("TEST", { kind: "boolean", value: true }), then: body("THEN"), otherwise: body("ELSE"), blockId: id }); break;
-      default: throw new ProgramError("Khối chưa được hỗ trợ: " + String(block.type), id);
+      default: {
+        const kit = yolobitKitBlocks.get(String(block.type));
+        if (!kit || !("previousStatement" in kit)) throw new ProgramError("Khối chưa được hỗ trợ: " + String(block.type), id);
+        result.push({ ...kitBlock(block, kit, 0), kind: "kitStatement", blockId: id });
+      }
     }
   }
   return result;
@@ -233,6 +263,11 @@ export function workspaceToProgram(workspace: JsonObject, rover = false) {
     else if (block.type === "kido_forever") forever.push(...statements(branch(block, "BODY"), 0));
     else if (block.type === "kido_rover_ir_event" && rover) {
       events.push({ variable: String(field(block, "VARIABLE") ?? "v1"), body: statements(branch(block, "BODY"), 0), blockId: blockId(block) });
+    } else if (rover && yolobitKitBlocks.has(String(block.type))) {
+      const definition = yolobitKitBlocks.get(String(block.type))!;
+      if (!definition.args0.some((arg) => arg.type === "input_statement")) throw new ProgramError("Hãy gắn khối vào “khi bắt đầu” hoặc “lặp mãi”.", blockId(block));
+      const { type, fields } = kitBlock(block, definition, 0);
+      events.push({ variable: fields.VARIABLE, kit: { type, fields }, body: statements(branch(block, "BODY"), 0), blockId: blockId(block) });
     } else if (rover || block.type === "kido_rover_ir_event") {
       throw new ProgramError(rover ? "Hãy gắn khối Rover vào “khi bắt đầu”, “lặp mãi” hoặc sự kiện hồng ngoại." : "Khối hồng ngoại Rover cần dự án Yolo:Bit Rover.", blockId(block));
     }

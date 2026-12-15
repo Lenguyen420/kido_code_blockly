@@ -25,4 +25,12 @@ describe("local project repository", () => {
     await expect(importProject("x".repeat(1_000_001))).rejects.toThrow();
     await expect(importProject("[".repeat(90) + "0" + "]".repeat(90))).rejects.toThrow();
   });
+
+  it("keeps legacy Rover backups and new Yolo:Bit projects distinct", async () => {
+    const legacy = await createProject("Rover cũ", "yolobit-rover");
+    const restored = await importProject(exportProject(legacy));
+    const base = await createProject("Yolo:Bit", "yolobit");
+    expect((await projectRepository.get(restored.id))?.boardId).toBe("yolobit-rover");
+    expect((await projectRepository.get(base.id))?.boardId).toBe("yolobit");
+  });
 });

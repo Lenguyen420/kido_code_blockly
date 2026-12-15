@@ -169,22 +169,47 @@ Hai môi trường hỗ trợ GPIO số, cảm biến ánh sáng qua ADC, đợi
 - [Ví dụ ESP-NimBLE của Espressif](https://github.com/espressif/esp-idf/tree/v5.5.2/examples/bluetooth/nimble/bleprph)
 - [Web Bluetooth — `requestDevice()`](https://developer.mozilla.org/en-US/docs/Web/API/Bluetooth/requestDevice)
 
-## Bluetooth cho Yolo:Bit Rover
+## Bluetooth cho Yolo:Bit
 
-Trong dự án **Yolo:Bit Rover**, chọn **Kết nối thiết bị → Bluetooth**, rồi chọn đúng tên của bo. Nếu bo đã đổi tên và không xuất hiện, bật **Tìm cả bo đã đổi tên** trước khi bấm Bluetooth. Dùng Edge hoặc Chrome trên HTTPS hay localhost. Nếu bo đang kết nối với OhStem App, hãy ngắt kết nối bên đó trước.
+Trong dự án **Yolo:Bit**, chọn **Kết nối thiết bị → Bluetooth**, rồi chọn đúng tên của bo. Nếu bo đã đổi tên và không xuất hiện, bật **Tìm cả bo đã đổi tên** trước khi bấm Bluetooth. Dùng Edge hoặc Chrome trên HTTPS hay localhost. Nếu bo đang kết nối với OhStem App, hãy ngắt kết nối bên đó trước.
 
 Kido dùng dịch vụ Nordic UART `6e400001-b5a3-f393-e0a9-e50e24dcca9e`, ghi vào đặc tính `6e400002-b5a3-f393-e0a9-e50e24dcca9e` và nhận thông báo từ `6e400003-b5a3-f393-e0a9-e50e24dcca9e`. Lệnh gửi tuần tự, tối đa 20 byte mỗi gói, ưu tiên Write With Response và dùng Write Without Response nếu đặc tính chỉ hỗ trợ chế độ đó.
 
 - **B01** hoàn tất khi đã kết nối GATT, tìm đúng hai đặc tính UART và bật Notification.
-- **B02–B04** tự chạy theo thứ tự. Kido chờ kết quả `123456`, hai mốc `KIDO_START` và `KIDO_END`, rồi kiểm tra thư viện Rover có `forward` và `stop`.
+- **B02–B03** kiểm tra phản hồi MicroPython. Các chương trình Rover chạy thêm **B04** để kiểm tra `forward` và `stop` của thư viện Rover.
 - **B05** là bài thử động cơ riêng đã trả về `KIDO_DONE` trên bo thật. Khi kết nối, Kido chỉ tự chạy các bước xác minh và lệnh dừng ở trạng thái chờ.
 - **B06** xác minh Rover trả mã xác nhận sau khi gọi `rover.stop()`. Khi bấm **Dừng** giữa chương trình, Kido hủy lần gửi đang chạy, gửi Ctrl+C rồi gọi lệnh dọn dẹp của chương trình. Kido chờ mã mới từ bo trước khi báo đã dừng.
 - **B07** dùng cùng nút **Chạy khối** để gửi MicroPython do Blockly sinh. Giới hạn lệnh mã hóa là 4 KB. Chương trình vượt giới hạn có thể chạy qua USB.
 
-Với tên quảng bá `ohstem-yolobit…`, mỗi phép thử gửi `0x12` để mở phiên lập trình và `0x13` để đóng phiên theo luồng của OhStem App.
+Kido gửi `0x12` để mở phiên lập trình và `0x13` để đóng phiên theo luồng của OhStem App. Khi xác minh bo, Kido tự gửi Ctrl+C để dừng chương trình cũ trước khi vào REPL.
+
+**Nạp chương trình** lưu mã MicroPython vào `main.py` qua Bluetooth. Nếu chưa kết nối, nút này mở danh sách thiết bị của trình duyệt và tự nạp sau khi bo được chọn và xác minh. Kido dùng Raw REPL để ghi từng phần vào tệp tạm, kiểm tra độ dài rồi thay `main.py`. Thao tác nạp không cần dùng nút trên bo. Chọn **Chạy khối** để chạy thử ngay hoặc để bo chạy `main.py` trong lần khởi động tiếp theo.
 
 Nhật ký hoạt động ghi giờ địa phương cho cảnh báo, lỗi và kết quả thành công. Thu gọn hoặc mở lại bảng bằng nút mũi tên. Chọn **Sao chép nhật ký** nếu cần gửi kết quả trên bo thật.
 
 Sau khi Rover báo sẵn sàng, **Chạy khối** và **Dừng** điều khiển bo đang kết nối. Sau khi ngắt kết nối thiết bị, **Chạy khối** chuyển về mô phỏng. Bluetooth Rover dùng firmware Yolo:Bit. [Hướng dẫn Rover của OhStem](https://wiki.ohstem.vn/robot_rover/rover-orc-junior/lap-trinh) · [Mã nguồn BLE UART và REPL](https://github.com/AITT-VN/yolobit_bluetooth).
 
-Nếu nhật ký chỉ có TX và bo đang chạy chương trình, mở lại **Kết nối thiết bị** và chọn **Dừng chương trình trên bo và kết nối lại**. Tùy chọn này gửi Ctrl+C để ngắt chương trình trước khi thử B02. Nếu mất BLE, Kido báo trạng thái động cơ chưa xác định. [Tài liệu MicroPython REPL](https://docs.micropython.org/en/latest/reference/repl.html).
+Nếu mất BLE, Kido báo trạng thái động cơ chưa xác định. [Tài liệu MicroPython REPL](https://docs.micropython.org/en/latest/reference/repl.html).
+
+## Nạp chương trình Yolo:Bit qua USB
+
+Trong dự án **Yolo:Bit**, cắm cáp USB dữ liệu, chọn **Kết nối thiết bị → USB MicroPython** rồi chọn cổng của bo. Khi bo đã được xác minh, bấm **Nạp chương trình** để lưu mã Blockly vào `main.py`. Kido ghi từng phần vào tệp tạm, kiểm tra độ dài và thay tệp khởi động sau khi ghi xong. Không cần bấm BOOT hay RESET để nạp.
+
+Bo chạy `main.py` vào lần khởi động tiếp theo. Để chạy thử ngay trong phiên USB, chọn **Chạy khối**.
+
+## Thư viện HOME:BIT V3
+
+1. Trong dự án Yolo:Bit, mở **Khối lệnh mở rộng → HOME:BIT V3 → Thêm khối**.
+2. Kết nối **USB MicroPython** rồi chọn **Cài driver .py**. Chọn các tệp cần dùng từ bản thư viện HOME:BIT V3 mà bạn có. Kido kiểm tra tệp và các API trên bo sau khi ghi. [Repo HOME:BIT V3 đã đối chiếu](https://github.com/AITT-VN/yolobit_homebit_v3/tree/b49263e19542257f9164def9856b8123332674d0)
+3. Chọn **Chạy khối** hoặc **Nạp chương trình**. Sau khi cài driver bằng USB, có thể dùng Bluetooth để gửi chương trình. Khi bấm **Bỏ**, các khối đã đặt và các tệp driver đã cài vẫn được giữ để dự án cũ tiếp tục hoạt động.
+
+| Nhóm khối | Driver |
+| --- | --- |
+| DHT20 | `homebit3_dht20.py` |
+| LCD1602 | `homebit3_lcd1602.py` |
+| Mắt nhận hồng ngoại | `homebit3_ir_receiver.py` |
+| LED RGB bốn bóng | `homebit3_rgbled.py` |
+
+Quạt, còi, cảm biến lửa, chuyển động và ánh sáng dùng API firmware Yolo:Bit. DHT20 và LCD dùng I²C trên P19/P20 theo driver upstream. Mỗi chương trình dùng được một mắt nhận hồng ngoại vì driver HOME:BIT V3 và Rover đều dùng `Timer(3)`. Các khối HOME:BIT V3 cần thiết bị thật. Bản upstream đã đối chiếu không có giấy phép chung. Kido cung cấp block và generator viết riêng, còn driver được chọn từ tệp cục bộ.
+
+Để tích hợp Home:Bit V2, City:Bit hoặc bộ kit khác, thêm manifest, block, toolbox, bộ tạo mã và danh sách module/API vào danh mục `src/core/extensions/yolobit-kits.ts`. Bộ tạo mã khai báo các driver cần theo từng khối. Quy trình xác minh, truyền USB/BLE và lưu `main.py` dùng chung.

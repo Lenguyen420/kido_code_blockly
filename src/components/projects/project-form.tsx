@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Feedback, fieldClass, labelClass } from "@/components/ui/studio-ui";
-import { boardIds, boardProfiles } from "@/core/boards/profiles";
+import { boardIds, boardProfiles, selectableBoardIds } from "@/core/boards/profiles";
 import type { BoardId, Project } from "@/types/studio";
 
 export function ProjectForm({ initial, board, onSave, onCancel }: {
@@ -27,7 +27,7 @@ export function ProjectForm({ initial, board, onSave, onCancel }: {
   return <form className="grid gap-3" onSubmit={submit}>
     <label className={labelClass}>Tên dự án<input className={fieldClass} name="name" required maxLength={100} defaultValue={initial?.name}/></label>
     <label className={labelClass}>Bo mạch<select className={fieldClass} name="board" defaultValue={initial?.boardId ?? board ?? boardIds[0]}>
-      {boardIds.map((id) => <option key={id} value={id}>{boardProfiles[id].label}</option>)}
+      {(initial?.boardId === "yolobit-rover" ? boardIds : selectableBoardIds).map((id) => <option key={id} value={id}>{boardProfiles[id].label}</option>)}
     </select></label>
     <label className={labelClass}>Mô tả<textarea className={fieldClass} name="description" maxLength={1000} rows={2} defaultValue={initial?.description}/></label>
     <Feedback message={error} error />

@@ -64,8 +64,22 @@ export function useUsbProgram(board: BoardId, baud: number, log: LogActivity) {
     ), () => window.confirm("Lưu tỉ lệ tốc độ mới vào bộ nhớ Rover? Tỉ lệ này sẽ được dùng sau khi bật lại bo mạch."));
   }
 
+  async function uploadRover(workspace: JsonObject) {
+    const session = executor.current;
+    if (session && await session.uploadRover(workspace) && executor.current === session) {
+      log("Đã nạp chương trình vào Yolo:Bit qua USB (main.py).", "Success");
+    }
+  }
+
+  async function installDrivers(files: File[]) {
+    const session = executor.current;
+    if (files.length && session && await session.installDrivers(files) && executor.current === session) {
+      log("Đã cài driver qua USB: " + files.map(({ name }) => name).join(", ") + ".", "Success");
+    }
+  }
+
   return {
-    status, phase, disconnecting, feedback, connect, disconnect, run,
+    status, phase, disconnecting, feedback, connect, disconnect, run, uploadRover, installDrivers,
     stop: () => { void executor.current?.stop(); },
   };
 }

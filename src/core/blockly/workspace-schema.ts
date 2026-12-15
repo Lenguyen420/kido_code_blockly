@@ -1,4 +1,5 @@
 import { roverBlockDefinitions } from "@/core/extensions/rover/blocks";
+import { yolobitKitBlocks } from "@/core/extensions/yolobit-kits";
 import { standardBlockTypes } from "./toolbox-items";
 import type { JsonObject, JsonValue } from "@/types/studio";
 
@@ -11,6 +12,7 @@ const supported = new Set([
   "kido_wait_seconds", "kido_change", "kido_led_toggle", "kido_abs", "kido_minmax", "kido_logic", "kido_not",
   ...standardBlockTypes,
   ...roverBlockDefinitions.map(({ type }) => type),
+  ...yolobitKitBlocks.keys(),
 ]);
 
 function isObject(value: JsonValue | undefined): value is JsonObject {

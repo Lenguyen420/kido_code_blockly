@@ -1,11 +1,11 @@
-import { yolobitRover } from "@/core/boards/yolobit";
+import { yolobit, yolobitRover } from "@/core/boards/yolobit";
 import type { ExtensionManifest } from "../contract";
 
 export const roverManifest = {
   id: "rover",
   label: "Thư viện Rover",
   version: "1.2.0",
-  boardIds: [yolobitRover.id],
+  boardIds: [yolobit.id, yolobitRover.id],
   category: "Robot",
   tags: "di chuyển servo rgb ultrasonic dò đường hồng ngoại điều khiển từ xa",
   description: "Thêm một nhóm Rover với đủ khối di chuyển, servo, cảm biến, LED và điều khiển hồng ngoại.",

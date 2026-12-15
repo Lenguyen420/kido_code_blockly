@@ -29,9 +29,9 @@ Các bản triển khai có quyền truy cập Studio API có thể đặt `NEXT
 
 Chế độ phát triển và kiểm thử có thể bỏ trống `NEXT_PUBLIC_KIDO_API_URL` để mở dữ liệu IndexedDB cũ. Để chuyển một dự án, xuất JSON từ IndexedDB rồi dùng **Nhập dự án** trên bản frontend đã kết nối API. Chuỗi MongoDB thuộc cấu hình backend.
 
-## Khối Rover từ AITT-VN
+## Thư viện cho Yolo:Bit
 
-Mọi bo mạch có cùng các nhóm Blockly mặc định. Trong dự án **Yolo:Bit Rover**, mở **Khối lệnh mở rộng**, tìm `Thư viện Rover` rồi chọn **Thêm Thư viện Rover**. Một mục **Rover** sẽ xuất hiện với các mục con trong bảng khối gồm Di chuyển, Servo, Cảm biến, Đèn LED và Điều khiển hồng ngoại. Các khối đọc cảm biến và nhận hồng ngoại cần Rover thật có API tương ứng. [Repo Rover của AITT-VN](https://github.com/AITT-VN/yolobit_extension_rover/tree/87851fccc9fe8ee5e94b3214043d8abbcf78610b)
+Tạo dự án với bo **Yolo:Bit**, rồi mở **Khối lệnh mở rộng** để thêm hoặc bỏ **Rover** và **HOME:BIT V3**. Rover cần firmware có thư viện `rover`. HOME:BIT V3 dùng firmware OhStem Yolo:Bit và các driver tương ứng với khối đang dùng. Các dự án Rover đã lưu vẫn mở được. [Kết nối và cài driver Yolo:Bit](docs/BLE-PROTOCOL.md#thư-viện-homebit-v3)
 
 ## Khối ESP32
 

@@ -17,6 +17,13 @@ export interface ExtensionManifest extends ExtensionEntry {
   upstream: { repository: string; revision: string; licenseStatus: string };
 }
 
+export interface KitPythonContext {
+  use(key: string, lines: string[], dependency?: string): void;
+  reserve(resource: string, owner: string): void;
+  start(line: string): void;
+  cleanup(line: string): void;
+}
+
 export interface BundledExtension<Manifest extends ExtensionManifest, Plan, Hardware, Simulation> {
   manifest: Manifest;
   blocks: readonly { type: string }[];

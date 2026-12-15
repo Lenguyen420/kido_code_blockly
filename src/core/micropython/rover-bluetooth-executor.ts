@@ -1,10 +1,11 @@
 import { roverImport, roverStop } from "@/core/extensions/rover/adapter";
 import { wait } from "@/core/runtime/interpreter";
 import { MicroPythonRepl, type ReplTransport } from "./repl";
+import { uploadMainProgram } from "./upload-main";
 
 export type RoverBleProbe = "B02" | "B03" | "B04" | "B06";
 
-const multiLineSource = 'import time\nprint("KIDO_START")\ntime.sleep_ms(500)\nprint("KIDO_END")';
+const multiLineSource = 'import time, yolobit\nassert hasattr(yolobit, "pin0"), "Yolo:Bit API"\nprint("KIDO_START")\ntime.sleep_ms(500)\nprint("KIDO_END")';
 const roverApiSource = 'from rover import rover\nassert callable(rover.forward) and callable(rover.stop), "Rover API"\nprint(dir(rover))';
 const roverApiList = /^\[(?=.*['"]forward['"])(?=.*['"]stop['"]).*\]$/;
 
@@ -27,6 +28,21 @@ export async function runRoverBluetoothProbe(transport: ReplTransport, probe: Ro
 function asCommand(source: string) { return `exec(${JSON.stringify(source)})`; }
 
 export const roverBleProgramLimit = 4096;
+
+export async function uploadRoverBluetoothProgram(transport: ReplTransport, source: Uint8Array,
+  onPrompt: () => void, refreshSession: () => Promise<void>) {
+  const repl = new MicroPythonRepl(transport);
+  try {
+    await repl.interrupt();
+    await repl.enter(4_000, false);
+    onPrompt();
+    await uploadMainProgram(repl, source, { beforeCommand: refreshSession });
+    return ["main.py"];
+  } finally {
+    try { await repl.leave(); }
+    finally { repl.dispose(); }
+  }
+}
 
 export function runRoverBluetoothProgram(transport: ReplTransport, source: string, timeout: number, onPrompt: () => void) {
   const marker = "KIDO_" + crypto.randomUUID();

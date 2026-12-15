@@ -5,15 +5,19 @@ import { isSupportedWorkspace } from "@/core/blockly/workspace-schema";
 import { getExtension } from "@/core/extensions/manager";
 import { requireDeviceOutput, roverCapabilityLabels, type RoverCapability } from "@/core/extensions/rover/adapter";
 import { generateCode } from "@/core/generators/generate";
+import { isYolobit } from "@/core/boards/yolobit";
+import { generateYolobitProgram } from "@/core/extensions/rover/generator";
+import { checkYolobitDrivers, yolobitDriverApis } from "@/core/extensions/yolobit-kits";
 
 import type { BoardId, JsonObject } from "@/types/studio";
 import { MicroPythonRepl } from "./repl";
+import { uploadMainProgram, uploadPythonFile } from "./upload-main";
 
 const rover = getExtension("rover");
 const hardware = rover.runtime.hardware;
 const esp32Stop = "if '_kido_cleanup' in globals():\n    _kido_cleanup()";
 
-export type HardwarePhase = "idle" | "checking" | "ready" | "running" | "stopping" | "blocked" | "stop-unconfirmed";
+export type HardwarePhase = "idle" | "checking" | "ready" | "uploading" | "running" | "stopping" | "blocked" | "stop-unconfirmed";
 interface HardwareEvents extends ConnectionEvents {
   phase(phase: HardwarePhase, message?: string, error?: boolean): void;
 }
@@ -36,15 +40,19 @@ export class MicroPythonExecutor {
   private stopping?: Promise<boolean>;
   private stopCode: string;
   private readonly rover: boolean;
+  private readonly yolobit: boolean;
+  private roverVerified = false;
 
   constructor(private readonly board: BoardId, private readonly events: HardwareEvents) {
     this.rover = board === "yolobit-rover";
+    this.yolobit = isYolobit(board);
     this.stopCode = this.defaultStop;
     this.usb = new WebSerialConnection({
       traffic: events.traffic,
       status: (status, error) => {
         if (status === "disconnected") {
           this.ready = this.verified = this.tested = false;
+          this.roverVerified = false;
           this.capabilities = [];
           this.stopCode = this.defaultStop;
           this.repl?.dispose();
@@ -63,13 +71,14 @@ export class MicroPythonExecutor {
       if (!this.usb.connected || this.closing) return;
       const repl = new MicroPythonRepl(this.usb);
       this.repl = probe = repl;
-      this.events.phase("checking", this.rover ? "Đang kiểm tra MicroPython và thư viện rover…" : "Đang kiểm tra MicroPython trên ESP32…");
-      const capabilities = this.rover ? await hardware.verify(repl) : await this.verifyEsp32(repl);
+      this.events.phase("checking", this.yolobit ? "Đang kiểm tra MicroPython trên Yolo:Bit…" : "Đang kiểm tra MicroPython trên ESP32…");
+      const capabilities = this.rover ? await hardware.verify(repl) : this.yolobit ? await this.verifyYolobit(repl) : await this.verifyEsp32(repl);
       if (this.repl !== repl || !this.usb.connected || this.closing) return;
       this.ready = this.verified = true;
+      this.roverVerified = this.rover;
       this.capabilities = capabilities;
       const extensions = capabilities.map((method) => roverCapabilityLabels[method]).join(", ");
-      this.events.phase("ready", (this.rover ? "Đã xác minh Raw REPL và các lệnh Rover cơ bản." : "ESP32 đã sẵn sàng chạy chương trình khối qua MicroPython.") +
+      this.events.phase("ready", (this.rover ? "Đã xác minh Raw REPL và các lệnh Rover cơ bản." : `${this.yolobit ? "Yolo:Bit" : "ESP32"} đã sẵn sàng chạy chương trình khối qua MicroPython.`) +
         (extensions ? "\nAPI mở rộng đã xác minh: " + extensions + "." : ""));
     } catch (error) {
       if (!this.closing && (!probe || (this.usb.connected && this.repl === probe))) this.events.phase("blocked", message(error), true);
@@ -79,15 +88,11 @@ export class MicroPythonExecutor {
   async run(workspace: JsonObject | undefined, confirmTest: () => boolean, confirmSave: () => boolean) {
     const repl = this.repl;
     if (!repl || !this.canRun()) return;
-    let plan: { source: string; moves: boolean; savesRatio: boolean; cleanup: string };
+    let plan: { source: string; moves: boolean; savesRatio: boolean; cleanup: string; dependencies?: string[]; usesRover?: boolean; required?: RoverCapability[] };
     try {
       if (!workspace || !isSupportedWorkspace(workspace)) throw new Error("Không đọc được chương trình Blockly.");
-      if (this.rover) {
-        const roverPlan = rover.generator(workspace);
-        if (roverPlan.empty) throw new Error("Hãy thêm ít nhất một lệnh vào chương trình.");
-        const missing = hardware.missingApis(roverPlan.required, this.capabilities);
-        if (missing.length) throw new Error("Chưa xác minh API Rover cần dùng: " + missing.join(", ") + ".");
-        plan = roverPlan;
+      if (this.yolobit) {
+        plan = this.roverPlan(workspace);
       } else {
         const program = workspaceToProgram(workspace);
         if (!program.startup.length && !program.forever.length) throw new Error("Hãy thêm ít nhất một lệnh vào chương trình.");
@@ -102,8 +107,11 @@ export class MicroPythonExecutor {
     if (!first && plan.savesRatio && !confirmSave()) return;
     if (!this.canRun()) return;
     const cancel = new AbortController();
-    this.stopCode = first ? hardware.stopCode : plan.cleanup;
-    const active = { cancel, result: this.runConfirmed(repl, first ? hardware.firstMotorTest : plan.source, first ? 5_000 : 75_000, cancel.signal) };
+    const active = { cancel, result: (async () => {
+      await this.verifyDependencies(repl, plan, cancel.signal);
+      this.stopCode = `${plan.usesRover ? hardware.importCode + "\n" : ""}${(first ? hardware.stopCode : plan.cleanup) || "pass"}`;
+      await this.runConfirmed(repl, first ? hardware.firstMotorTest : plan.source, first ? 5_000 : 75_000, cancel.signal);
+    })() };
     this.active = active;
     this.events.phase("running", first ? "Đang chạy thử động cơ ở 30% trong 1 giây…" : "Đang chạy chương trình trên thiết bị USB…");
     try {
@@ -118,6 +126,63 @@ export class MicroPythonExecutor {
       if (cancel.signal.aborted || this.repl !== repl || !this.usb.connected) return;
       this.active = undefined;
       await this.stop("Lỗi chạy chương trình. " + message(error));
+    } finally {
+      if (this.active === active) this.active = undefined;
+    }
+  }
+
+  async uploadRover(workspace: JsonObject) {
+    if (!this.yolobit || !this.canRun()) return false;
+    let plan: ReturnType<typeof generateYolobitProgram>;
+    try {
+      plan = this.roverPlan(workspace, true);
+    } catch (error) {
+      this.events.phase("ready", message(error), true);
+      return false;
+    }
+
+    return this.upload(async (repl, signal) => {
+      await this.verifyDependencies(repl, plan, signal);
+      await uploadMainProgram(repl, new TextEncoder().encode(plan.source), { signal });
+    }, "Đang nạp chương trình vào Yolo:Bit qua USB…");
+  }
+
+  async installDrivers(files: File[]) {
+    if (!this.yolobit || !this.canRun()) return false;
+    return this.upload(async (repl, signal) => {
+      const seen = new Set<string>();
+      const sources = await Promise.all(files.map(async (file) => {
+        if (!Object.hasOwn(yolobitDriverApis, file.name) || seen.has(file.name) || !file.size || file.size > 64 * 1024) {
+          throw new Error(`Tệp driver không hợp lệ hoặc bị trùng: ${file.name}.`);
+        }
+        seen.add(file.name);
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (new TextDecoder("utf-8", { fatal: true }).decode(bytes).includes("\x00")) throw new Error(`Driver ${file.name} phải là mã Python UTF-8.`);
+        return { name: file.name, bytes };
+      }));
+      for (const { name, bytes } of sources) await uploadPythonFile(repl, name, bytes, { signal });
+      await this.runConfirmed(repl, "import sys\n" + sources.map(({ name }) => `sys.modules.pop(${JSON.stringify(name.slice(0, -3))}, None)`).join("\n") + "\n" + checkYolobitDrivers([...seen]) + "\n", 5_000, signal);
+    }, "Đang cài driver thư viện qua USB…");
+  }
+
+  private async upload(task: (repl: MicroPythonRepl, signal: AbortSignal) => Promise<void>, notice: string) {
+    const repl = this.repl;
+    if (!repl || !this.canRun()) return false;
+    const cancel = new AbortController();
+    const active = { cancel, result: task(repl, cancel.signal) };
+    this.active = active;
+    this.events.phase("uploading", notice);
+    try {
+      await active.result;
+      if (cancel.signal.aborted || this.repl !== repl || !this.usb.connected) return false;
+      this.events.phase("ready");
+      return true;
+    } catch (error) {
+      if (!cancel.signal.aborted && this.repl === repl && this.usb.connected) {
+        this.active = undefined;
+        await this.stop("Lỗi nạp chương trình. " + message(error));
+      }
+      return false;
     } finally {
       if (this.active === active) this.active = undefined;
     }
@@ -140,7 +205,7 @@ export class MicroPythonExecutor {
 
           await repl.enter(4000, false);
         }
-        await this.runConfirmed(repl, (this.rover ? hardware.importCode + "\n" : "") + this.stopCode + "\n", 4000);
+        await this.runConfirmed(repl, this.stopCode + "\n", 4000);
         this.stopCode = this.defaultStop;
         this.ready = true;
         this.events.phase("ready", (failure ? failure + "\n" : "") + "Thiết bị xác nhận đã thực thi lệnh dừng.", !!failure);
@@ -172,7 +237,36 @@ export class MicroPythonExecutor {
     return this.ready && this.verified && this.usb.connected && !this.active && !this.stopping && !this.closing;
   }
 
-  private get defaultStop() { return this.rover ? hardware.stopCode : esp32Stop; }
+  private roverPlan(workspace: JsonObject, persistent = false) {
+    const plan = generateYolobitProgram(workspace, { legacyRover: this.rover, persistent });
+    if (plan.empty) throw new Error("Hãy thêm ít nhất một lệnh vào chương trình.");
+    return plan;
+  }
+
+  private async verifyDependencies(repl: MicroPythonRepl, plan: { usesRover?: boolean; required?: RoverCapability[]; dependencies?: string[] }, signal: AbortSignal) {
+    if (plan.usesRover) {
+      if (!this.roverVerified) {
+        const capabilities = await hardware.verify(repl);
+        signal.throwIfAborted();
+        this.capabilities = capabilities;
+        this.roverVerified = true;
+      }
+      const missing = hardware.missingApis(plan.required ?? [], this.capabilities);
+      if (missing.length) throw new Error("Chưa xác minh API Rover cần dùng: " + missing.join(", ") + ".");
+    }
+    if (plan.dependencies?.length) {
+      const instruction = "Cài driver qua USB MicroPython: " + plan.dependencies.join(", ") + ".";
+      await this.runConfirmed(repl, `try:\n${checkYolobitDrivers(plan.dependencies).split("\n").map((line) => "    " + line).join("\n")}\nexcept (ImportError, AttributeError, AssertionError):\n    raise ImportError(${JSON.stringify(instruction)})\n`, 5_000, signal);
+    }
+  }
+
+  private get defaultStop() { return this.rover ? hardware.importCode + "\n" + hardware.stopCode : this.yolobit ? "pass" : esp32Stop; }
+
+  private async verifyYolobit(repl: MicroPythonRepl): Promise<readonly RoverCapability[]> {
+    await repl.enter();
+    await this.runConfirmed(repl, "import yolobit\nassert hasattr(yolobit, 'pin0')\n", 4000);
+    return [];
+  }
 
   private async verifyEsp32(repl: MicroPythonRepl): Promise<readonly RoverCapability[]> {
     try {
