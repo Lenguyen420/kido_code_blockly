@@ -160,6 +160,7 @@ test("xác minh, nạp, chạy và dừng Blockly qua BLE Rover", async ({ page 
     let rawRepl = false;
     let programAtBoot = true;
     let failUpload = false;
+    let corruptChunk = true;
     let staged: number[] = [];
     let roverLibrary = false;
     let runCount = 0;
@@ -230,18 +231,30 @@ test("xác minh, nạp, chạy và dừng Blockly qua BLE Rover", async ({ page 
             stdout = marker;
           } else if (command.includes('open("_kido_main.tmp", "wb")')) {
             staged = [];
-          } else if (command.includes('open("_kido_main.tmp", "ab")')) {
+            stdout = /print\("(KIDO_FILE_[a-f0-9]+_START)"\)/.exec(command)![1];
+          } else if (command.startsWith("_kido_write_chunk(")) {
             if (failUpload) {
               failUpload = false;
               stderr = "OSError: ENOSPC";
             } else {
-              const encoded = /_kido_decode\("([A-Za-z0-9+/=]+)"\)/.exec(command)?.[1];
-              if (!encoded) throw new Error("Invalid upload chunk");
-              staged.push(...Array.from(atob(encoded), (byte) => byte.charCodeAt(0)));
+              const match = /^_kido_write_chunk\((\d+), (\d+), "([A-Za-z0-9+/=]+)", "(KIDO_FILE_[a-f0-9]+_\d+)"\)$/.exec(command);
+              if (!match) throw new Error("Invalid upload chunk");
+              const offset = Number(match[1]);
+              const bytes = Array.from(atob(match[3]), (byte) => byte.charCodeAt(0));
+              if (corruptChunk) {
+                corruptChunk = false;
+                bytes.pop();
+                document.documentElement.dataset.roverChunkRetried = "pending";
+              } else if (document.documentElement.dataset.roverChunkRetried === "pending") {
+                document.documentElement.dataset.roverChunkRetried = "yes";
+              }
+              for (const [index, byte] of bytes.entries()) staged[offset + index] = byte;
+              stdout = `${match[4]} ${offset} ${btoa(String.fromCharCode(...staged.slice(offset, offset + Number(match[2]))))}`;
             }
           } else if (command.includes('os.rename("_kido_main.tmp", "main.py")')) {
             if (!command.includes(`[6] == ${staged.length},`)) throw new Error("Invalid file size check");
             document.documentElement.dataset.roverMain = new TextDecoder().decode(Uint8Array.from(staged));
+            stdout = /print\("(KIDO_FILE_[a-f0-9]+_SAVED)"\)/.exec(command)![1];
           } else {
             throw new Error("Unexpected upload command");
           }
@@ -354,7 +367,8 @@ test("xác minh, nạp, chạy và dừng Blockly qua BLE Rover", async ({ page 
   await expect(log.getByText(/ImportError: no module named 'rover'/).first()).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("test-rover-library")));
   await upload.click();
-  await expect(log.getByText("Đã nạp chương trình vào Yolo:Bit qua Bluetooth (main.py).")).toBeVisible();
+  await expect(log.getByText("Đã nạp chương trình vào Yolo:Bit qua Bluetooth (main.py).")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("html")).toHaveAttribute("data-rover-chunk-retried", "yes");
   await expect(page.locator("html")).toHaveAttribute("data-rover-main", /rover\.forward\(30\)[\s\S]+finally:\s+rover\.stop\(\)/);
   await expect(page.locator("html")).not.toHaveAttribute("data-rover-runs");
   await page.evaluate(() => window.dispatchEvent(new Event("test-rover-fail-upload")));

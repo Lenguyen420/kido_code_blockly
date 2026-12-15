@@ -457,7 +457,7 @@ export class WebBluetoothTransport {
         const clear = () => { if (session.pendingWrite === write) session.pendingWrite = undefined; };
         void write.then(clear, clear);
       }
-      if (offset + roverUart.chunkSize < bytes.length) await wait(45, signal);
+      if (session.uploading || offset + roverUart.chunkSize < bytes.length) await wait(45, signal);
     }
   }
 
@@ -509,7 +509,7 @@ export class WebBluetoothTransport {
     session.uploading = true;
     try {
       if (dependencies.length) await this.verifyRoverDrivers(session, dependencies);
-      await this.roverTask(session, "Nạp chương trình", 30_000 + bytes.length * 15,
+      await this.roverTask(session, "Nạp chương trình", 30_000 + bytes.length * 25,
         (transport, onPrompt, refreshSession) => uploadRoverBluetoothProgram(transport, bytes, onPrompt, refreshSession));
       return this.session === session;
     } finally {
@@ -590,7 +590,7 @@ export class WebBluetoothTransport {
     task: (transport: RoverBleTransport, onPrompt: () => void, refreshSession: () => Promise<void>) => Promise<string[]>, cancel?: AbortSignal) {
     const signal = AbortSignal.any([session.abort.signal, AbortSignal.timeout(timeout), ...(cancel ? [cancel] : [])]);
     const transport = Object.assign(new EventTarget(), { signal, repl: session.repl, write: async (value: string) => {
-      if (value.length > 1) await refreshSession();
+      if (!session.uploading && value.length > 1) await refreshSession();
       await this.writeRover(session, value, signal);
     } });
     const decoder = new TextDecoder();

@@ -183,7 +183,7 @@ Kido dùng dịch vụ Nordic UART `6e400001-b5a3-f393-e0a9-e50e24dcca9e`, ghi v
 
 Kido gửi `0x12` để mở phiên lập trình và `0x13` để đóng phiên theo luồng của OhStem App. Kido tự gửi Ctrl+C và ưu tiên Raw REPL. Nếu bo chỉ trả lời Friendly REPL, Kido sẽ gửi phím Enter riêng sau mỗi lệnh.
 
-**Nạp chương trình** lưu mã MicroPython vào `main.py` qua Bluetooth. Nếu chưa kết nối, nút này mở danh sách thiết bị của trình duyệt và tự nạp sau khi bo được chọn và xác minh. Kido ghi từng phần vào tệp tạm, kiểm tra độ dài rồi thay `main.py`. Thao tác nạp không cần dùng nút trên bo. Chọn **Chạy khối** để chạy thử ngay hoặc để bo chạy `main.py` trong lần khởi động tiếp theo.
+**Nạp chương trình** lưu mã MicroPython vào `main.py` qua Bluetooth. Nếu chưa kết nối, nút này mở danh sách thiết bị của trình duyệt và tự nạp sau khi bo được chọn và xác minh. Kido ghi từng phần tại vị trí xác định trong tệp tạm rồi đọc lại để đối chiếu dữ liệu. Mỗi phần có tối đa ba lần gửi nếu phản hồi quá hạn hoặc dữ liệu đọc lại bị thiếu. Kido kiểm tra độ dài và thay `main.py` sau khi các phần đều được xác nhận. Thao tác nạp không cần dùng nút trên bo. Chọn **Chạy khối** để chạy thử ngay hoặc để bo chạy `main.py` trong lần khởi động tiếp theo.
 
 Nhật ký hoạt động ghi giờ địa phương cho cảnh báo, lỗi và kết quả thành công. Thu gọn hoặc mở lại bảng bằng nút mũi tên. Chọn **Sao chép nhật ký** nếu cần gửi kết quả trên bo thật.
 

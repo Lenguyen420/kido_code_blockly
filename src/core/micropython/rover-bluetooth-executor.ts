@@ -1,7 +1,7 @@
 import { roverImport, roverStop } from "@/core/extensions/rover/adapter";
 import { wait } from "@/core/runtime/interpreter";
 import { MicroPythonRepl, type ReplTransport } from "./repl";
-import { uploadMainProgram } from "./upload-main";
+import { uploadVerifiedMainProgram } from "./upload-main";
 
 export type RoverBleProbe = "B02" | "B03" | "B04" | "B06";
 export interface RoverBleTransport extends ReplTransport {
@@ -25,8 +25,8 @@ export function runRoverBluetoothProbe(transport: RoverBleTransport, probe: Rove
 
 export function uploadRoverBluetoothProgram(transport: RoverBleTransport, source: Uint8Array, onPrompt: () => void,
   refreshSession: () => Promise<void>) {
-  return withRepl(transport, onPrompt, async (execute) => {
-    await uploadMainProgram({ execute }, source, { beforeCommand: refreshSession });
+  return withRepl(transport, onPrompt, async (execute, reopen) => {
+    await uploadVerifiedMainProgram({ execute }, source, { signal: transport.signal, beforeCommand: refreshSession, reopen });
     return ["main.py"];
   });
 }
@@ -49,9 +49,10 @@ async function executeConfirmed(execute: Execute, source: string, marker: string
   return [marker];
 }
 
-async function withRepl(transport: RoverBleTransport, onPrompt: () => void, run: (execute: Execute) => Promise<string[]>) {
+async function withRepl(transport: RoverBleTransport, onPrompt: () => void,
+  run: (execute: Execute, reopen: () => Promise<void>) => Promise<string[]>) {
   const repl = new MicroPythonRepl(transport);
-  try {
+  const reopen = async () => {
     if (transport.repl.mode !== "friendly") {
       // OhStem sends Ctrl+C and enters Raw REPL directly. Some BLE builds only expose Friendly REPL.
       await repl.interrupt();
@@ -59,26 +60,27 @@ async function withRepl(transport: RoverBleTransport, onPrompt: () => void, run:
       try {
         await repl.enter(2_500, false, false);
         transport.repl.mode = "raw";
+        return;
       } catch (error) {
         if (transport.signal.aborted || !(error instanceof DOMException) || error.name !== "TimeoutError") throw error;
         transport.repl.mode = undefined;
       }
     }
-    if (transport.repl.mode === "raw") {
-      onPrompt();
-      return await run((source, timeout, cancel) => repl.execute(source.replace(/\r?\n/g, "\r"), timeout, cancel));
-    }
     await repl.interrupt();
     await repl.openFriendly(4_000);
     transport.repl.mode = "friendly";
-    onPrompt();
     await wait(150, transport.signal);
-    return await run(async (source, timeout) => {
+  };
+  try {
+    await reopen();
+    onPrompt();
+    return await run(async (source, timeout, cancel) => {
+      if (transport.repl.mode === "raw") return repl.execute(source.replace(/\r?\n/g, "\r"), timeout, cancel);
       const marker = token();
       const command = `exec(${JSON.stringify(source + "\nprint(" + JSON.stringify(marker) + ")\n")})`;
       const stdout = await repl.executeFriendly(command, [marker], timeout, true);
       return { stdout: stdout.join("\n"), stderr: "" };
-    });
+    }, reopen);
   } finally {
     try { await repl.leave(); }
     finally { repl.dispose(); }
