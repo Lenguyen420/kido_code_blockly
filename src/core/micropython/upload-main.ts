@@ -5,11 +5,11 @@ type UploadOptions = {
   beforeCommand?: () => Promise<void>;
 };
 
-export function uploadMainProgram(repl: MicroPythonRepl, source: Uint8Array, options?: UploadOptions) {
+export function uploadMainProgram(repl: Pick<MicroPythonRepl, "execute">, source: Uint8Array, options?: UploadOptions) {
   return uploadPythonFile(repl, "main.py", source, options);
 }
 
-export async function uploadPythonFile(repl: MicroPythonRepl, file: string, source: Uint8Array, options: UploadOptions = {}) {
+export async function uploadPythonFile(repl: Pick<MicroPythonRepl, "execute">, file: string, source: Uint8Array, options: UploadOptions = {}) {
   if (!/^[a-z][a-z0-9_]*\.py$/.test(file)) throw new Error("Tên tệp Python không hợp lệ.");
   const temporaryFile = `_kido_${file.slice(0, -3)}.tmp`;
   const execute = async (command: string) => {

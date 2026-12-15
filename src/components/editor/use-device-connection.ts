@@ -2,7 +2,7 @@ import { isYolobit } from "@/core/boards/yolobit";
 import { useEffect, useRef, useState } from "react";
 import type { DeviceTransport, SerialStatus } from "@/core/boards/connection";
 import { KidoUsbConnection } from "@/core/connection/kido-usb";
-import { WebBluetoothTransport, type RoverBluetoothOptions } from "@/core/connection/web-bluetooth";
+import { WebBluetoothTransport } from "@/core/connection/web-bluetooth";
 import { generateYolobitProgram } from "@/core/extensions/rover/generator";
 import type { BoardId, JsonObject } from "@/types/studio";
 import { useUsbProgram } from "./use-usb-program";
@@ -25,14 +25,7 @@ export function useDeviceConnection(board: BoardId, baud: number, log: LogActivi
   const [bleDeviceName, setBleDeviceName] = useState("");
   const [roverPhase, setRoverPhase] = useState<RoverPhase>("idle");
   const roverOperation = useRef(0);
-  const requiresRover = useRef(board === "yolobit-rover");
   const planFor = (workspace: JsonObject, persistent = false) => generateYolobitProgram(workspace, { legacyRover: board === "yolobit-rover", persistent });
-
-  function selectRoverProbe(workspace?: JsonObject) {
-    if (!rover || !workspace) return;
-    try { requiresRover.current = planFor(workspace).usesRover; }
-    catch { requiresRover.current = board === "yolobit-rover"; }
-  }
 
   useEffect(() => {
     const usbSession = new KidoUsbConnection(board, {
@@ -88,11 +81,10 @@ export function useDeviceConnection(board: BoardId, baud: number, log: LogActivi
     };
   }, [board, log]);
 
-  function connect(next: DeviceTransport, options?: RoverBluetoothOptions, workspace?: JsonObject) {
+  function connect(next: DeviceTransport) {
     if (active.current || usb.status !== "disconnected" || usb.disconnecting || status !== "disconnected") return;
     if (next === "bluetooth") {
-      selectRoverProbe(workspace);
-      void connectBluetooth(options);
+      void connectBluetooth();
       return;
     }
     setTransport(next);
@@ -120,7 +112,7 @@ export function useDeviceConnection(board: BoardId, baud: number, log: LogActivi
     }
   }
 
-  async function connectBluetooth(options?: RoverBluetoothOptions) {
+  async function connectBluetooth() {
     if (active.current || usb.status !== "disconnected" || usb.disconnecting || status !== "disconnected") return false;
     const session = bluetooth.current;
     if (!session) return;
@@ -128,7 +120,7 @@ export function useDeviceConnection(board: BoardId, baud: number, log: LogActivi
     setTransport("bluetooth");
     setFeedback({ text: rover ? "Chọn bo Yolo:Bit trong danh sách Bluetooth."
       : "Chọn bo KIDO-ESP32 trong danh sách Bluetooth.", error: false });
-    const name = await session.connect(options);
+    const name = await session.connect();
     if (!name || bluetooth.current !== session || active.current !== "bluetooth") return false;
     if (rover) return prepareRover(session);
     setFeedback({ text: "", error: false });
@@ -192,11 +184,11 @@ export function useDeviceConnection(board: BoardId, baud: number, log: LogActivi
     const operation = ++roverOperation.current;
     setRoverPhase("checking");
     try {
-      const ready = await session.prepareRover((probe) => setFeedback({ text: `${probe} · Đang chuẩn bị Yolo:Bit qua Bluetooth…`, error: false }), requiresRover.current);
+      const ready = await session.prepareRover((probe) => setFeedback({ text: `${probe} · Đang chuẩn bị Yolo:Bit qua Bluetooth…`, error: false }), false);
       if (ready && roverOperation.current === operation) {
         setRoverPhase("ready");
         setFeedback({ text: "", error: false });
-        log(`${requiresRover.current ? "Rover" : "Yolo:Bit"} đã sẵn sàng chạy khối qua Bluetooth.`, "Success");
+        log("Yolo:Bit đã sẵn sàng chạy khối qua Bluetooth.", "Success");
         return true;
       }
     } catch (error) {
@@ -214,7 +206,6 @@ export function useDeviceConnection(board: BoardId, baud: number, log: LogActivi
     try {
       plan = planFor(workspace, true);
       if (plan.empty) throw new Error("Hãy thêm ít nhất một lệnh vào chương trình.");
-      requiresRover.current = plan.usesRover;
     } catch (error) {
       const text = error instanceof Error ? error.message : "Không tạo được chương trình Rover.";
       log(text, "Error");
@@ -253,18 +244,21 @@ export function useDeviceConnection(board: BoardId, baud: number, log: LogActivi
       return;
     }
     const operation = ++roverOperation.current;
-    setRoverPhase("running");
-    setFeedback({ text: "Đang gửi và chạy chương trình trên Yolo:Bit qua Bluetooth…", error: false });
+    setRoverPhase("checking");
     try {
-      if (await session.prepareRover(() => {}, plan.usesRover) && await session.runRover(plan.source, plan.cleanup, plan.usesRover, plan.dependencies) && roverOperation.current === operation) {
-        setRoverPhase("ready");
+      const ready = await session.prepareRover(() => setFeedback({ text: "Đang kiểm tra thư viện Rover…", error: false }), plan.usesRover);
+      if (!ready || roverOperation.current !== operation) return;
+      setRoverPhase("running");
+      setFeedback({ text: "Đang gửi và chạy chương trình trên Yolo:Bit qua Bluetooth…", error: false });
+      if (await session.runRover(plan.source, plan.cleanup, plan.usesRover, plan.dependencies) && roverOperation.current === operation) {
         setFeedback({ text: "", error: false });
         log(plan.usesRover ? "Rover đã chạy xong và xác nhận lệnh dừng." : "Yolo:Bit đã chạy xong chương trình.", "Success");
       }
     } catch (error) {
       if (roverOperation.current !== operation) return;
-      setRoverPhase(session.roverStopUnconfirmed ? "stop-unconfirmed" : "ready");
       setFeedback({ text: error instanceof Error ? error.message : "Lỗi chạy chương trình Rover.", error: true });
+    } finally {
+      if (roverOperation.current === operation) setRoverPhase(session.roverStopUnconfirmed ? "stop-unconfirmed" : "ready");
     }
   }
 
@@ -303,9 +297,8 @@ export function useDeviceConnection(board: BoardId, baud: number, log: LogActivi
     usb, transport, connect, disconnect, ping, pinging, roverPhase, runRover, stopRover, uploadRover,
     bleProgramAvailable, sendBleText, bleSending,
     bleDeviceName, firmwareUploader: () => bluetooth.current?.firmwareUploader(),
-    retryRover: (workspace: JsonObject) => {
+    retryRover: () => {
       if (roverPhase !== "blocked" || !bluetooth.current) return;
-      selectRoverProbe(workspace);
       void prepareRover(bluetooth.current);
     },
     status: transport === "usb" ? usb.status : status,

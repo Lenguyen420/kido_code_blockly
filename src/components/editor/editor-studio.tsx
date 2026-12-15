@@ -12,7 +12,6 @@ import { LoadingState } from "@/components/layout/loading-state";
 import { FullscreenButton } from "@/components/layout/fullscreen-button";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { boardProfiles } from "@/core/boards/profiles";
-import type { RoverBluetoothOptions } from "@/core/connection/web-bluetooth";
 import { kidoBleProgram } from "@/core/connection/ble-protocol";
 import { compilerLabels } from "@/configs/compiler.config";
 import type { DeviceTransport } from "@/core/boards/connection";
@@ -185,8 +184,8 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
     </select>
   );
 
-  function connectDevice(transport: DeviceTransport, options?: RoverBluetoothOptions) {
-    device.connect(transport, options, roverBoard && transport === "bluetooth" ? currentWorkspace() : undefined);
+  function connectDevice(transport: DeviceTransport) {
+    device.connect(transport);
   }
 
   function toggleDevice() {
@@ -250,10 +249,14 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
 
   const hardwareError = usbConnected || language === "python" ? roverPreview?.error : undefined;
   const usbUnverified = usbConnected && ["idle", "checking", "blocked"].includes(usb.phase);
-  const connectionVerified = connected && !usbUnverified;
+  const bleChecking = roverBluetooth && ["idle", "checking"].includes(device.roverPhase);
+  const bleBlocked = roverBluetooth && device.roverPhase === "blocked";
+  const connectionVerified = connected && !usbUnverified && !bleChecking && !bleBlocked;
   const deviceLabel = usb.disconnecting || device.status === "closing" ? "Đang ngắt kết nối…"
     : device.status === "connecting" ? "Đang kết nối…"
     : usbUnverified ? (usb.phase === "blocked" ? "USB chưa xác minh" : "Đang kiểm tra MicroPython…")
+    : bleChecking ? "Đang kiểm tra Bluetooth…"
+    : bleBlocked ? "Bluetooth chưa xác minh"
     : connected ? "Đã kết nối"
     : esp32.connected ? "Đã chọn cổng USB nạp" : "Kết nối thiết bị";
   const canStopUsb = !connectionBusy && (usb.phase === "running" || usb.phase === "stop-unconfirmed" || (roverBoard && usb.phase === "ready"));
@@ -332,7 +335,7 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
             {(esp32.connected || esp32.monitoring || (bluetooth && connected && !roverBoard)) && <Button type="button" variant="outline" className="h-8 px-2 text-xs" disabled={!!esp32.busy}
               onClick={() => void esp32.toggleMonitor()}>{esp32.monitoring ? "Đóng Serial Monitor" : "Mở Serial Monitor"}</Button>}
             {(bluetooth || kidoUsb) && connected && (roverBoard
-            ? device.roverPhase === "blocked" && <Button type="button" variant="outline" className="h-8 px-2 text-xs" onClick={() => device.retryRover(currentWorkspace())}>Kiểm tra lại</Button>
+            ? device.roverPhase === "blocked" && <Button type="button" variant="outline" className="h-8 px-2 text-xs" onClick={device.retryRover}>Kiểm tra lại</Button>
             : <>
               <Button type="button" variant="outline" className="h-8 px-2 text-xs" disabled={!!esp32.busy || device.pinging || device.bleSending} onClick={() => void device.ping()}>Gửi PING</Button>
               {device.bleProgramAvailable && <form className="flex min-w-0 grow items-center gap-2 py-1"

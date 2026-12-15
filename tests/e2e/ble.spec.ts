@@ -153,7 +153,7 @@ test("xác minh, nạp, chạy và dừng Blockly qua BLE Rover", async ({ page 
       async startNotifications() { return this; },
     });
     let command = "";
-    let behavior = "echo";
+    let ready = false;
     let cancelChooser = false;
     let missingUart = false;
     let ohstemSession = false;
@@ -188,39 +188,57 @@ test("xác minh, nạp, chạy và dừng Blockly qua BLE Rover", async ({ page 
           if (!ohstemSession) throw new Error("Interrupt requires an OhStem session");
           programAtBoot = false;
           command = "";
-          emit("KeyboardInterrupt\r\n>>> ");
           return;
         }
         if (text === "\x02") {
           if (programAtBoot) return;
           rawRepl = false;
           command = "";
-          emit("\r\nMicroPython\r\n>>> ");
           return;
         }
         if (text === "\x01") {
           if (!ohstemSession || programAtBoot) throw new Error("Raw REPL unavailable");
           rawRepl = true;
-          emit("raw REPL; CTRL-B to exit\r\n>");
+          emit("raw REPL; CTRL-B to exit\r>");
           return;
         }
         if (rawRepl) {
           if (text !== "\x04") {
-            command += text;
+            command += text.replaceAll("\r", "\n");
             return;
           }
-          if (command.includes('open("_kido_main.tmp", "wb")')) {
+          let stdout = "";
+          let stderr = "";
+          const marker = /\nprint\("(KIDO_[a-f0-9-]+)"\)\n$/.exec(command)?.[1];
+          if (command === "print(123456)") {
+            stdout = ready ? "123456" : command;
+          } else if (command === 'import yolobit\nprint("KIDO_YOLOBIT_READY")') {
+            stdout = "KIDO_YOLOBIT_READY";
+          } else if (command.startsWith("from rover import rover\n")) {
+            if (roverLibrary) stdout = "KIDO_ROVER_READY";
+            else stderr = "ImportError: no module named 'rover'";
+          } else if (marker && command.startsWith("from rover import *\nrover.stop()\n")) {
+            stdout = marker;
+          } else if (marker && command.includes("rover.forward(30)") && command.includes("finally:\n    rover.stop()")) {
+            runCount++;
+            document.documentElement.dataset.roverRuns = String(runCount);
+            if (runCount === 1) {
+              command = "";
+              emit("OKRUN\r\n");
+              return;
+            }
+            stdout = marker;
+          } else if (command.includes('open("_kido_main.tmp", "wb")')) {
             staged = [];
           } else if (command.includes('open("_kido_main.tmp", "ab")')) {
             if (failUpload) {
               failUpload = false;
-              command = "";
-              emit("OK\x04OSError: ENOSPC\r\n\x04>");
-              return;
+              stderr = "OSError: ENOSPC";
+            } else {
+              const encoded = /_kido_decode\("([A-Za-z0-9+/=]+)"\)/.exec(command)?.[1];
+              if (!encoded) throw new Error("Invalid upload chunk");
+              staged.push(...Array.from(atob(encoded), (byte) => byte.charCodeAt(0)));
             }
-            const encoded = /_kido_decode\("([A-Za-z0-9+/=]+)"\)/.exec(command)?.[1];
-            if (!encoded) throw new Error("Invalid upload chunk");
-            staged.push(...Array.from(atob(encoded), (byte) => byte.charCodeAt(0)));
           } else if (command.includes('os.rename("_kido_main.tmp", "main.py")')) {
             if (!command.includes(`[6] == ${staged.length},`)) throw new Error("Invalid file size check");
             document.documentElement.dataset.roverMain = new TextDecoder().decode(Uint8Array.from(staged));
@@ -228,52 +246,10 @@ test("xác minh, nạp, chạy và dừng Blockly qua BLE Rover", async ({ page 
             throw new Error("Unexpected upload command");
           }
           command = "";
-          emit("OK\x04\x04>");
+          emit(`\r\nOK${stdout}\r\n\x04${stderr}\r\n\x04>`);
           return;
         }
-        command += text;
-        if (!command.endsWith("\r")) return;
-        if (!ohstemSession) {
-          command = "";
-          return;
-        }
-        emit(command + "\n");
-        if (command === "print(123456)\r") {
-          if (text !== command) throw new Error("Single-line command must fit into one write");
-          if (behavior === "ready") emit("123456\r\n");
-        } else {
-          const match = /^exec\((.*)\)\r$/.exec(command);
-          if (!match) throw new Error("Unexpected BLE program");
-          const source = JSON.parse(match[1]);
-          if (source === 'from rover import rover\nassert callable(rover.forward) and callable(rover.stop), "Rover API"\nprint(dir(rover))') {
-            emit(roverLibrary ? "['forward', 'stop', 'turn_left']\r\n>>> " : "ImportError: no module named 'rover'\r\n>>> ");
-            command = "";
-            return;
-          }
-          const marker = /\nprint\("(KIDO_[a-f0-9-]+)"\)\n$/.exec(source);
-          if (marker && source.startsWith("from rover import *\nrover.stop()\n")) {
-            emit(marker[1] + "\r\n>>> ");
-            command = "";
-            return;
-          }
-          if (marker && source.includes("rover.forward(30)") && source.includes("finally:\n    rover.stop()")) {
-            runCount++;
-            document.documentElement.dataset.roverRuns = String(runCount);
-            emit("RUN\r\n");
-            if (runCount === 2) emit(marker[1] + "\r\n>>> ");
-            command = "";
-            return;
-          }
-          if (source !== 'import time, yolobit\nassert hasattr(yolobit, "pin0"), "Yolo:Bit API"\nprint("KIDO_START")\ntime.sleep_ms(500)\nprint("KIDO_END")') {
-            throw new Error("Unexpected BLE program");
-          }
-          emit("KIDO_START\r\n");
-          setTimeout(() => { if (gatt.connected) emit("KIDO_END\r\n>>> "); }, 500);
-          command = "";
-          return;
-        }
-        emit(">>> ");
-        command = "";
+        throw new Error("This Yolo:Bit only exposes Raw REPL over BLE");
       },
     };
     const gatt = {
@@ -293,22 +269,19 @@ test("xác minh, nạp, chạy và dừng Blockly qua BLE Rover", async ({ page 
         } };
       },
     };
-    Object.assign(device, { name: "ohstem-yolobit-test", gatt });
+    Object.assign(device, { name: "Yolo:Bit phòng STEM", gatt });
     window.addEventListener("test-rover-radio-loss", () => {
       gatt.disconnect();
       device.dispatchEvent(new Event("gattserverdisconnected"));
     });
-    window.addEventListener("test-rover-ready", () => { behavior = "ready"; });
+    window.addEventListener("test-rover-ready", () => { ready = true; });
     window.addEventListener("test-rover-library", () => { roverLibrary = true; });
     window.addEventListener("test-rover-cancel-chooser", () => { cancelChooser = true; });
     window.addEventListener("test-rover-missing-uart", () => { missingUart = true; });
     window.addEventListener("test-rover-fail-upload", () => { failUpload = true; });
     Object.defineProperty(navigator, "bluetooth", { value: {
-      async requestDevice(options: { filters?: { namePrefix?: string }[]; acceptAllDevices?: boolean; optionalServices?: string[] }) {
-        const expectedFilter = missingUart
-          ? options.acceptAllDevices === true && options.filters === undefined
-          : options.filters?.some((filter) => filter.namePrefix === "ohstem-");
-        if (!navigator.userActivation.isActive || !expectedFilter
+      async requestDevice(options: { filters?: unknown[]; acceptAllDevices?: boolean; optionalServices?: string[] }) {
+        if (!navigator.userActivation.isActive || options.acceptAllDevices !== true || options.filters !== undefined
           || !options.optionalServices?.includes(service)) throw new Error("Invalid Rover chooser");
         if (cancelChooser) {
           cancelChooser = false;
@@ -359,11 +332,10 @@ test("xác minh, nạp, chạy và dừng Blockly qua BLE Rover", async ({ page 
   await expect(page.getByText(/^Chưa chọn bo Yolo:Bit/)).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("test-rover-missing-uart")));
   await connect.click();
-  await dialog.getByRole("checkbox", { name: "Tìm cả bo đã đổi tên" }).check();
+  await expect(dialog.getByRole("checkbox", { name: "Tìm cả bo đã đổi tên" })).toHaveCount(0);
   await bluetooth.click();
-  await expect(page.getByRole("log").getByText(/^ohstem-yolobit-test không cung cấp đầy đủ dịch vụ hoặc kênh Bluetooth UART/)).toBeVisible();
+  await expect(page.getByRole("log").getByText(/^Yolo:Bit phòng STEM không cung cấp đầy đủ dịch vụ hoặc kênh Bluetooth UART/)).toBeVisible();
   await connect.click();
-  await dialog.getByRole("checkbox", { name: "Tìm cả bo đã đổi tên" }).uncheck();
   await bluetooth.click();
   const monitor = page.getByRole("region", { name: "Nhật ký hoạt động" });
   const log = monitor.getByRole("log");
@@ -371,17 +343,16 @@ test("xác minh, nạp, chạy và dừng Blockly qua BLE Rover", async ({ page 
   const stop = page.getByRole("button", { name: "Dừng", exact: true });
   const upload = page.getByRole("button", { name: "Nạp chương trình", exact: true });
   const retry = monitor.getByRole("button", { name: "Kiểm tra lại" });
-  await expect(connected).toBeVisible();
   await expect(run).toBeDisabled();
   await expect(retry).toBeVisible({ timeout: 8_000 });
   await expect(log).not.toContainText("[Info]");
   await page.evaluate(() => window.dispatchEvent(new Event("test-rover-ready")));
   await retry.click();
+  await expect(connected).toBeVisible();
+  await expect(log.getByText("Yolo:Bit đã sẵn sàng chạy khối qua Bluetooth.")).toBeVisible();
+  await run.click();
   await expect(log.getByText(/ImportError: no module named 'rover'/).first()).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("test-rover-library")));
-  await retry.click();
-  await expect(run).toBeEnabled();
-  await expect(log.getByText("Rover đã sẵn sàng chạy khối qua Bluetooth.")).toBeVisible();
   await upload.click();
   await expect(log.getByText("Đã nạp chương trình vào Yolo:Bit qua Bluetooth (main.py).")).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-rover-main", /rover\.forward\(30\)[\s\S]+finally:\s+rover\.stop\(\)/);

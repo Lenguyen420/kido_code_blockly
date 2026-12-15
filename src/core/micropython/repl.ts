@@ -11,8 +11,8 @@ export interface ReplTransport extends EventTarget {
 }
 
 const eof = "\x04";
-const rawBanner = /raw REPL; CTRL-B to exit\r?\n>/;
-const friendlyPrompt = /(?:^|[\r\n])>>> /;
+const rawBanner = /raw REPL; CTRL-B to exit(?:\r\n|\n|\r)[ \t]*>/i;
+const friendlyPrompt = /(?:^|[\r\n])>>> ?/;
 const maxOutput = 64 * 1024;
 
 // The standard MicroPython raw REPL framing used by tools/pyboard.py.
@@ -27,15 +27,17 @@ export class MicroPythonRepl {
     transport.addEventListener("data", this.receive);
   }
 
-  async enter(timeout = 4000, interrupt = true) {
+  async enter(timeout = 4000, interrupt = true, resetFriendly = true) {
     this.synchronized = false;
     const signal = this.deadline(timeout);
     if (interrupt) {
       await this.transport.write("\r\x03");
       await wait(120, signal);
     }
-    await this.transport.write("\x02");
-    await wait(60, signal);
+    if (resetFriendly) {
+      await this.transport.write("\x02");
+      await wait(60, signal);
+    }
     this.resetInput();
     await this.transport.write("\x01");
     await this.readUntil(rawBanner, signal);
@@ -56,10 +58,10 @@ export class MicroPythonRepl {
       await wait(10, signal);
     }
     await this.transport.write(eof);
-    await this.readUntil(/^OK/, signal);
+    await this.readUntil(/^[\r\n \t]*OK/, signal);
     const stdout = await this.readUntil(eof, signal);
     const stderr = await this.readUntil(eof, signal);
-    await this.readUntil(/^>/, signal);
+    await this.readUntil(/^[\r\n \t]*>/, signal);
     this.synchronized = true;
     return { stdout, stderr };
   }
@@ -71,19 +73,27 @@ export class MicroPythonRepl {
     await this.readUntil(friendlyPrompt, signal);
   }
 
-  async executeFriendly(command: string, expected: readonly (string | RegExp)[], timeout: number) {
+  async executeFriendly(command: string, expected: readonly (string | RegExp)[], timeout: number, collectOutput = false) {
     const signal = this.deadline(timeout);
     this.resetInput();
-    await this.transport.write(command + "\r");
+    const characters = Array.from(command);
+    for (let offset = 0; offset < characters.length; offset += 64) {
+      signal.throwIfAborted();
+      await this.transport.write(characters.slice(offset, offset + 64).join(""));
+      await wait(35, signal);
+    }
+    await this.transport.write("\r");
     const output: string[] = [];
+    const lines: string[] = [];
     while (output.length < expected.length) {
       const line = (await this.readUntil(/[\r\n]/, signal)).trim();
       if (/^(?:Traceback |[\w.]+(?:Error|Exception):|KeyboardInterrupt)/.test(line)) throw new Error(line);
+      if (collectOutput && line) lines.push(line);
       const next = expected[output.length];
       if (typeof next === "string" ? line === next : next.test(line)) output.push(line);
     }
     await this.readUntil(friendlyPrompt, signal);
-    return output;
+    return collectOutput ? lines : output;
   }
 
   async interrupt() {

@@ -171,19 +171,19 @@ Hai môi trường hỗ trợ GPIO số, cảm biến ánh sáng qua ADC, đợi
 
 ## Bluetooth cho Yolo:Bit
 
-Trong dự án **Yolo:Bit**, chọn **Kết nối thiết bị → Bluetooth**, rồi chọn đúng tên của bo. Nếu bo đã đổi tên và không xuất hiện, bật **Tìm cả bo đã đổi tên** trước khi bấm Bluetooth. Dùng Edge hoặc Chrome trên HTTPS hay localhost. Nếu bo đang kết nối với OhStem App, hãy ngắt kết nối bên đó trước.
+Trong dự án **Yolo:Bit**, chọn **Kết nối thiết bị → Bluetooth**. Danh sách của trình duyệt hiển thị cả bo đã đổi tên và thiết bị Bluetooth khác ở gần. Chọn đúng bo Yolo:Bit để Kido kiểm tra dịch vụ UART và MicroPython. Dùng Edge hoặc Chrome trên HTTPS hay localhost. Nếu bo đang kết nối với OhStem App, hãy ngắt kết nối bên đó trước.
 
 Kido dùng dịch vụ Nordic UART `6e400001-b5a3-f393-e0a9-e50e24dcca9e`, ghi vào đặc tính `6e400002-b5a3-f393-e0a9-e50e24dcca9e` và nhận thông báo từ `6e400003-b5a3-f393-e0a9-e50e24dcca9e`. Lệnh gửi tuần tự, tối đa 20 byte mỗi gói, ưu tiên Write With Response và dùng Write Without Response nếu đặc tính chỉ hỗ trợ chế độ đó.
 
 - **B01** hoàn tất khi đã kết nối GATT, tìm đúng hai đặc tính UART và bật Notification.
-- **B02–B03** kiểm tra phản hồi MicroPython. Các chương trình Rover chạy thêm **B04** để kiểm tra `forward` và `stop` của thư viện Rover.
+- **B02–B03** kiểm tra phản hồi MicroPython và module `yolobit` trước khi bật nút chạy và nạp. Khi chạy hoặc nạp chương trình Rover, Kido kiểm tra thêm `forward` và `stop` ở **B04**.
 - **B05** là bài thử động cơ riêng đã trả về `KIDO_DONE` trên bo thật. Khi kết nối, Kido chỉ tự chạy các bước xác minh và lệnh dừng ở trạng thái chờ.
 - **B06** xác minh Rover trả mã xác nhận sau khi gọi `rover.stop()`. Khi bấm **Dừng** giữa chương trình, Kido hủy lần gửi đang chạy, gửi Ctrl+C rồi gọi lệnh dọn dẹp của chương trình. Kido chờ mã mới từ bo trước khi báo đã dừng.
-- **B07** dùng cùng nút **Chạy khối** để gửi MicroPython do Blockly sinh. Giới hạn lệnh mã hóa là 4 KB. Chương trình vượt giới hạn có thể chạy qua USB.
+- **Chạy khối** gửi MicroPython do Blockly sinh, với giới hạn 4 KB cho chạy thử Bluetooth. Có thể dùng USB hoặc **Nạp chương trình** cho mã lớn hơn.
 
-Kido gửi `0x12` để mở phiên lập trình và `0x13` để đóng phiên theo luồng của OhStem App. Khi xác minh bo, Kido tự gửi Ctrl+C để dừng chương trình cũ trước khi vào REPL.
+Kido gửi `0x12` để mở phiên lập trình và `0x13` để đóng phiên theo luồng của OhStem App. Kido tự gửi Ctrl+C và ưu tiên Raw REPL. Nếu bo chỉ trả lời Friendly REPL, Kido sẽ gửi phím Enter riêng sau mỗi lệnh.
 
-**Nạp chương trình** lưu mã MicroPython vào `main.py` qua Bluetooth. Nếu chưa kết nối, nút này mở danh sách thiết bị của trình duyệt và tự nạp sau khi bo được chọn và xác minh. Kido dùng Raw REPL để ghi từng phần vào tệp tạm, kiểm tra độ dài rồi thay `main.py`. Thao tác nạp không cần dùng nút trên bo. Chọn **Chạy khối** để chạy thử ngay hoặc để bo chạy `main.py` trong lần khởi động tiếp theo.
+**Nạp chương trình** lưu mã MicroPython vào `main.py` qua Bluetooth. Nếu chưa kết nối, nút này mở danh sách thiết bị của trình duyệt và tự nạp sau khi bo được chọn và xác minh. Kido ghi từng phần vào tệp tạm, kiểm tra độ dài rồi thay `main.py`. Thao tác nạp không cần dùng nút trên bo. Chọn **Chạy khối** để chạy thử ngay hoặc để bo chạy `main.py` trong lần khởi động tiếp theo.
 
 Nhật ký hoạt động ghi giờ địa phương cho cảnh báo, lỗi và kết quả thành công. Thu gọn hoặc mở lại bảng bằng nút mũi tên. Chọn **Sao chép nhật ký** nếu cần gửi kết quả trên bo thật.
 

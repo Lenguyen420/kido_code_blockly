@@ -4,64 +4,83 @@ import { MicroPythonRepl, type ReplTransport } from "./repl";
 import { uploadMainProgram } from "./upload-main";
 
 export type RoverBleProbe = "B02" | "B03" | "B04" | "B06";
-
-const multiLineSource = 'import time, yolobit\nassert hasattr(yolobit, "pin0"), "Yolo:Bit API"\nprint("KIDO_START")\ntime.sleep_ms(500)\nprint("KIDO_END")';
-const roverApiSource = 'from rover import rover\nassert callable(rover.forward) and callable(rover.stop), "Rover API"\nprint(dir(rover))';
-const roverApiList = /^\[(?=.*['"]forward['"])(?=.*['"]stop['"]).*\]$/;
-
-export function canRunRoverProbe(probe: RoverBleProbe, passed?: RoverBleProbe) {
-  if (probe === "B02") return true;
-  if (probe === "B03") return passed !== undefined;
-  if (probe === "B04") return passed !== undefined && passed >= "B03";
-  return passed !== undefined && passed >= "B04";
+export interface RoverBleTransport extends ReplTransport {
+  repl: { mode?: "raw" | "friendly" };
 }
 
-export async function runRoverBluetoothProbe(transport: ReplTransport, probe: RoverBleProbe, onPrompt: () => void) {
-  switch (probe) {
-    case "B02": return await runFriendly(transport, "print(123456)", ["123456"], 5_000, onPrompt);
-    case "B03": return await runFriendly(transport, asCommand(multiLineSource), ["KIDO_START", "KIDO_END"], 8_000, onPrompt);
-    case "B04": return await runFriendly(transport, asCommand(roverApiSource), [roverApiList], 8_000, onPrompt);
-    case "B06": return await runRoverBluetoothProgram(transport, roverImport + "\n" + roverStop, 5_000, onPrompt);
-  }
-}
-
-function asCommand(source: string) { return `exec(${JSON.stringify(source)})`; }
-
+type Execute = MicroPythonRepl["execute"];
 export const roverBleProgramLimit = 4096;
 
-export async function uploadRoverBluetoothProgram(transport: ReplTransport, source: Uint8Array,
-  onPrompt: () => void, refreshSession: () => Promise<void>) {
+const probeCommands = {
+  B02: ["print(123456)", "123456"],
+  B03: ['import yolobit\nprint("KIDO_YOLOBIT_READY")', "KIDO_YOLOBIT_READY"],
+  B04: ['from rover import rover\nassert callable(rover.forward) and callable(rover.stop), "Rover API"\nprint("KIDO_ROVER_READY")', "KIDO_ROVER_READY"],
+};
+
+export function runRoverBluetoothProbe(transport: RoverBleTransport, probe: RoverBleProbe, onPrompt: () => void) {
+  if (probe === "B06") return runRoverBluetoothProgram(transport, roverImport + "\n" + roverStop, 5_000, onPrompt);
+  const [source, marker] = probeCommands[probe];
+  return withRepl(transport, onPrompt, (execute) => executeConfirmed(execute, source, marker, 5_000));
+}
+
+export function uploadRoverBluetoothProgram(transport: RoverBleTransport, source: Uint8Array, onPrompt: () => void,
+  refreshSession: () => Promise<void>) {
+  return withRepl(transport, onPrompt, async (execute) => {
+    await uploadMainProgram({ execute }, source, { beforeCommand: refreshSession });
+    return ["main.py"];
+  });
+}
+
+export function runRoverBluetoothProgram(transport: RoverBleTransport, source: string, timeout: number, onPrompt: () => void) {
+  const marker = token();
+  const program = source + "\nprint(" + JSON.stringify(marker) + ")\n";
+  if (new TextEncoder().encode(program).length > roverBleProgramLimit) {
+    throw new Error("Chương trình vượt giới hạn 4 KB để chạy thử Bluetooth. Hãy dùng USB hoặc nạp vào bo.");
+  }
+  return withRepl(transport, onPrompt, (execute) => executeConfirmed(execute, program, marker, timeout));
+}
+
+function token() { return "KIDO_" + crypto.randomUUID(); }
+
+async function executeConfirmed(execute: Execute, source: string, marker: string, timeout: number) {
+  const { stdout, stderr } = await execute(source, timeout);
+  if (stderr.trim()) throw new Error(stderr.trim());
+  if (!stdout.split(/[\r\n]+/).some((line) => line.trim() === marker)) throw new Error("Bo chưa xác nhận thực thi chương trình.");
+  return [marker];
+}
+
+async function withRepl(transport: RoverBleTransport, onPrompt: () => void, run: (execute: Execute) => Promise<string[]>) {
   const repl = new MicroPythonRepl(transport);
   try {
+    if (transport.repl.mode !== "friendly") {
+      // OhStem sends Ctrl+C and enters Raw REPL directly. Some BLE builds only expose Friendly REPL.
+      await repl.interrupt();
+      await repl.interrupt();
+      try {
+        await repl.enter(2_500, false, false);
+        transport.repl.mode = "raw";
+      } catch (error) {
+        if (transport.signal.aborted || !(error instanceof DOMException) || error.name !== "TimeoutError") throw error;
+        transport.repl.mode = undefined;
+      }
+    }
+    if (transport.repl.mode === "raw") {
+      onPrompt();
+      return await run((source, timeout, cancel) => repl.execute(source.replace(/\r?\n/g, "\r"), timeout, cancel));
+    }
     await repl.interrupt();
-    await repl.enter(4_000, false);
+    await repl.openFriendly(4_000);
+    transport.repl.mode = "friendly";
     onPrompt();
-    await uploadMainProgram(repl, source, { beforeCommand: refreshSession });
-    return ["main.py"];
+    await wait(150, transport.signal);
+    return await run(async (source, timeout) => {
+      const marker = token();
+      const command = `exec(${JSON.stringify(source + "\nprint(" + JSON.stringify(marker) + ")\n")})`;
+      const stdout = await repl.executeFriendly(command, [marker], timeout, true);
+      return { stdout: stdout.join("\n"), stderr: "" };
+    });
   } finally {
     try { await repl.leave(); }
     finally { repl.dispose(); }
-  }
-}
-
-export function runRoverBluetoothProgram(transport: ReplTransport, source: string, timeout: number, onPrompt: () => void) {
-  const marker = "KIDO_" + crypto.randomUUID();
-  const command = asCommand(source + "\nprint(" + JSON.stringify(marker) + ")\n");
-  if (new TextEncoder().encode(command).byteLength > roverBleProgramLimit) {
-    throw new Error("Chương trình vượt giới hạn 4 KB qua Bluetooth. Rút gọn chương trình hoặc dùng USB.");
-  }
-  return runFriendly(transport, command, [marker], timeout, onPrompt);
-}
-
-async function runFriendly(transport: ReplTransport, command: string, expected: readonly (string | RegExp)[], timeout: number, onPrompt: () => void) {
-  const repl = new MicroPythonRepl(transport);
-  try {
-    await repl.openFriendly(4_000);
-    onPrompt();
-    // Allow a delayed banner or prompt from the board to finish before writing the command.
-    await wait(200, transport.signal);
-    return await repl.executeFriendly(command, expected, timeout);
-  } finally {
-    repl.dispose();
   }
 }

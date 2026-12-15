@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { firstMotorTest, generateRoverProgram } from "@/core/extensions/rover/generator";
 import { missingRoverApis, readRoverCapabilities, requireDeviceOutput, verifyRover } from "@/core/extensions/rover/adapter";
 import { MicroPythonRepl } from "@/core/micropython/repl";
+import { runRoverBluetoothProbe, type RoverBleTransport } from "@/core/micropython/rover-bluetooth-executor";
 import { runProgram } from "@/core/runtime/interpreter";
 import type { JsonObject } from "@/types/studio";
 
@@ -99,6 +100,31 @@ describe("raw REPL protocol framing", () => {
     repl.dispose();
   });
 });
+
+it("falls back to Friendly REPL when BLE firmware ignores Ctrl+A", async () => {
+  let command = "";
+  const sent: string[] = [];
+  const transport: RoverBleTransport = Object.assign(new EventTarget(), {
+    signal: new AbortController().signal,
+    repl: {},
+    async write(text: string) {
+      sent.push(text);
+      if (text === "\x01" || text === "\x03") return;
+      if (text === "\x02") receive("\r\n>>>");
+      else if (text === "\r") {
+        const program = JSON.parse(command.slice(5, -1)) as string;
+        const marker = /print\("(KIDO_[a-f0-9-]+)"\)/.exec(program)?.[1];
+        expect(program).toContain("print(123456)");
+        receive(`${command}\r\n123456\r\n${marker}\r\n>>> `);
+      } else command += text;
+    },
+  });
+  const receive = (data: string) => transport.dispatchEvent(new MessageEvent("data", { data }));
+  await expect(runRoverBluetoothProbe(transport, "B02", () => {})).resolves.toEqual(["123456"]);
+  expect(transport.repl.mode).toBe("friendly");
+  expect(sent.at(-1)).toBe("\r");
+  expect(sent).toContain("\x01");
+}, 10_000);
 
 it("bounds Rover loop duration without bypassing motor authorization", () => {
   const loop = (count: number, seconds: number): JsonObject => ({

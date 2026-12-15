@@ -1,8 +1,7 @@
 import { isYolobit } from "@/core/boards/yolobit";
 import type { ConnectionEvents } from "@/core/boards/connection";
-import { canRunRoverProbe, runRoverBluetoothProbe, runRoverBluetoothProgram, uploadRoverBluetoothProgram, type RoverBleProbe } from "@/core/micropython/rover-bluetooth-executor";
+import { runRoverBluetoothProbe, runRoverBluetoothProgram, uploadRoverBluetoothProgram, type RoverBleProbe, type RoverBleTransport } from "@/core/micropython/rover-bluetooth-executor";
 import { roverImport, roverStop } from "@/core/extensions/rover/adapter";
-import type { ReplTransport } from "@/core/micropython/repl";
 import { wait } from "@/core/runtime/interpreter";
 import type { BoardId } from "@/types/studio";
 import { BleResponse, encodeBleMessage, kidoBle, kidoBleProgram, kidoBoardCodes, supportsBleBoard, verifyBlePong } from "./ble-protocol";
@@ -28,7 +27,7 @@ interface GattServer {
   getPrimaryService(uuid: string): Promise<{ getCharacteristic(uuid: string): Promise<Characteristic> }>;
 }
 interface BluetoothDevice extends EventTarget { id: string; name?: string; gatt?: GattServer }
-type BluetoothFilter = { services: string[] } | { namePrefix: string };
+type BluetoothFilter = { services: string[] };
 
 interface Bluetooth {
   requestDevice(options: ({ filters: BluetoothFilter[] } | { acceptAllDevices: true }) & {
@@ -36,15 +35,10 @@ interface Bluetooth {
   }): Promise<BluetoothDevice>;
 }
 
-export interface RoverBluetoothOptions {
-  scanAll?: boolean;
-}
-
 const roverUart = {
   service: "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
   receive: "6e400002-b5a3-f393-e0a9-e50e24dcca9e",
   notify: "6e400003-b5a3-f393-e0a9-e50e24dcca9e",
-  namePrefix: "ohstem-",
   chunkSize: 20,
 };
 
@@ -64,6 +58,7 @@ interface Session {
   onFrame?: (frame: DataView) => void;
   completedProbe?: RoverBleProbe;
   runningProbe?: RoverBleProbe;
+  repl: RoverBleTransport["repl"];
   testing?: boolean;
   uploading?: boolean;
   ohstemReplOpen?: boolean;
@@ -107,7 +102,7 @@ function errorMessage(error: unknown, rover: boolean, device?: BluetoothDevice) 
       if (!rover) return "Chưa chọn thiết bị BLE hoặc không tìm thấy bo KIDO-ESP32.";
       return device
         ? `${device.name || "Thiết bị đã chọn"} không cung cấp đầy đủ dịch vụ hoặc kênh Bluetooth UART.`
-        : "Chưa chọn bo Yolo:Bit. Nếu bo không xuất hiện, hãy ngắt kết nối trong OhStem App rồi thử Tìm cả bo đã đổi tên.";
+        : "Chưa chọn bo Yolo:Bit. Nếu bo không xuất hiện, hãy ngắt kết nối trong OhStem App rồi thử lại.";
     }
     if (error.name === "SecurityError" || error.name === "NotAllowedError") return "Trình duyệt từ chối quyền Bluetooth.";
     if (error.name === "TimeoutError") return rover
@@ -134,21 +129,20 @@ export class WebBluetoothTransport {
   get deviceName() { return this.session?.device?.name || (this.rover ? "Yolo:Bit" : "KIDO-ESP32"); }
   get roverStopUnconfirmed() { return this.session?.stopUnconfirmed === true; }
 
-  async connect({ scanAll = false }: RoverBluetoothOptions = {}) {
+  async connect() {
     if (this.session) return;
     const api = bluetooth();
     if (typeof window === "undefined" || !window.isSecureContext || !api) {
       this.events.status("disconnected", "BLE cần trình duyệt hỗ trợ Web Bluetooth trên HTTPS hoặc localhost.");
       return;
     }
-    const session: Session = { abort: new AbortController(), ready: false };
+    const session: Session = { abort: new AbortController(), ready: false, repl: {} };
     this.session = session;
     this.events.status("connecting");
     try {
       // Invoke the native chooser directly from the click, before the first await.
-      const filters = [{ namePrefix: roverUart.namePrefix }, { services: [roverUart.service] }];
       const device = await api.requestDevice(this.rover
-        ? { ...(scanAll ? { acceptAllDevices: true } : { filters }), optionalServices: [roverUart.service] }
+        ? { acceptAllDevices: true, optionalServices: [roverUart.service] }
         : { filters: [{ services: [kidoBle.service] }], optionalServices: [kidoBleProgram.service, kidoBleOta.service] });
       session.abort.signal.throwIfAborted();
       session.device = device;
@@ -470,21 +464,17 @@ export class WebBluetoothTransport {
   private async testRover(probe: RoverBleProbe) {
     const session = this.session;
     if (!this.rover || !session?.ready || session.runningProbe || session.program || session.stopping || !session.device?.gatt?.connected) return;
-    if (!canRunRoverProbe(probe, session.completedProbe)) return;
     session.runningProbe = probe;
     try {
-      const output = await this.roverTask(session, probe, 15_000, async (transport, onPrompt) => {
-        if (probe === "B02") {
-          await transport.write("\x03");
-          await wait(150, transport.signal);
-          await transport.write("\x03");
-          await wait(150, transport.signal);
-        }
-        return runRoverBluetoothProbe(transport, probe, onPrompt);
-      });
+      await this.roverTask(session, probe, 15_000, (transport, onPrompt) => runRoverBluetoothProbe(transport, probe, onPrompt));
       if (this.session !== session) return;
       if (!session.completedProbe || probe > session.completedProbe) session.completedProbe = probe;
-      return { output, passed: session.completedProbe };
+      return true;
+    } catch (error) {
+      if ((probe === "B04" || probe === "B06") && this.session === session) {
+        throw new Error(`Không xác minh được thư viện Rover trên bo. ${errorMessage(error, true, session.device)}`, { cause: error });
+      }
+      throw error;
     } finally {
       session.runningProbe = undefined;
     }
@@ -499,6 +489,7 @@ export class WebBluetoothTransport {
     try {
       for (const probe of ["B02", "B03", "B04", "B06"] as const) {
         if (this.session !== session) return false;
+        if (session.completedProbe && probe <= session.completedProbe) continue;
         onProbe(probe);
         if (!await this.testRover(probe)) return false;
         if (probe === target) break;
@@ -533,10 +524,12 @@ export class WebBluetoothTransport {
     const result = (async () => {
       if (dependencies.length) await this.verifyRoverDrivers(session, dependencies, cancel.signal);
       cancel.signal.throwIfAborted();
-      session.cleanup = cleanup;
-      session.roverCleanup = usesRover;
       return this.roverTask(session, "Chạy khối", 90_000,
-        (transport, onPrompt) => runRoverBluetoothProgram(transport, source, 75_000, onPrompt), cancel.signal);
+        (transport, onPrompt) => runRoverBluetoothProgram(transport, source, 75_000, () => {
+          session.cleanup = cleanup;
+          session.roverCleanup = usesRover;
+          onPrompt();
+        }), cancel.signal);
     })();
     session.program = { cancel, result };
     try {
@@ -594,9 +587,12 @@ export class WebBluetoothTransport {
   }
 
   private async roverTask(session: Session, label: string, timeout: number,
-    task: (transport: ReplTransport, onPrompt: () => void, refreshSession: () => Promise<void>) => Promise<string[]>, cancel?: AbortSignal) {
+    task: (transport: RoverBleTransport, onPrompt: () => void, refreshSession: () => Promise<void>) => Promise<string[]>, cancel?: AbortSignal) {
     const signal = AbortSignal.any([session.abort.signal, AbortSignal.timeout(timeout), ...(cancel ? [cancel] : [])]);
-    const transport = Object.assign(new EventTarget(), { signal, write: (value: string) => this.writeRover(session, value, signal) });
+    const transport = Object.assign(new EventTarget(), { signal, repl: session.repl, write: async (value: string) => {
+      if (value.length > 1) await refreshSession();
+      await this.writeRover(session, value, signal);
+    } });
     const decoder = new TextDecoder();
     session.onFrame = (frame) => {
       const data = decoder.decode(frame, { stream: true });
@@ -606,10 +602,10 @@ export class WebBluetoothTransport {
     let openedAt = performance.now();
     const refreshSession = async () => {
       if (performance.now() - openedAt < ohstemRepl.refreshAfter) return;
-      await transport.write(ohstemRepl.end);
+      await this.writeRover(session, ohstemRepl.end, signal);
       session.ohstemReplOpen = false;
       await wait(50, signal);
-      await transport.write(ohstemRepl.begin);
+      await this.writeRover(session, ohstemRepl.begin, signal);
       session.ohstemReplOpen = true;
       openedAt = performance.now();
       await wait(100, signal);
@@ -625,7 +621,7 @@ export class WebBluetoothTransport {
       }
       const output = await task(transport, () => {
         receivedPrompt = true;
-        this.events.debug?.("REPL · Đã nhận dấu nhắc >>>.");
+        this.events.debug?.(`REPL · Đã mở ${session.repl.mode === "raw" ? "Raw REPL" : "Friendly REPL"}.`);
       }, refreshSession);
       signal.throwIfAborted();
       if (!session.device?.gatt?.connected) {
@@ -641,7 +637,7 @@ export class WebBluetoothTransport {
         throw error;
       }
       const detail = error instanceof DOMException && error.name === "TimeoutError"
-        ? receivedPrompt ? "Hết thời gian chờ kết quả thực thi." : "Hết thời gian chờ dấu nhắc >>>."
+        ? receivedPrompt ? "Hết thời gian chờ kết quả thực thi." : "Hết thời gian chờ phản hồi MicroPython REPL."
         : errorMessage(error, true, session.device);
       const message = (label === "Chạy khối" || label === "Dừng") && receivedPrompt
         ? `${detail} Trạng thái động cơ chưa xác định. Hãy kiểm tra Rover trực tiếp.` : detail;
