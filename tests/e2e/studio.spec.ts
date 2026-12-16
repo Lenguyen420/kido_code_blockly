@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { devices, expect, test } from "@playwright/test";
 
 test("tạo, sửa, nhân bản và xóa dự án sau khi tải lại", async ({ page }) => {
   await page.goto("/projects");
@@ -654,7 +654,10 @@ test("cài một lần để mở toàn bộ khối Rover trong một nhóm", as
 });
 
 test("hộp công cụ màn hình nhỏ xếp dọc và hỗ trợ chạm", async ({ browser, baseURL }) => {
-  const page = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true });
+  const page = await browser.newPage({
+    baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true,
+    userAgent: devices["Pixel 7"].userAgent,
+  });
   try {
     await page.goto("/templates");
     await page.getByRole("article").filter({ hasText: "Đèn LED nhấp nháy" })
@@ -675,6 +678,32 @@ test("hộp công cụ màn hình nhỏ xếp dọc và hỗ trợ chạm", asyn
     const workspace = page.getByLabel("Không gian khối lệnh Blockly");
     const simulator = page.getByRole("region", { name: "Nhật ký hoạt động" });
     expect((await simulator.boundingBox())!.y).toBeGreaterThan((await workspace.boundingBox())!.y);
+
+    await gpio.tap();
+    const delayBlock = workspace.getByText("500", { exact: true }).first();
+    await delayBlock.tap();
+    const value = page.locator(".blocklyHtmlInput");
+    await expect(value).toBeFocused();
+    const distanceFromCenter = () => value.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      const viewport = window.visualViewport!;
+      return Math.hypot(
+        rect.x + rect.width / 2 - viewport.offsetLeft - viewport.width / 2,
+        rect.y + rect.height / 2 - viewport.offsetTop - viewport.height / 2,
+      );
+    });
+    await expect.poll(distanceFromCenter).toBeLessThan(2);
+    await page.setViewportSize({ width: 390, height: 650 });
+    await expect.poll(distanceFromCenter).toBeLessThan(2);
+    await value.fill("250");
+    await value.press("Escape");
+    await expect(value).toBeHidden();
+    await expect(delayBlock).toBeVisible();
+    await delayBlock.tap();
+    await value.fill("250");
+    await value.press("Enter");
+    await expect(value).toBeHidden();
+    await expect(workspace.getByText("250", { exact: true })).toBeVisible();
   } finally {
     await page.close();
   }

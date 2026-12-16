@@ -35,11 +35,23 @@ export function BlocksWorkspace({ initial, onChange, blockError, tools, board, s
     const compact = surface.clientWidth < 500;
     const instance = Blockly.inject(surface, {
       toolbox: toolbox(firstToolbox.current, board), theme: firstTheme.current, renderer: "zelos", horizontalLayout: false, sounds: false, media: "/blockly-media/",
+      modalInputs: false,
       move: { scrollbars: true, drag: true, wheel: false },
       zoom: { wheel: true, startScale: compact ? 0.76 : 0.9, minScale: 0.3, maxScale: 1.8 },
       grid: { spacing: 28, length: 2, colour: "var(--workspace-grid)", snap: false },
     });
     workspace.current = instance;
+    const widget = Blockly.WidgetDiv.getDiv();
+    const viewport = window.visualViewport;
+    const updateInputPosition = () => {
+      if (!widget || !viewport) return;
+      widget.style.setProperty("--studio-input-x", `${viewport.offsetLeft + viewport.width / 2}px`);
+      widget.style.setProperty("--studio-input-y", `${viewport.offsetTop + viewport.height / 2}px`);
+      widget.style.setProperty("--studio-input-viewport-width", `${viewport.width}px`);
+    };
+    updateInputPosition();
+    viewport?.addEventListener("resize", updateInputPosition);
+    viewport?.addEventListener("scroll", updateInputPosition);
     let loadError = "";
     try { Blockly.serialization.workspaces.load(initialState.current, instance); }
     catch { loadError = "Không thể hiển thị các khối trong tệp này. Dữ liệu gốc vẫn được giữ."; }
@@ -66,6 +78,8 @@ export function BlocksWorkspace({ initial, onChange, blockError, tools, board, s
     return () => {
       window.clearTimeout(listening);
       observer.disconnect();
+      viewport?.removeEventListener("resize", updateInputPosition);
+      viewport?.removeEventListener("scroll", updateInputPosition);
       surface.removeEventListener("pointerdown", sounds.unlock, true);
       surface.removeEventListener("pointerup", sounds.unlock, true);
       surface.removeEventListener("keydown", sounds.unlock, true);

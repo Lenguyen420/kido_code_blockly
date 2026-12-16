@@ -286,6 +286,30 @@ main:focus {
   visibility: hidden;
 }
 
+/* Blockly applies the block's bounds inline whenever a value changes. */
+.blocklyWidgetDiv:has(> .blocklyHtmlInput) {
+  position: fixed;
+  left: var(--studio-input-x, 50%) !important;
+  top: var(--studio-input-y, 50%) !important;
+  width: min(20rem, calc(var(--studio-input-viewport-width, 100vw) - 2rem)) !important;
+  height: 3.5rem !important;
+  transform: translate(-50%, -50%);
+  border-radius: 0.75rem !important;
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 25%) !important;
+}
+
+.blocklyWidgetDiv > .blocklyHtmlInput {
+  padding-inline: 1rem;
+  border: 2px solid var(--ring) !important;
+  border-radius: inherit !important;
+  font: 600 1.125rem var(--font-sans) !important;
+}
+
+.blocklyWidgetDiv > .blocklyHtmlInput:not(.blocklyInvalidInput) {
+  color: var(--foreground);
+  background-color: var(--card);
+}
+
 .studio-blockly .blocklyToolbox {
   border-right: 1px solid var(--border);
   padding: 0.5rem 0.35rem;
