@@ -55,8 +55,13 @@ $dependencyBlock = @'
 target_link_libraries(${COMPONENT_LIB} PRIVATE idf::app_update idf::mbedtls)
 '@
 if (-not $componentBuild.Contains($dependencyBlock)) {
-    Update-KidoBuildFile $component ($componentBuild.TrimEnd() + "`n`n" + $dependencyBlock + "`n")
+    $componentBuild = $componentBuild.TrimEnd() + "`n`n" + $dependencyBlock + "`n"
 }
+$liveDependency = 'target_link_libraries(${COMPONENT_LIB} PRIVATE idf::esp_driver_ledc)'
+if (-not $componentBuild.Contains($liveDependency)) {
+    $componentBuild = $componentBuild.TrimEnd() + "`n" + $liveDependency + "`n"
+}
+Update-KidoBuildFile $component $componentBuild
 if ($newProgram -and (Test-Path -LiteralPath $sdkConfig -PathType Leaf)) {
     (Get-Item -LiteralPath $sdkConfig).LastWriteTimeUtc = [DateTime]::UtcNow
 }

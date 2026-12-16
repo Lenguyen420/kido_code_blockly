@@ -13,6 +13,7 @@ import { FullscreenButton } from "@/components/layout/fullscreen-button";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { boardProfiles } from "@/core/boards/profiles";
 import { kidoBleProgram } from "@/core/connection/ble-protocol";
+import { live } from "@/core/connection/esp32-live";
 import { compilerLabels } from "@/configs/compiler.config";
 import type { DeviceTransport } from "@/core/boards/connection";
 import { generateYolobitProgram } from "@/core/extensions/rover/generator";
@@ -34,6 +35,7 @@ import { ActivityLog } from "./activity-log";
 import { BlocksWorkspace } from "./blocks-workspace";
 import { DeviceConnectionDialog } from "./device-connection-dialog";
 import { useDeviceConnection } from "./use-device-connection";
+import { useEsp32Live } from "./use-esp32-live";
 import type { JsonObject, Language, Project, TextLanguage } from "@/types/studio";
 import type { LogActivity, LogEntry } from "@/types/activity";
 import type { Esp32Compiler } from "@/types/compiler.types";
@@ -110,6 +112,8 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
   const kidoUsb = device.transport === "usb-kido";
   const roverBoard = isYolobit(project.boardId);
   const roverBluetooth = roverBoard && bluetooth && connected;
+  const liveConnected = !roverBoard && connected && (kidoUsb || bluetooth);
+  const liveRuntime = useEsp32Live(project.boardId, appendLog);
   const installedExtensions = useStudioPreferences((state) => state.extensions);
   const hasDrivers = roverBoard && yolobitKits.some(({ entry }) => extensionInstalled(entry.id, installedExtensions));
   const language = roverBoard && project.language !== "blocks" ? "python" : project.language;
@@ -202,12 +206,19 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
     } else if (roverBluetooth) {
       if (simulation.running) simulation.stop();
       void device.runRover(workspace);
+    } else if (liveConnected) {
+      if (simulation.running) simulation.stop();
+      void liveRuntime.run(device.liveConnection, () => workspaceToProgram(workspace));
     } else {
       simulation.run(workspace, project.boardId);
     }
   }
 
   function resetBlocks() {
+    if (liveConnected) {
+      void liveRuntime.finish(device.liveConnection, live.reset);
+      return;
+    }
     simulation.reset();
     log("Đã đặt lại chương trình khối.");
   }
@@ -238,7 +249,7 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
       }
       void esp32.flash(blockProgram, upload);
     } else {
-      void esp32.flash(blockProgram);
+      void esp32.flash(blockProgram, undefined, liveConnected && kidoUsb ? device.releaseLiveUsb : undefined);
     }
   }
 
@@ -286,10 +297,15 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
     </header>
     <div role="group" aria-label="Công cụ lập trình và thiết bị" className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card p-2 max-sm:[&_button]:px-2.5">
       <SimulationControls simulator={usbConnected ? { running: usb.phase === "running", stop: usb.stop, reset: resetBlocks }
-        : roverBluetooth ? { running: roverBusy, stop: device.stopRover, reset: resetBlocks } : { ...simulation, reset: resetBlocks }}
+        : roverBluetooth ? { running: roverBusy, stop: device.stopRover, reset: resetBlocks }
+        : liveConnected ? { running: liveRuntime.busy, stop: () => liveRuntime.finish(device.liveConnection, live.stop), reset: resetBlocks }
+        : { ...simulation, reset: resetBlocks }}
         onRun={runBlocks}
-        runDisabled={!!esp32.busy || connectionBusy || (usbConnected && usb.phase !== "ready") || (connected && (kidoUsb || (bluetooth && (!roverBoard || device.roverPhase !== "ready"))))}
-        stopDisabled={usbConnected ? !canStopUsb : roverBluetooth ? !canStopRover : undefined} resetDisabled={usbConnected || roverBluetooth || connectionBusy} />
+        runDisabled={!!esp32.busy || connectionBusy || liveRuntime.busy || (usbConnected && usb.phase !== "ready") ||
+          (roverBluetooth && device.roverPhase !== "ready") || (liveConnected && (device.pinging || device.bleSending))}
+        stopDisabled={usbConnected ? !canStopUsb : roverBluetooth ? !canStopRover : liveConnected ? liveRuntime.stopping || !!esp32.busy || device.pinging || device.bleSending : undefined}
+        resetDisabled={usbConnected || roverBluetooth || connectionBusy || liveRuntime.stopping ||
+          (liveConnected && (!!esp32.busy || device.pinging || device.bleSending))} />
       <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
         {hasDrivers && usbConnected && <>
           <Button variant="outline" className="rounded-xl" disabled={usb.phase !== "ready"} onClick={() => driverInput.current?.click()}>
@@ -312,7 +328,7 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
               <option value="platformio">{compilerLabels.platformio}</option>
             </select>
           </label>
-          <Button className="rounded-xl" disabled={!!esp32.busy || connectionBusy || (connected && !bluetooth) || device.pinging || device.bleSending}
+          <Button className="rounded-xl" disabled={!!esp32.busy || connectionBusy || liveRuntime.busy || (connected && !bluetooth && !kidoUsb) || device.pinging || device.bleSending}
             onClick={flashProgram}><Upload /> {esp32.bootNotice ? "Đang chờ BOOT/RST…" : esp32.busy === "flash" ? "Đang xử lý nạp…" : "Nạp chương trình"}</Button>
           {esp32.retry && <Button variant="outline" className="rounded-xl" disabled={!!esp32.busy || connected || connectionBusy}
             onClick={flashProgram}>Nạp lại với nút BOOT</Button>}
@@ -337,7 +353,7 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
             {(bluetooth || kidoUsb) && connected && (roverBoard
             ? device.roverPhase === "blocked" && <Button type="button" variant="outline" className="h-8 px-2 text-xs" onClick={device.retryRover}>Kiểm tra lại</Button>
             : <>
-              <Button type="button" variant="outline" className="h-8 px-2 text-xs" disabled={!!esp32.busy || device.pinging || device.bleSending} onClick={() => void device.ping()}>Gửi PING</Button>
+              <Button type="button" variant="outline" className="h-8 px-2 text-xs" disabled={!!esp32.busy || liveRuntime.busy || device.pinging || device.bleSending} onClick={() => void device.ping()}>Gửi PING</Button>
               {device.bleProgramAvailable && <form className="flex min-w-0 grow items-center gap-2 py-1"
                 onSubmit={(event) => {
                   event.preventDefault();
@@ -345,9 +361,9 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
                 }}>
                 <input className={`${fieldClass} min-w-0 flex-1`} aria-label="Văn bản BLE" placeholder="Văn bản BLE"
                   maxLength={kidoBleProgram.maxBytes} value={bleText} onChange={(event) => setBleText(event.target.value)}
-                  disabled={device.bleSending} />
+                  disabled={liveRuntime.busy || device.bleSending} />
                 <Button type="submit" variant="outline" className="h-8 px-2 text-xs"
-                  disabled={!!esp32.busy || !bleText || device.bleSending || device.pinging}>Gửi BLE</Button>
+                  disabled={!!esp32.busy || liveRuntime.busy || !bleText || device.bleSending || device.pinging}>Gửi BLE</Button>
               </form>}
             </>)}</>} />
         {!collapsed && <div role="separator" aria-label="Thay đổi chiều rộng nhật ký" aria-controls="editor-activity-log"
@@ -379,7 +395,7 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
           <Feedback message={message} />
         </div>}
         {hardwareError && <Feedback error message={hardwareError} />}
-        <div className={language === "blocks" ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}><BlocksWorkspace initial={initial.workspace} onChange={onBlocks} board={project.boardId} snapshotRef={workspaceSnapshot} blockError={usbConnected ? roverPreview?.blockId : simulation.blockError} tools={language === "blocks" ? languageSelect : null}/></div>
+        <div className={language === "blocks" ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}><BlocksWorkspace initial={initial.workspace} onChange={onBlocks} board={project.boardId} snapshotRef={workspaceSnapshot} blockError={usbConnected ? roverPreview?.blockId : liveConnected ? liveRuntime.blockError : simulation.blockError} tools={language === "blocks" ? languageSelect : null}/></div>
         {language !== "blocks" && <MonacoSurface key={language} language={language} value={codeFor(language)} readOnly={roverBoard} onChange={(value) => {
           persist({ editedCode: { ...latest.current.editedCode, [language]: value } });
         }}/>}

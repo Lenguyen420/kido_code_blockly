@@ -12,7 +12,7 @@ import type { BoardId } from "@/types/studio";
 import { useStudioPreferences } from "@/stores/studio-preferences";
 
 const icons = {
-  rover: Bot, "homebit-v3": House, "esp32-devkit-v1": CircuitBoard, "esp32-s3": CircuitBoard,
+  rover: Bot, "homebit-v3": House, "esp32-devkit-v1": CircuitBoard, "esp32-s3": CircuitBoard, "esp32-c3": CircuitBoard,
 } satisfies Record<CatalogId, typeof Bot>;
 
 function searchable(text: string) {

@@ -32,6 +32,14 @@ Mỗi kết nối có một yêu cầu đang chờ. Các gói cùng yêu cầu c
 
 Website chỉ hiện **Đã kết nối** sau khi xác minh phiên bản, ID, nonce và profile trong PONG nhận từ notification thật. Firmware giới hạn một kết nối. Trình duyệt đọc byte khả năng `0x02` trước khi đăng ký notification và gửi PING. Bản firmware có giá trị `0x01` vẫn yêu cầu ghép đôi để ghi RX. Nếu thiếu characteristic hoặc thiếu giá trị `0x02`, Kido yêu cầu cập nhật firmware qua USB trước khi gửi PING.
 
+### Chạy khối trực tiếp trên ESP32
+
+Chọn **USB KIDO-ESP32** hoặc **Bluetooth**, rồi bấm **Chạy khối**. Browser chạy interpreter cho biến, điều kiện, vòng lặp và delay. GPIO, ADC, PWM, servo và motor do ESP32 thực hiện và xác nhận từng lệnh. Khối ghi nhật ký hiển thị giá trị GPIO/ADC mà bo trả về. Chưa kết nối thì **Chạy khối** mở mô phỏng. Firmware cũ có thể vẫn trả PONG và cần được cập nhật một lần qua **Nạp chương trình** để có Live Runtime. Với Bluetooth, ghép đôi bằng mã bo in ra Serial Monitor nếu hệ điều hành yêu cầu. Nếu Windows đang giữ ghép đôi cũ chỉ có mã hóa, hãy ghép lại bằng mã để mở quyền điều khiển GPIO.
+
+BLE xác minh phiên bản Live Runtime bằng opcode `0x05` và phản hồi `0x06` trên kênh PING. Lệnh `0x03` có byte đánh dấu `0xff` trước header và đi qua characteristic nhận văn bản `7da10012-4db8-4662-b149-2f6bec462f7e` đã được mã hóa và ghép đôi xác thực. Bo trả opcode `0x04` qua Notify của kênh PING với cùng Message ID. USB dùng `KIDO/1 LIVE <id> <payload>` và `KIDO/1 ACK <id> <payload>`, mỗi dòng kết thúc bằng LF, ID gồm 4 chữ số hex và payload được mã hóa hex. Hai đường truyền dùng chung payload 9 byte gồm lệnh, mã phiên 32 bit, GPIO, GPIO chiều ngược, và giá trị có dấu 16 bit tính theo phần trăm hoặc độ nhân 100. Phản hồi có 3 byte gồm trạng thái và giá trị 16 bit. Các số nhiều byte dùng little-endian.
+
+Mã lệnh `1–12` lần lượt là bắt đầu, heartbeat, dừng, đặt lại, cấu hình vào, cấu hình ra, ghi số, đọc số, đọc ADC, PWM, servo và motor. Trạng thái `0–5` lần lượt là thành công, lệnh sai, bo bận, phiên hết hạn, GPIO không hợp lệ và lỗi driver. Browser gửi heartbeat mỗi 500 ms trong khi chạy. Khi ngắt BLE hoặc sau 2,5 giây không có lệnh hợp lệ, firmware ngắt PWM và đưa các GPIO đầu ra đã điều khiển xuống mức thấp. **Dừng**, **Đặt lại** và khi chạy xong cũng tắt các đầu ra. Chương trình đã nạp vẫn khởi chạy khi bo khởi động. Khi Live Runtime giành quyền điều khiển, chương trình đã nạp nhường các GPIO cho đến lần khởi động tiếp theo.
+
 ### Cấu hình và phạm vi bảo mật
 
 ESP-IDF và PlatformIO dùng chung runtime NimBLE. PING/PONG chạy trực tiếp qua GATT và xác minh nonce cùng loại bo. OTA dùng BLE Secure Connections Just Works để mã hóa đường truyền. Hệ điều hành và bo có thể giữ bond để nối lại, còn quyền ghi flash cần xác nhận vật lý bằng BOOT trên mỗi phiên. Just Works tự nó không xác thực chống giả mạo trung gian. Kênh trao đổi văn bản giữ chính sách ghép đôi xác thực riêng.
@@ -157,7 +165,7 @@ Script mặc định dùng target `esp32` cho ESP32 DevKit V1. Dùng `-Target es
 .\scripts\build-esp32-pio.ps1 -Source "$env:USERPROFILE\Downloads\Chương trình.platformio.cpp" -Target esp32s3
 ```
 
-Hai môi trường hỗ trợ GPIO số, cảm biến ánh sáng qua ADC, đợi, vòng lặp, điều kiện, biến, toán, logic, in nhật ký và trao đổi văn bản BLE. Các khối PWM, servo, động cơ, Wi-Fi và IoT báo lỗi lúc sinh mã.
+Hai môi trường hỗ trợ GPIO số, ADC, PWM, servo, động cơ, đợi, vòng lặp, điều kiện, biến, toán, logic, in nhật ký và trao đổi văn bản BLE. Các khối Wi-Fi và IoT mẫu báo lỗi lúc sinh mã ESP-IDF.
 
 ### Thử mẫu Đèn tự động
 

@@ -49,8 +49,13 @@ it("filters the static catalog and installs and removes Rover features as one li
   expect(roverToolbox.contents).not.toContainEqual(expect.objectContaining({ name: "Bluetooth LE" }));
   const esp32Toolbox = toolbox([], "esp32-devkit-v1");
   expect(esp32Toolbox.contents).toContainEqual(expect.objectContaining({ name: "Bluetooth LE" }));
-  expect(toolbox([], "esp32-s3")).toEqual(esp32Toolbox);
-  expect(toolbox([], "esp32-c3")).toEqual(esp32Toolbox);
+  const s3Toolbox = toolbox([], "esp32-s3");
+  expect(toolbox([], "esp32-c3")).toEqual(s3Toolbox);
+  for (const [boardToolbox, pin] of [[esp32Toolbox, 34], [s3Toolbox, 4]] as const) {
+    expect(boardToolbox.contents).toContainEqual(expect.objectContaining({ contents: expect.arrayContaining([
+      expect.objectContaining({ type: "kido_adc_read", fields: { PIN: pin } }),
+    ]) }));
+  }
   const contents = extensionForBoard("yolobit-rover")?.toolbox.contents ?? [];
   expect(contents.filter(({ kind }) => kind === "label").map((item) => "text" in item && item.text))
     .toEqual(["Di chuyển", "Servo", "Cảm biến", "Đèn LED", "Điều khiển hồng ngoại"]);

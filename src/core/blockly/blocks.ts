@@ -53,6 +53,7 @@ export function registerBlocks() {
     statement("kido_led", "đặt LED ngoài %1", [value("VALUE", "Boolean")], "gpio"),
     statement("kido_led_toggle", "đảo trạng thái LED ngoài", [], "gpio"),
     expression("kido_sensor", "ánh sáng ảo (%)", [], "Number", "input"),
+    expression("kido_adc_read", "đọc ADC GPIO %1 (0–4095)", [{ ...pin, value: 4 }], "Number", "input"),
     statement("kido_pwm", "PWM GPIO %1 mức %2 (%)", [pin, value("VALUE", "Number")], "signals"),
     statement("kido_servo", "servo GPIO %1 góc %2", [pin, value("VALUE", "Number")], "signals"),
     statement("kido_motor", "động cơ GPIO %1 và GPIO %2 tốc độ %3 (%)", [pin, { ...pin, name: "REVERSE", value: 4 }, value("VALUE", "Number")], "drive"),
@@ -76,7 +77,9 @@ export function toolbox(extensions: readonly ExtensionId[], board: BoardId): Blo
     category("Tính toán", "math", [block("math_number"), block("math_arithmetic", { A: numeric(0), B: numeric(1) })]),
     category("Văn bản", "text", [block("text"), sharedBlocks.log]),
     category("Biến", "variables", [block("kido_set", { VALUE: numeric(0) }), block("kido_change", { VALUE: numeric(1) }), block("kido_variable")]),
-    category("Đầu vào", "input", [block("kido_sensor")]),
+    category("Đầu vào", "input", [block("kido_sensor"), ...(isYolobit(board) ? [] : [{
+      ...block("kido_adc_read"), fields: { PIN: board === "esp32-devkit-v1" ? 34 : 4 },
+    }])]),
     category("GPIO và LED", "gpio", [block("kido_gpio_mode"), block("kido_gpio_write", { VALUE: truth() }), block("kido_gpio_read"), block("kido_led", { VALUE: truth() }), block("kido_led_toggle")]),
     ...(isYolobit(board) ? [] : [category("Bluetooth LE", "network", [
       block("kido_ble_start"), block("kido_ble_connected"), block("kido_ble_receive"), block("kido_ble_message"),

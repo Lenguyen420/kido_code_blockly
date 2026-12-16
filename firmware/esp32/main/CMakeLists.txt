@@ -1,4 +1,4 @@
-idf_component_register(SRCS "main.cpp" INCLUDE_DIRS "." PRIV_REQUIRES bt nvs_flash esp_timer esp_hw_support esp_driver_uart esp_driver_gpio esp_adc app_update mbedtls)
+idf_component_register(SRCS "main.cpp" INCLUDE_DIRS "." PRIV_REQUIRES bt nvs_flash esp_timer esp_hw_support esp_driver_uart esp_driver_gpio esp_driver_ledc esp_adc app_update mbedtls)
 
 if(KIDO_PROGRAM_SOURCE)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE KIDO_HAS_PROGRAM=1)

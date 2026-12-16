@@ -120,7 +120,7 @@ test("xác minh ESP32 qua PONG và nạp BLE OTA khi firmware đã hỗ trợ", 
   await upload.click();
   await expect(log).toContainText("Bo chưa hỗ trợ Bluetooth OTA.");
   await expect(log).not.toContainText(/TX\s+01 01|RX\s+01 02/);
-  await expect(page.getByRole("button", { name: "Chạy khối", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Chạy khối", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Gửi PING" }).click();
   await expect(page.getByText("Đã nhận PONG từ bo ESP32.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Gửi BLE", exact: true })).toHaveCount(0);

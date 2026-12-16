@@ -29,6 +29,9 @@ describe("compiler service", () => {
       const version = join(framework, "tools", "cmake");
       await mkdir(version, { recursive: true });
       await mkdir(join(config.platformIoProject, "src"), { recursive: true });
+      await mkdir(config.espIdfProject, { recursive: true });
+      await writeFile(join(config.espIdfProject, "kido-ota.csv"), "test partition table\n");
+      await writeFile(join(config.platformIoProject, "src", "CMakeLists.txt"), "idf_component_register()\n");
       await writeFile(join(version, "version.cmake"),
         "set(IDF_VERSION_MAJOR 5)\nset(IDF_VERSION_MINOR 5)\nset(IDF_VERSION_PATCH 4)\n");
       const source = "void kido_run_program() {}";
@@ -41,6 +44,12 @@ describe("compiler service", () => {
         expect(await readFile(program, "utf8")).toBe(source);
         expect(cwd).toBe(idf ? config.espIdfProject : config.platformIoProject);
         expect(args).toContain(idf ? "IDF_TARGET=esp32" : "esp32dev");
+        if (!idf) {
+          const override = join(config.platformIoProject, ".pio", "kido-ota.ini");
+          expect(args).toContain(override);
+          expect(await readFile(override, "utf8")).toContain("board_build.partitions = kido-ota.csv");
+          expect(await readFile(join(config.platformIoProject, "src", "CMakeLists.txt"), "utf8")).toContain("idf::esp_driver_ledc");
+        }
         await mkdir(build, { recursive: true });
         const partitions = Buffer.alloc(32);
         partitions.writeUInt16LE(0x50aa);

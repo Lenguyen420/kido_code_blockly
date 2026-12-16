@@ -23,6 +23,7 @@ export type Expr = ({ blockId?: string } & (
   | { kind: "roverLinePattern"; pattern: [number, number, number, number] }
   | ({ kind: "kitExpression"; output: "number" | "boolean" } & KitBlock)
   | { kind: "read"; pin: number }
+  | { kind: "adc"; pin: number }
   | { kind: "abs" | "not"; operand: Expr }
   | { kind: "minmax"; op: "MIN" | "MAX"; left: Expr; right: Expr }
   | { kind: "logic"; op: "AND" | "OR"; left: Expr; right: Expr }
@@ -77,6 +78,7 @@ const expr: z.ZodType<Expr> = z.lazy(() => z.discriminatedUnion("kind", [
   z.object({ ...metadata, kind: z.literal("roverLinePattern"), pattern: z.tuple([roverBit, roverBit, roverBit, roverBit]) }),
   z.object({ ...metadata, ...kitFields, kind: z.literal("kitExpression"), output: z.enum(["number", "boolean"]), values: z.record(z.string(), expr) }),
   z.object({ ...metadata, kind: z.literal("read"), pin }),
+  z.object({ ...metadata, kind: z.literal("adc"), pin }),
   z.object({ ...metadata, kind: z.literal("abs"), operand: expr }),
   z.object({ ...metadata, kind: z.literal("not"), operand: expr }),
   z.object({ ...metadata, kind: z.literal("minmax"), op: z.enum(["MIN", "MAX"]), left: expr, right: expr }),

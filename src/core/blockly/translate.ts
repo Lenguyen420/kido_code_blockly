@@ -107,6 +107,7 @@ function expression(block: JsonObject, depth: number): Expr {
       return { kind: "compare", op, left: { kind: "roverDistance", blockId: id }, right: number(cm), blockId: id };
     }
     case "kido_sensor": return { kind: "light", blockId: id };
+    case "kido_adc_read": return { kind: "adc", pin: outputPin(block), blockId: id };
     case "kido_gpio_read": return { kind: "read", pin: outputPin(block), blockId: id };
     case "kido_math": return { kind: "math", op: String(field(block, "OP") ?? "ADD"), left: get("A"), right: get("B"), blockId: id };
     case "logic_compare": case "kido_compare": return { kind: "compare", op: String(field(block, "OP") ?? (block.type === "logic_compare" ? "EQ" : "LT")), left: get("A"), right: get("B"), blockId: id };

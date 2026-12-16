@@ -13,7 +13,8 @@ const esp32Blocks = [
   ...toolboxSection("Logic mở rộng", [toolboxBlock("logic_operation", { A: booleanShadow(), B: booleanShadow(false) }), toolboxBlock("logic_negate", { BOOL: booleanShadow() })]),
 ];
 
-type Esp32BoardId = (typeof virtualBoardIds)[number];
+const esp32ExtensionBoards = [...virtualBoardIds, "esp32-c3"] as const;
+type Esp32BoardId = (typeof esp32ExtensionBoards)[number];
 
 export function esp32Package(board: Esp32BoardId) {
   const { label } = boardProfiles[board];
@@ -25,7 +26,7 @@ export function esp32Package(board: Esp32BoardId) {
     boardIds: [board],
     capabilities: {
       simulation: "Tính toán, logic và nhật ký Wi-Fi, IoT mẫu.",
-      exportCode: "Mã Arduino hoặc MicroPython cho PWM, servo và động cơ.",
+      exportCode: "Mã ESP-IDF, Arduino hoặc MicroPython cho PWM, servo và động cơ.",
     },
   };
   return { entry, toolbox: toolboxCategory(label, "signals", esp32Blocks), selectionIds: [board] };
@@ -34,4 +35,4 @@ export function esp32Package(board: Esp32BoardId) {
 // Keep these persisted IDs so saved preferences and backups remain compatible.
 export const legacyEsp32Ids = ["signals", "drive", "network", "math-tools", "logic-tools"] as const;
 export type ExtensionId = Esp32BoardId | (typeof legacyEsp32Ids)[number] | RoverFeatureId | YolobitKitId;
-export const extensionIds: ExtensionId[] = [...virtualBoardIds, ...legacyEsp32Ids, ...roverFeatureIds, ...yolobitKits.map(({ entry }) => entry.id)];
+export const extensionIds: ExtensionId[] = [...esp32ExtensionBoards, ...legacyEsp32Ids, ...roverFeatureIds, ...yolobitKits.map(({ entry }) => entry.id)];

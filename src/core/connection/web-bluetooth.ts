@@ -9,6 +9,7 @@ import { kidoBleOta, readBleFirmwareIdentity, readBleOtaStatus, writeBleFirmware
 import { signOtaBoot } from "./ble-ota-authorization";
 import type { FirmwareImage } from "@/types/compiler.types";
 import { checkYolobitDrivers } from "@/core/extensions/yolobit-kits";
+import { live, type LiveLink } from "./esp32-live";
 
 // The DOM library does not yet declare the Web Bluetooth API.
 interface Characteristic extends EventTarget {
@@ -54,6 +55,8 @@ interface Session {
   abort: AbortController;
   device?: BluetoothDevice;
   receive?: Characteristic;
+  protectedReceive?: Characteristic;
+  liveVerified?: boolean;
   unsubscribe?: () => void;
   onFrame?: (frame: DataView) => void;
   completedProbe?: RoverBleProbe;
@@ -218,7 +221,7 @@ export class WebBluetoothTransport {
         await this.exchangePing(session, AbortSignal.any([signal, AbortSignal.timeout(2500)]));
       } catch (error) {
         signal.throwIfAborted();
-        if (!(error instanceof DOMException) || !["NotSupportedError", "TimeoutError"].includes(error.name)) throw error;
+        if (!(error instanceof DOMException) || !["NetworkError", "NotSupportedError", "TimeoutError"].includes(error.name)) throw error;
         // Some Windows GATT connections report a cached CCCD subscription after an ESP32 reboot.
         await untilAbort(notify.stopNotifications(), signal);
         await untilAbort(notify.startNotifications(), signal);
@@ -382,6 +385,7 @@ export class WebBluetoothTransport {
     try {
       const service = await untilAbort(server.getPrimaryService(kidoBleProgram.service), discovery);
       const receive = await untilAbort(service.getCharacteristic(kidoBleProgram.receive), discovery);
+      session.protectedReceive = receive;
       const notify = await untilAbort(service.getCharacteristic(kidoBleProgram.notify), discovery);
       const enabled = await untilAbort(notify.readValue(), discovery);
       if (enabled.byteLength !== 1 || enabled.getUint8(0) !== 1) return;
@@ -422,6 +426,8 @@ export class WebBluetoothTransport {
     session.unsubscribe = undefined;
     session.ready = false;
     session.receive = undefined;
+    session.protectedReceive = undefined;
+    session.liveVerified = false;
     session.programReceive = undefined;
     session.ota = undefined;
   }
@@ -667,12 +673,52 @@ export class WebBluetoothTransport {
     }
   }
 
+  liveConnection(): LiveLink {
+    const session = this.session;
+    if (this.rover || !session?.ready || !session.receive) throw new Error("BLE ESP32 chưa kết nối.");
+    const { receive, protectedReceive } = session;
+    const outdated = "Firmware chưa hỗ trợ Live Runtime. Hãy nạp firmware mới qua USB rồi kết nối lại.";
+    return { signal: session.abort.signal, exchange: async (payload) => {
+      const mayPair = !session.liveVerified || payload[0] === live.begin;
+      const signal = AbortSignal.any([session.abort.signal, AbortSignal.timeout(mayPair ? 30_000 : 1400)]);
+      try {
+        if (session.otaWriting || session.programWriting || session.onFrame) throw new Error("BLE đang xử lý yêu cầu khác.");
+        if (!protectedReceive) throw new Error(outdated);
+        if (!session.liveVerified) {
+          const capability = await this.exchange(session, receive, live.probe, Uint8Array.of(kidoBle.version), signal);
+          if (capability.opcode !== live.capabilities || capability.payload.length !== 1 || capability.payload[0] !== kidoBle.version) {
+            throw new Error(outdated);
+          }
+          session.liveVerified = true;
+        }
+        const message = await this.exchange(session, protectedReceive, live.request, payload, signal, live.bleMarker);
+        if (message.opcode !== live.response) throw new Error("Phản hồi BLE Live Runtime không hợp lệ.");
+        return message.payload;
+      } catch (error) {
+        if (!session.abort.signal.aborted && signal.aborted) {
+          // A timed-out platform GATT write can still be pending. Close it before sending any other command.
+          this.close(session, "ESP32 không trả ACK Live Runtime qua BLE.");
+        }
+        if (mayPair && session.liveVerified && !signal.aborted && error instanceof DOMException &&
+          ["NetworkError", "NotSupportedError", "SecurityError", "NotAllowedError"].includes(error.name)) {
+          throw new Error("Không mở được kênh BLE điều khiển. Hãy ghép đôi ESP32 bằng mã trên Serial Monitor rồi kết nối lại.");
+        }
+        throw error;
+      }
+    } };
+  }
+
   private async exchangePing(session: Session, signal: AbortSignal) {
     const characteristic = session.receive;
-    if (session.onFrame || !characteristic || !supportsBleBoard(this.board)) throw new Error("BLE chưa sẵn sàng gửi PING.");
-    this.nextId = this.nextId % 65535 + 1;
+    if (!characteristic || !supportsBleBoard(this.board)) throw new Error("BLE chưa sẵn sàng gửi PING.");
     const nonce = crypto.getRandomValues(new Uint8Array(kidoBle.nonceSize));
-    const incoming = new BleResponse(this.nextId);
+    verifyBlePong(await this.exchange(session, characteristic, kidoBle.ping, nonce, signal), nonce, this.board);
+  }
+
+  private async exchange(session: Session, characteristic: Characteristic, opcode: number, payload: Uint8Array, signal: AbortSignal, marker?: number) {
+    if (session.onFrame) throw new Error("BLE đang xử lý yêu cầu khác.");
+    const id = this.nextId = this.nextId % 65535 + 1;
+    const incoming = new BleResponse(id);
     const response = new Promise<{ opcode: number; payload: Uint8Array }>((resolve, reject) => {
       session.onFrame = (frame) => {
         try { const message = incoming.accept(frame); if (message) resolve(message); }
@@ -680,15 +726,16 @@ export class WebBluetoothTransport {
       };
     });
     const send = async () => {
-      for (const frame of encodeBleMessage(kidoBle.ping, this.nextId, nonce)) {
+      for (const frame of encodeBleMessage(opcode, id, payload)) {
         signal.throwIfAborted();
-        await untilAbort(characteristic.writeValueWithResponse(frame), signal);
-        this.events.traffic("TX", hex(frame));
+        const packet = marker === undefined ? frame : Uint8Array.of(marker, ...frame);
+        await untilAbort(characteristic.writeValueWithResponse(packet), signal);
+        this.events.traffic("TX", hex(packet));
       }
     };
     try {
       const [, message] = await Promise.all([send(), untilAbort(response, signal)]);
-      verifyBlePong(message, nonce, this.board);
+      return message;
     } finally {
       session.onFrame = undefined;
     }

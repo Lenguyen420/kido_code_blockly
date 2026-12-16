@@ -142,7 +142,7 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
     }
   }
 
-  async function flash(program: () => Program, uploadBluetooth?: BluetoothUpload) {
+  async function flash(program: () => Program, uploadBluetooth?: BluetoothUpload, releaseLiveUsb?: () => Promise<SerialPort>) {
     const session = device.current;
     if (active.current || isYolobit(board) || !session) return;
     const started = performance.now();
@@ -165,7 +165,12 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
       const request = snapshot();
       timing("Blockly", performance.now() - generated);
       const key = JSON.stringify(request);
-      const selected = uploadBluetooth ? undefined : port.current ?? await choosePort(session, operation.signal);
+      const selected = uploadBluetooth ? undefined : releaseLiveUsb ? await releaseLiveUsb() : port.current ?? await choosePort(session, operation.signal);
+      if (releaseLiveUsb && selected) {
+        operation.signal.throwIfAborted();
+        port.current = selected;
+        setConnected(selected);
+      }
       await withCompilerLock(async () => {
         const assertCurrentProgram = () => {
           if (JSON.stringify(snapshot()) !== key) {

@@ -2,9 +2,11 @@ import type { ConnectionEvents } from "@/core/boards/connection";
 import { kidoBoardCodes, supportsBleBoard } from "./ble-protocol";
 import { WebSerialConnection } from "./web-serial";
 import type { BoardId } from "@/types/studio";
+import { live, type LiveLink } from "./esp32-live";
 
 export class KidoUsbConnection {
   private readonly serial: WebSerialConnection;
+  private nextLiveId = 0;
 
   constructor(private readonly board: BoardId, private readonly events: ConnectionEvents) {
     this.serial = new WebSerialConnection({
@@ -31,6 +33,46 @@ export class KidoUsbConnection {
 
   disconnect() {
     return this.serial.disconnect();
+  }
+
+  get port() { return this.serial.selectedPort; }
+
+  liveConnection(): LiveLink {
+    const signal = this.serial.signal;
+    return { signal, exchange: (payload) => this.exchangeLive(payload, signal) };
+  }
+
+  private exchangeLive(payload: Uint8Array, lifetime: AbortSignal) {
+    lifetime.throwIfAborted();
+    this.nextLiveId = this.nextLiveId % 65535 + 1;
+    const id = this.nextLiveId.toString(16).padStart(4, "0");
+    const hex = Array.from(payload, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const signal = AbortSignal.any([lifetime, AbortSignal.timeout(1400)]);
+    return new Promise<Uint8Array>((resolve, reject) => {
+      let input = "";
+      const cleanup = () => {
+        signal.removeEventListener("abort", abort);
+        this.serial.removeEventListener("data", receive);
+      };
+      const abort = () => {
+        cleanup();
+        reject(lifetime.aborted ? lifetime.reason : new Error("ESP32 không trả ACK Live Runtime qua USB. Kiểm tra firmware trên bo."));
+      };
+      const receive = (event: Event) => {
+        const lines = (input + (event as MessageEvent<string>).data).split("\n");
+        input = (lines.pop() ?? "").slice(-256);
+        for (const line of lines) {
+          const match = /^KIDO\/1 ACK ([0-9a-f]{4}) ([0-9a-f]+)\r?$/.exec(line);
+          if (match?.[1] !== id || match[2].length !== live.responseSize * 2) continue;
+          cleanup();
+          resolve(Uint8Array.from(match[2].match(/../g)!, (byte) => parseInt(byte, 16)));
+          return;
+        }
+      };
+      signal.addEventListener("abort", abort, { once: true });
+      this.serial.addEventListener("data", receive);
+      void this.serial.write(`\nKIDO/1 LIVE ${id} ${hex}\n`).catch((error) => { cleanup(); reject(error); });
+    });
   }
 
   async ping() {

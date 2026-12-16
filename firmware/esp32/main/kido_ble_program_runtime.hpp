@@ -56,16 +56,23 @@ void update_ready() {
     ready_session.store(subscribed && authenticated(connection) ? session : 0);
 }
 
+using LiveReceive = int (*)(uint16_t, const uint8_t*, size_t);
+LiveReceive live_receive = nullptr;
+
 int write_text(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
     if (context->op != BLE_GATT_ACCESS_OP_WRITE_CHR) return BLE_ATT_ERR_WRITE_NOT_PERMITTED;
-    if (!enabled.load()) return BLE_ATT_ERR_WRITE_NOT_PERMITTED;
-    if (handle != connection || !authenticated(handle)) return BLE_ATT_ERR_INSUFFICIENT_AUTHEN;
-    if (!subscribed) return BLE_ATT_ERR_UNLIKELY;
     const size_t size = OS_MBUF_PKTLEN(context->om);
     if (size == 0 || size > kido_ble_text_limit) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     KidoBleMessage message{};
     message.size = size;
     if (os_mbuf_copydata(context->om, 0, size, message.data.data()) != 0) return BLE_ATT_ERR_UNLIKELY;
+    if (static_cast<uint8_t>(message.data[0]) == 0xff && live_receive) {
+        if (handle != connection || !authenticated(handle)) return BLE_ATT_ERR_INSUFFICIENT_AUTHEN;
+        return live_receive(handle, reinterpret_cast<const uint8_t*>(message.data.data()) + 1, size - 1);
+    }
+    if (!enabled.load()) return BLE_ATT_ERR_WRITE_NOT_PERMITTED;
+    if (handle != connection || !authenticated(handle)) return BLE_ATT_ERR_INSUFFICIENT_AUTHEN;
+    if (!subscribed) return BLE_ATT_ERR_UNLIKELY;
     return xQueueSend(inbox, &message, 0) == pdPASS ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
 }
 
@@ -87,7 +94,8 @@ void notify(ble_npl_event* event) {
 }
 
 void setup(ble_gatt_svc_def& service, const ble_uuid_t* service_uuid,
-           const ble_uuid_t* receive_uuid, const ble_uuid_t* notify_uuid) {
+           const ble_uuid_t* receive_uuid, const ble_uuid_t* notify_uuid, LiveReceive live) {
+    live_receive = live;
     static ble_gatt_chr_def characteristics[3]{};
     inbox = xQueueCreateStatic(capacity, sizeof(KidoBleMessage), inbox_storage.data(), &inbox_state);
     for (auto& outgoing : outbox) ble_npl_event_init(&outgoing.event, notify, &outgoing);

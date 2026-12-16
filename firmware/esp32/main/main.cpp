@@ -16,6 +16,7 @@
 #include "freertos/task.h"
 #include "kido_ble_program_runtime.hpp"
 #include "kido_ble_ota.hpp"
+#include "kido_live_runtime.hpp"
 
 #ifdef KIDO_HAS_PROGRAM
 void kido_run_program();
@@ -42,10 +43,13 @@ constexpr size_t max_payload = 256;
 constexpr size_t nonce_size = 16;
 constexpr int64_t fragment_timeout_us = 3'000'000;
 constexpr uint8_t version = 1, ping = 1, pong = 2, nack = 127;
+constexpr uint8_t live_request = 3, live_response = 4, live_probe = 5, live_capabilities = 6;
 constexpr uint16_t no_connection = 0xffff;
 constexpr char usb_ping[] = "KIDO/1 PING ";
 constexpr size_t usb_nonce_length = nonce_size * 2;
 constexpr size_t usb_request_length = sizeof(usb_ping) - 1 + usb_nonce_length;
+constexpr char usb_live[] = "KIDO/1 LIVE ";
+constexpr size_t usb_live_length = sizeof(usb_live) - 1 + 5 + 2 * kido_live::request_size;
 
 #if defined(CONFIG_IDF_TARGET_ESP32)
 constexpr uint8_t board_code = 1;
@@ -69,8 +73,31 @@ void answer_usb_ping(const char* line, size_t length) {
     uart_write_bytes(UART_NUM_0, response.data(), size);
 }
 
+int hex_value(char ch) {
+    if (ch >= '0' && ch <= '9') return ch - '0';
+    if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
+    return -1;
+}
+
+void answer_usb_live(const char* line, size_t length) {
+    if (length != usb_live_length || std::memcmp(line, usb_live, sizeof(usb_live) - 1) != 0) return;
+    const char* id = line + sizeof(usb_live) - 1;
+    if (!std::all_of(id, id + 4, [](char ch) { return hex_value(ch) >= 0; }) || id[4] != ' ') return;
+    std::array<uint8_t, kido_live::request_size> request{};
+    for (size_t i = 0; i < request.size(); ++i) {
+        const int high = hex_value(id[5 + i * 2]), low = hex_value(id[6 + i * 2]);
+        if (high < 0 || low < 0) return;
+        request[i] = high * 16 + low;
+    }
+    const auto result = kido_live::command(kido_live::usb_source, request.data());
+    char response[32];
+    const auto size = std::snprintf(response, sizeof(response), "\nKIDO/1 ACK %.4s %02x%02x%02x\n", id,
+                                   unsigned(result[0]), unsigned(result[1]), unsigned(result[2]));
+    uart_write_bytes(UART_NUM_0, response, size);
+}
+
 void usb_task(void*) {
-    std::array<char, usb_request_length> line{};
+    std::array<char, std::max(usb_request_length, usb_live_length)> line{};
     size_t length = 0;
     bool overflow = false;
     uint8_t bytes[64];
@@ -79,7 +106,10 @@ void usb_task(void*) {
         for (int i = 0; i < count; ++i) {
             const uint8_t byte = bytes[i];
             if (byte == '\n' || byte == '\r') {
-                if (!overflow) answer_usb_ping(line.data(), length);
+                if (!overflow) {
+                    answer_usb_ping(line.data(), length);
+                    answer_usb_live(line.data(), length);
+                }
                 length = 0;
                 overflow = false;
             } else if (length == line.size()) {
@@ -183,6 +213,11 @@ int receive(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
     };
     if (frame[0] != version) return reject(1);
     if (!total || total > max_payload || offset + count > total) return reject(2);
+    if (frame[1] == live_probe) {
+        if (total != 1 || count != 1 || offset != 0 || frame[header_size] != version) return reject(2);
+        respond(handle, live_capabilities, id, &version, 1);
+        return 0;
+    }
     if (frame[1] != ping) return reject(3);
     if (total != nonce_size) return reject(2);
     const int64_t now = esp_timer_get_time();
@@ -205,6 +240,17 @@ int receive(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
     return 0;
 }
 
+int receive_live(uint16_t handle, const uint8_t* frame, size_t size) {
+    if (handle != connection || !notifications) return BLE_ATT_ERR_UNLIKELY;
+    if (size != header_size + kido_live::request_size) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    const auto id = get_u16(frame + 2);
+    if (frame[0] != version || frame[1] != live_request || !id || get_u16(frame + 4) != kido_live::request_size ||
+        get_u16(frame + 6) != 0) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    const auto result = kido_live::command(handle, frame + header_size);
+    respond(handle, live_response, id, result.data(), result.size());
+    return 0;
+}
+
 bool advertise();
 
 int gap_event(ble_gap_event* event, void*) {
@@ -215,6 +261,7 @@ int gap_event(ble_gap_event* event, void*) {
             else advertise();
             break;
         case BLE_GAP_EVENT_DISCONNECT:
+            kido_live::disconnected(event->disconnect.conn.conn_handle);
             ESP_LOGI(tag, "BLE disconnected, reason=%d", event->disconnect.reason);
             kido_ota_permission::finish_security(event->disconnect.conn.conn_handle);
             kido_ota_permission::reset();
@@ -230,11 +277,15 @@ int gap_event(ble_gap_event* event, void*) {
         case BLE_GAP_EVENT_SUBSCRIBE:
             if (event->subscribe.conn_handle == connection && event->subscribe.attr_handle == notify_handle) {
                 notifications = event->subscribe.cur_notify;
-                if (!notifications) incoming = {};
+                if (!notifications) {
+                    incoming = {};
+                    kido_live::disconnected(event->subscribe.conn_handle);
+                }
             }
             break;
         case BLE_GAP_EVENT_ENC_CHANGE:
             kido_ota_permission::security_changed(event->enc_change.conn_handle, event->enc_change.status);
+            if (!kido_ble_program::authenticated(event->enc_change.conn_handle)) kido_live::disconnected(event->enc_change.conn_handle);
             break;
         case BLE_GAP_EVENT_REPEAT_PAIRING:
             if (!event->repeat_pairing.cur_authenticated && event->repeat_pairing.new_authenticated) {
@@ -309,6 +360,8 @@ static void init_ble();
 
 extern "C" void app_main() {
     kido_ble_ota::check_running_image();
+    kido_live::initialize();
+    ESP_ERROR_CHECK(xTaskCreate(kido_live::watchdog, "kido_live", 3072, nullptr, 6, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 512, 0, 0, nullptr, 0));
     ESP_ERROR_CHECK(uart_set_baudrate(UART_NUM_0, 115200));
     ESP_ERROR_CHECK(xTaskCreate(usb_task, "kido_usb", 3072, nullptr, 5, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
@@ -341,7 +394,7 @@ static void init_ble() {
 
     characteristics[0].uuid = &receive_uuid.u;
     characteristics[0].access_cb = receive;
-    // This public endpoint accepts PING only. Commands with side effects require a separate protected endpoint.
+    // This public endpoint handles PING and capability discovery. Live commands use the protected application channel.
     characteristics[0].flags = BLE_GATT_CHR_F_WRITE;
     characteristics[1].uuid = &notify_uuid.u;
     characteristics[1].flags = BLE_GATT_CHR_F_NOTIFY;
@@ -353,7 +406,7 @@ static void init_ble() {
     services[0].type = BLE_GATT_SVC_TYPE_PRIMARY;
     services[0].uuid = &service_uuid.u;
     services[0].characteristics = characteristics;
-    kido_ble_program::setup(services[1], &program_service_uuid.u, &program_receive_uuid.u, &program_notify_uuid.u);
+    kido_ble_program::setup(services[1], &program_service_uuid.u, &program_receive_uuid.u, &program_notify_uuid.u, receive_live);
     kido_ble_ota::setup(services[2], &ota_service_uuid.u, &ota_control_uuid.u, &ota_data_uuid.u,
                        &ota_status_uuid.u, &ota_identity_uuid.u, &ota_permission_uuid.u, board_code);
     check_host(ble_gatts_count_cfg(services));

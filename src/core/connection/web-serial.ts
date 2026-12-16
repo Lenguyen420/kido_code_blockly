@@ -45,7 +45,7 @@ export function serialError(error: unknown) {
 }
 
 export class WebSerialConnection extends EventTarget {
-  private port?: BrowserSerialPort;
+  private port?: SerialPort;
   private releasePort?: () => void;
   private reader?: ReadableStreamDefaultReader<Uint8Array>;
   private writer?: WritableStreamDefaultWriter<Uint8Array>;
@@ -60,6 +60,7 @@ export class WebSerialConnection extends EventTarget {
 
   get signal() { return this.lifetime.signal; }
   get connected() { return this.status === "connected"; }
+  get selectedPort() { return this.connected ? this.port : undefined; }
   private get connecting() { return this.status === "connecting"; }
 
   async connect(baudRate: number, selectedPort?: SerialPort) {

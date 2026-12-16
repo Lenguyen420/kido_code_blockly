@@ -31,6 +31,6 @@ export function DeviceConnectionDialog({ dialog, onConnect, onChooseFlashPort, r
     </div>
     <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{rover
       ? "Kết nối Yolo:Bit qua USB MicroPython hoặc Bluetooth để nạp chương trình. Nếu OhStem App đang giữ kết nối, hãy ngắt ở đó trước."
-      : "Bạn có thể chọn cổng USB ngay tại đây hoặc khi bấm Nạp chương trình. Với bo đã cài firmware Kido hỗ trợ OTA, chọn Bluetooth để nạp không dây. USB MicroPython chạy khối trên bo đã cài MicroPython. USB KIDO-ESP32 kiểm tra firmware KIDO qua PING/PONG."}</p>
+      : "Chọn USB KIDO-ESP32 hoặc Bluetooth để chạy khối trực tiếp trên bo có Live Runtime. Nút Nạp chương trình ghi firmware qua USB hoặc BLE OTA nếu bo hỗ trợ. USB MicroPython dành cho bo đã cài MicroPython."}</p>
   </dialog>;
 }

@@ -14,78 +14,64 @@
 #include "freertos/task.h"
 #include "sdkconfig.h"
 #include "kido_ble_program.hpp"
+#include "kido_live_io.hpp"
 
 using std::max;
 using std::min;
 
 constexpr bool kido_available_pin(int pin) {
-#if defined(CONFIG_IDF_TARGET_ESP32)
-    return pin != 1 && pin != 3 && (pin < 6 || pin > 11);
-#elif defined(CONFIG_IDF_TARGET_ESP32S3)
-    return pin != 43 && pin != 44 && (pin < 26 || pin > 37);
-#elif defined(CONFIG_IDF_TARGET_ESP32C3)
-    return pin != 20 && pin != 21 && (pin < 12 || pin > 17);
-#else
-    return false;
-#endif
+    return kido_live::available_pin(pin);
 }
 
 template<int Pin, gpio_mode_t Mode>
 void kido_mode() {
     static_assert(kido_available_pin(Pin) && GPIO_IS_VALID_GPIO(Pin), "GPIO cannot be used by this ESP32 program");
     static_assert(Mode == GPIO_MODE_INPUT || GPIO_IS_VALID_OUTPUT_GPIO(Pin), "GPIO does not support output");
-    ESP_ERROR_CHECK(gpio_set_direction(static_cast<gpio_num_t>(Pin),
-                                      Mode == GPIO_MODE_OUTPUT ? GPIO_MODE_INPUT_OUTPUT : Mode));
+    kido_live::persistent_io(Mode == GPIO_MODE_INPUT ? kido_live::input : kido_live::output, Pin);
 }
 
 template<int Pin>
 bool kido_read() {
     static_assert(kido_available_pin(Pin) && GPIO_IS_VALID_GPIO(Pin), "GPIO cannot be used by this ESP32 program");
-    return gpio_get_level(static_cast<gpio_num_t>(Pin)) != 0;
+    return kido_live::persistent_io(kido_live::read, Pin) != 0;
 }
 
 template<int Pin>
-double kido_light_percent() {
-    struct LightInput {
-        adc_oneshot_unit_handle_t handle{};
-        adc_channel_t channel{};
-        int last_raw = 4095;
-
-        LightInput() {
-            adc_unit_t unit{};
-            ESP_ERROR_CHECK(adc_oneshot_io_to_channel(Pin, &unit, &channel));
-            adc_oneshot_unit_init_cfg_t unit_config{};
-            unit_config.unit_id = unit;
-            unit_config.ulp_mode = ADC_ULP_MODE_DISABLE;
-            ESP_ERROR_CHECK(adc_oneshot_new_unit(&unit_config, &handle));
-            const adc_oneshot_chan_cfg_t channel_config{
-                .atten = ADC_ATTEN_DB_12,
-                .bitwidth = ADC_BITWIDTH_12,
-            };
-            ESP_ERROR_CHECK(adc_oneshot_config_channel(handle, channel, &channel_config));
-        }
-    };
-
-    static LightInput input;
-    int raw = 0;
-    if (adc_oneshot_read(input.handle, input.channel, &raw) == ESP_OK) {
-        input.last_raw = std::clamp(raw, 0, 4095);
-    }
-    return input.last_raw * 100.0 / 4095.0;
+double kido_adc_read() {
+    static_assert(kido_available_pin(Pin) && GPIO_IS_VALID_GPIO(Pin), "GPIO cannot be used by this ESP32 program");
+    return kido_live::persistent_io(kido_live::adc, Pin);
 }
+
+template<int Pin>
+double kido_light_percent() { return kido_adc_read<Pin>() * 100.0 / 4095.0; }
 
 template<int Pin>
 void kido_write(bool value) {
     static_assert(kido_available_pin(Pin) && GPIO_IS_VALID_OUTPUT_GPIO(Pin), "GPIO does not support output");
-    ESP_ERROR_CHECK(gpio_set_level(static_cast<gpio_num_t>(Pin), value));
-    kido_mode<Pin, GPIO_MODE_OUTPUT>();
+    kido_live::persistent_io(kido_live::write, Pin, value);
+}
+
+template<int Pin, kido_live::Operation Operation, int Reverse = Pin>
+void kido_signal(double value) {
+    static_assert(kido_available_pin(Pin) && GPIO_IS_VALID_OUTPUT_GPIO(Pin), "GPIO does not support output");
+    static_assert(Operation != kido_live::motor || (Pin != Reverse && kido_available_pin(Reverse) && GPIO_IS_VALID_OUTPUT_GPIO(Reverse)),
+                  "Motor requires two different output GPIOs");
+    if (!std::isfinite(value)) return;
+    constexpr int lower = Operation == kido_live::motor ? -100 : 0;
+    constexpr int upper = Operation == kido_live::servo ? 180 : 100;
+    kido_live::persistent_io(Operation, Pin, std::lround(std::clamp(value, double(lower), double(upper)) * 100), Reverse);
 }
 
 inline void kido_delay(double milliseconds) {
     if (!(milliseconds > 0)) return;
     const auto bounded = static_cast<uint64_t>(min(milliseconds, 86'400'000.0));
-    const auto ticks = static_cast<TickType_t>((bounded * configTICK_RATE_HZ + 999) / 1000);
-    vTaskDelay(max<TickType_t>(1, ticks));
+    auto ticks = max<TickType_t>(1, static_cast<TickType_t>((bounded * configTICK_RATE_HZ + 999) / 1000));
+    const auto interval = pdMS_TO_TICKS(25) + 1;
+    while (ticks && kido_live::persistent_enabled()) {
+        const auto sleep = min(ticks, interval);
+        vTaskDelay(sleep);
+        ticks -= sleep;
+    }
 }
 
 inline int kido_repeat_count(double count) {

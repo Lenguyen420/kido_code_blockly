@@ -60,6 +60,7 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
       case "roverDistance": case "roverLine": case "roverLineValue": case "roverLinePattern": case "roverIrReceived":
         throw new ProgramError("Khối Rover cần dự án Yolo:Bit Rover.", node.blockId);
       case "light": return idf ? `kido_light_percent<${sensorPin}>()` : python ? "light_percent()" : cpp ? "lightPercent()" : "studio.lightPercent()";
+      case "adc": return idf ? `kido_adc_read<${node.pin}>()` : python ? `(ADC(Pin(${node.pin})).read_u16() >> 4)` : cpp ? `analogRead(${node.pin})` : `studio.analogRead(${node.pin})`;
       case "read": return idf ? `kido_read<${node.pin}>()` : python ? "Pin(" + node.pin + ").value() == 1" : cpp ? "digitalRead(" + node.pin + ") == HIGH" : "studio.digitalRead(" + node.pin + ")";
       case "abs": return (python ? "abs" : cpp ? "fabs" : "Math.abs") + "(" + render(node.operand) + ")";
       case "minmax": {
@@ -111,13 +112,19 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
           break;
         case "set": emit(node.name + " = " + val + end); break;
         case "pwm": case "servo": {
-          if (idf) unsupported(node);
+          if (idf) {
+            emit(`kido_signal<${node.pin}, kido_live::${node.kind}>(${val});`);
+            break;
+          }
           const method = node.kind === "pwm" ? "pwm" : "servo";
           emit((python ? "write_" : cpp ? "" : "studio.") + method + "(" + node.pin + ", " + val + ")" + end);
           break;
         }
         case "motor": {
-          if (idf) unsupported(node);
+          if (idf) {
+            emit(`kido_signal<${node.pin}, kido_live::motor, ${node.reversePin}>(${val});`);
+            break;
+          }
           const fn = python ? "write_pwm" : cpp ? "pwm" : "studio.pwm";
           const speed = "motorSpeed" + ++loopIndex;
           emit((python ? "" : cpp ? "double " : "const ") + speed + " = " + val + end);
@@ -162,7 +169,8 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
           const counter = "i" + ++loopIndex;
           emit(python ? "for " + counter + " in range(max(0, int(" + val + "))):" :
             "for (" + (cpp ? "int" : "let") + " " + counter + " = 0, n" + loopIndex + " = " +
-            (idf ? "kido_repeat_count(" + val + ")" : cpp ? "(int)(" + val + ")" : "Math.floor(" + val + ")") + "; " + counter + " < n" + loopIndex + "; " + counter + "++) {");
+            (idf ? "kido_repeat_count(" + val + ")" : cpp ? "(int)(" + val + ")" : "Math.floor(" + val + ")") + "; " + counter + " < n" + loopIndex +
+            (idf ? " && kido_live::persistent_enabled()" : "") + "; " + counter + "++) {");
           if (idf) result.push(indent + `  if ((${counter} & 255) == 255) kido_delay(1);`);
           if (usb) result.push(indent + "  if _kido_remaining() <= 0:", indent + "    break");
           result.push(...lines(node.body, depth + 1, received));
@@ -203,7 +211,7 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
     `#error Select ESP-IDF target ${idfTargets[board]} for this Blockly project`, "#endif", "",
     "void kido_run_program() {", ...variables.map((name) => `  [[maybe_unused]] double ${name} = 0;`),
     ...lines(program.startup, 1),
-    ...(program.forever.length ? ["  while (true) {", ...lines(program.forever, 2), "    kido_delay(1);", "  }"] : []),
+    ...(program.forever.length ? ["  while (kido_live::persistent_enabled()) {", ...lines(program.forever, 2), "    kido_delay(1);", "  }"] : []),
     "}", "",
   ].join("\n");
 

@@ -104,6 +104,7 @@ export function generateYolobitProgram(workspace: JsonObject, { legacyRover = fa
         if (!legacyRover) return `bool(${gpio(node.pin, node.blockId)}.read_digital())`;
         throw new ProgramError("Đầu vào ảo dùng trong mô phỏng. Trên Rover thật, hãy chọn cảm biến trong nhóm Rover.", node.blockId);
       case "light": throw new ProgramError("Cảm biến ánh sáng ảo dùng trong mô phỏng. Hãy chọn khối đọc ánh sáng của thư viện phần cứng.", node.blockId);
+      case "adc": throw new ProgramError("Khối ADC GPIO cần dự án ESP32.", node.blockId);
       case "bleConnected": case "bleMessage": throw new ProgramError("Khối Bluetooth LE này dùng cho firmware ESP32.", node.blockId);
     }
   }

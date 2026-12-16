@@ -46,7 +46,8 @@ test("xác minh profile ESP32 qua Web Serial trước khi báo đã kết nối"
   await usb.click();
   await expect(connected).toBeVisible();
   await expect(page.getByText("Đã nhận PONG từ bo ESP32 qua USB.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Chạy khối", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Chạy khối", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Nạp chương trình", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Gửi PING", exact: true }).click();
   await expect(page.getByRole("log").getByText("Đã nhận PONG từ bo ESP32 qua USB.")).toHaveCount(2);
   await expect(page.getByRole("log")).not.toContainText("KIDO/1 PING");

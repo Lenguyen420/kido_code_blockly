@@ -12,6 +12,7 @@ const basePackages = {
   [roverLibrary.manifest.id]: { entry: roverLibrary.manifest, toolbox: roverLibrary.toolbox, selectionIds: roverLibrary.featureIds },
   "esp32-devkit-v1": esp32Package("esp32-devkit-v1"),
   "esp32-s3": esp32Package("esp32-s3"),
+  "esp32-c3": esp32Package("esp32-c3"),
 } as const;
 export type CatalogId = keyof typeof basePackages | YolobitKitId;
 type CatalogPackage = { entry: ExtensionEntry | ExtensionManifest; toolbox: typeof roverLibrary.toolbox; selectionIds: readonly ExtensionId[] };

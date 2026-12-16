@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { espIdfVersion, pioEnvironments } from "@/configs/compiler.config";
 import type { CompilerAdapter } from "../compiler.service";
 import type { CompilerEnvironment } from "./compiler-environment";
@@ -90,9 +90,20 @@ export function linuxAdapters(config: CompilerEnvironment, run = toolRunner(conf
   const platformio: CompilerAdapter = async (source, target, onLine) => {
     const project = config.platformIoProject;
     const environment = pioEnvironments[target];
+    const component = join(project, "src", "CMakeLists.txt");
+    const cmake = await readFile(component, "utf8");
+    const liveDependency = 'target_link_libraries(${COMPONENT_LIB} PRIVATE idf::esp_driver_ledc)';
+    if (!cmake.includes(liveDependency)) await writeChanged(component, `${cmake.trimEnd()}\n${liveDependency}\n`);
+    await writeChanged(join(project, "kido-ota.csv"), await readFile(join(config.espIdfProject, "kido-ota.csv"), "utf8"));
+    const override = join(project, ".pio", "kido-ota.ini");
+    await mkdir(join(project, ".pio"), { recursive: true });
+    await writeChanged(override, [
+      "[platformio]", `extra_configs = ${resolve(project, config.platformIoConfig || "platformio.ini")}`,
+      ...Object.values(pioEnvironments).flatMap((env) => ["", `[env:${env}]`, "board_build.partitions = kido-ota.csv"]), "",
+    ].join("\n"));
     await writeChanged(join(project, "src", `kido_program.${target}.cpp`), source);
     await run(config.platformIoExecutable ?? "pio", [
-      "run", "--project-dir", project, "--environment", environment,
+      "run", "--project-dir", project, "--project-conf", override, "--environment", environment,
     ], project, onLine);
     return readFirmware(join(project, ".pio", "build", environment), "kido-flash.json", target);
   };
