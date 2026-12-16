@@ -612,6 +612,7 @@ test("nạp PlatformIO tự build, lọc Info và build lại sau khi sửa kh�
 });
 
 test("cài một lần để mở toàn bộ khối Rover trong một nhóm", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
   await page.goto("/boards");
   const board = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Yolo:Bit" }) });
   await board.getByRole("button", { name: "Tạo dự án với bo mạch này" }).click();
@@ -627,17 +628,40 @@ test("cài một lần để mở toàn bộ khối Rover trong một nhóm", as
   for (const name of [/tốc độ bánh trái/, /lưu tỉ lệ tốc độ/, /quay servo 360/, /giá trị mắt dò đường/, /đặt màu từng LED RGB/, /khi nhận mã hồng ngoại/]) {
     await expect(flyout.getByRole("option", { name })).toHaveCount(1);
   }
+
+  const blocks = flyout.getByRole("option");
+  const background = page.locator(".blocklyToolboxFlyout .blocklyFlyoutBackground");
+  const scrollbar = page.locator(".blocklyToolboxFlyout + .blocklyFlyoutScrollbar.blocklyScrollbarVertical");
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  for (const viewport of [{ width: 768, height: 1024 }, { width: 1024, height: 768 }]) {
+    await page.setViewportSize(viewport);
+    await expect(scrollbar).toBeVisible();
+    await background.scrollIntoViewIfNeeded();
+    const panel = (await background.boundingBox())!;
+    const first = (await blocks.first().boundingBox())!;
+    expect((await blocks.nth(1).boundingBox())!.y).toBeGreaterThan(first.y);
+
+    const x = panel.x + 5;
+    const y = panel.y + 170;
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    for (const distance of [30, 60, 90, 120]) {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - distance }] });
+    }
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect.poll(async () => (await blocks.first().boundingBox())!.y).toBeLessThan(first.y - 30);
+  }
 });
 
-test("hộp công cụ màn hình nhỏ nằm trên vùng kéo thả và hỗ trợ chạm", async ({ browser, baseURL }) => {
+test("hộp công cụ màn hình nhỏ xếp dọc và hỗ trợ chạm", async ({ browser, baseURL }) => {
   const page = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true });
   try {
     await page.goto("/templates");
     await page.getByRole("article").filter({ hasText: "Đèn LED nhấp nháy" })
       .getByRole("button", { name: "Dùng mẫu" }).click();
     const toolbox = page.locator(".studio-blockly .blocklyToolbox");
-    await expect(toolbox).toHaveAttribute("layout", "h");
-    expect(await toolbox.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+    await expect(toolbox).toHaveAttribute("layout", "v");
+    expect(await toolbox.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(await toolbox.evaluate((element) => element.clientWidth));
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
     const category = page.getByRole("treeitem", { name: "Chương trình" });
     expect((await category.boundingBox())!.height).toBeGreaterThanOrEqual(44);

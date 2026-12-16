@@ -33,9 +33,8 @@ export function BlocksWorkspace({ initial, onChange, blockError, tools, board, s
     registerBlocks();
     const surface = host.current;
     const compact = surface.clientWidth < 500;
-    const horizontalLayout = window.matchMedia("(width < 40rem)").matches;
     const instance = Blockly.inject(surface, {
-      toolbox: toolbox(firstToolbox.current, board), theme: firstTheme.current, renderer: "zelos", horizontalLayout, sounds: false, media: "/blockly-media/",
+      toolbox: toolbox(firstToolbox.current, board), theme: firstTheme.current, renderer: "zelos", horizontalLayout: false, sounds: false, media: "/blockly-media/",
       move: { scrollbars: true, drag: true, wheel: false },
       zoom: { wheel: true, startScale: compact ? 0.76 : 0.9, minScale: 0.3, maxScale: 1.8 },
       grid: { spacing: 28, length: 2, colour: "var(--workspace-grid)", snap: false },

@@ -378,28 +378,6 @@ main:focus {
     padding: 0.3rem;
   }
 
-  .studio-blockly .blocklyToolbox[layout="h"] {
-    overflow-x: auto;
-    overflow-y: hidden;
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-    white-space: nowrap;
-    touch-action: pan-x;
-  }
-
-  .studio-blockly .blocklyToolbox[layout="h"] .blocklyToolboxCategoryGroup {
-    flex-wrap: nowrap;
-  }
-
-  .studio-blockly .blocklyToolbox[layout="h"] [role="treeitem"] {
-    flex: none;
-  }
-
-  .studio-blockly .blocklyToolbox[layout="h"] .blocklyToolboxCategory {
-    margin: 0;
-    padding-inline-end: 0.625rem;
-  }
-
   .studio-blockly .blocklyTreeRowContentContainer {
     gap: 0.25rem;
     padding-inline-start: 0.2rem;
@@ -412,9 +390,8 @@ main:focus {
   }
 
   .studio-blockly .blocklyToolboxCategoryLabel {
-    max-width: none;
+    max-width: 5rem;
     font-size: 0.8125rem;
-    white-space: nowrap;
   }
 }
 
