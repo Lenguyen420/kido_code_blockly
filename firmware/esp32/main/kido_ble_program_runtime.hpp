@@ -36,6 +36,15 @@ struct Outgoing {
     KidoBleMessage message{};
 };
 std::array<Outgoing, capacity> outbox{};
+ble_npl_event disconnect_event{};
+std::atomic<uint32_t> disconnect_session{0};
+
+void terminate_connection(ble_npl_event*) {
+    const auto target = disconnect_session.exchange(0);
+    if (target && target == ready_session.load() && connection != BLE_HS_CONN_HANDLE_NONE) {
+        ble_gap_terminate(connection, BLE_ERR_REM_USER_CONN_TERM);
+    }
+}
 
 bool authenticated(uint16_t handle) {
     ble_gap_conn_desc peer{};
@@ -99,6 +108,7 @@ void setup(ble_gatt_svc_def& service, const ble_uuid_t* service_uuid,
     static ble_gatt_chr_def characteristics[3]{};
     inbox = xQueueCreateStatic(capacity, sizeof(KidoBleMessage), inbox_storage.data(), &inbox_state);
     for (auto& outgoing : outbox) ble_npl_event_init(&outgoing.event, notify, &outgoing);
+    ble_npl_event_init(&disconnect_event, terminate_connection, nullptr);
     characteristics[0].uuid = receive_uuid;
     characteristics[0].access_cb = write_text;
     characteristics[0].flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_WRITE_AUTHEN;
@@ -146,6 +156,15 @@ void gap(const ble_gap_event& event) {
 
 void kido_ble_start() {
     kido_ble_program::enabled.store(true);
+}
+
+void kido_ble_disconnect() {
+    using namespace kido_ble_program;
+    uint32_t pending = 0;
+    const auto active = ready_session.load();
+    if (active && disconnect_session.compare_exchange_strong(pending, active)) {
+        ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &disconnect_event);
+    }
 }
 
 bool kido_ble_connected() {

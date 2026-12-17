@@ -348,6 +348,19 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
       <div className="relative flex min-h-0 min-w-0 flex-col">
         <ActivityLog entries={entries} clear={clearLog} collapsed={collapsed} notice={esp32.bootNotice} progress={esp32.progress} toggle={() => setCollapsed((value) => !value)}
           action={<>
+            {simulation.running && <div className="flex items-center gap-2" aria-label="Nút mô phỏng">
+              {(["a", "b"] as const).map((button) => <Button key={button} type="button" variant="outline" className="h-8 px-3"
+                aria-label={`Nút mô phỏng ${button.toUpperCase()}`}
+                onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); simulation.setButton(button, true); }}
+                onLostPointerCapture={() => simulation.setButton(button, false)}
+                onKeyDown={(event) => { if (event.key === " " || event.key === "Enter") simulation.setButton(button, true); }}
+                onKeyUp={(event) => { if (event.key === " " || event.key === "Enter") simulation.setButton(button, false); }}
+                onBlur={() => simulation.setButton(button, false)}>{button.toUpperCase()}</Button>)}
+            </div>}
+            {simulation.matrix && <div role="img" aria-label="Ma trận LED mô phỏng 5×5" className="grid grid-cols-5 gap-1 rounded-md bg-slate-900 p-1.5">
+              {simulation.matrix.map((color, index) => <span key={index} className="size-2 rounded-sm"
+                style={{ backgroundColor: color ? "#" + color.toString(16).padStart(6, "0") : "#334155" }} />)}
+            </div>}
             {(esp32.connected || esp32.monitoring || (bluetooth && connected && !roverBoard)) && <Button type="button" variant="outline" className="h-8 px-2 text-xs" disabled={!!esp32.busy}
               onClick={() => void esp32.toggleMonitor()}>{esp32.monitoring ? "Đóng Serial Monitor" : "Mở Serial Monitor"}</Button>}
             {(bluetooth || kidoUsb) && connected && (roverBoard

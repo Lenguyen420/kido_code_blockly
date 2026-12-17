@@ -19,12 +19,12 @@ constexpr int64_t lease_us = 2'500'000;
 using Response = std::array<uint8_t, response_size>;
 enum Status : uint8_t { ok, invalid, busy, expired, invalid_pin, hardware_error };
 enum PinMode : uint8_t { unused, digital_input, digital_output, pulse_output, analog_input };
-struct Pin { PinMode mode{}; int channel = -1; bool is_servo = false; };
+struct Pin { PinMode mode{}; int channel = -1; int timer = -1; };
 
 std::array<Pin, GPIO_NUM_MAX> pins{};
 std::array<bool, LEDC_CHANNEL_MAX> channels{};
 std::array<adc_oneshot_unit_handle_t, SOC_ADC_PERIPH_NUM> adc_units{};
-std::array<bool, 2> timers{};
+std::array<bool, 3> timers{};
 std::atomic<bool> boot_program_enabled{true};
 StaticSemaphore_t mutex_state{};
 SemaphoreHandle_t mutex;
@@ -97,26 +97,28 @@ esp_err_t analog(int pin, int& value) {
     return adc_oneshot_read(handle, channel, &value);
 }
 
-esp_err_t pulse(int pin, bool is_servo, int hundredths) {
-    constexpr int resolution = 13;
-    constexpr int period = 1 << resolution;
-    const int index = is_servo ? 1 : 0;
+esp_err_t pulse(int pin, bool is_servo, int hundredths, int frequency = 0) {
+    constexpr int period = 1 << 13;
+    const int index = frequency ? 2 : is_servo ? 1 : 0;
     const auto timer = static_cast<ledc_timer_t>(index);
     if (!timers[index]) {
         ledc_timer_config_t config{};
         config.speed_mode = LEDC_LOW_SPEED_MODE;
-        config.duty_resolution = LEDC_TIMER_13_BIT;
+        config.duty_resolution = frequency ? LEDC_TIMER_8_BIT : LEDC_TIMER_13_BIT;
         config.timer_num = timer;
-        config.freq_hz = is_servo ? 50 : 1000;
+        config.freq_hz = frequency ? frequency : is_servo ? 50 : 1000;
         config.clk_cfg = LEDC_AUTO_CLK;
         const auto result = ledc_timer_config(&config);
         if (result != ESP_OK) return result;
         timers[index] = true;
+    } else if (frequency) {
+        const auto result = ledc_set_freq(LEDC_LOW_SPEED_MODE, timer, frequency);
+        if (result != ESP_OK) return result;
     }
-    const int duty = is_servo ? (4500 + std::clamp(hundredths, 0, 18000)) * period / 180000
+    const int duty = frequency ? 128 : is_servo ? (4500 + std::clamp(hundredths, 0, 18000)) * period / 180000
                               : std::clamp(hundredths, 0, 10000) * (period - 1) / 10000;
     auto& state = pins[pin];
-    if (state.channel >= 0 && state.is_servo != is_servo) {
+    if (state.channel >= 0 && state.timer != index) {
         const auto result = digital(pin, digital_output, 0);
         if (result != ESP_OK) return result;
     }
@@ -137,7 +139,7 @@ esp_err_t pulse(int pin, bool is_servo, int hundredths) {
             digital(pin, digital_output, 0);
             return result;
         }
-        state = {pulse_output, channel, is_servo};
+        state = {pulse_output, channel, index};
         *free = true;
         return ESP_OK;
     }
@@ -188,6 +190,14 @@ int persistent_io(Operation operation, int pin, int value, int reverse) {
     int result = 0;
     if (persistent_enabled()) execute_io(operation, pin, value, reverse, result);
     return result;
+}
+
+void persistent_tone(int pin, int frequency) {
+    const Guard guard;
+    if (!persistent_enabled() || !valid(pin, true)) return;
+    if (frequency <= 0 || pulse(pin, false, 0, std::clamp(frequency, 30, 5000)) != ESP_OK) {
+        digital(pin, digital_output, 0);
+    }
 }
 
 void disconnected(uint32_t source) {

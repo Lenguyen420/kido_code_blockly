@@ -96,11 +96,11 @@ test("khối Blockly có âm thanh khi kéo thả và thanh cuộn nhóm biến 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/templates");
   await page.getByRole("article").filter({ hasText: "Đèn LED nhấp nháy" }).getByRole("button", { name: "Dùng mẫu" }).click();
-  const category = page.locator(".blocklyToolboxCategory").filter({ hasText: "GPIO và LED" });
+  const category = page.getByRole("treeitem", { name: "GPIO", exact: true }).locator(".blocklyToolboxCategory");
   await category.click();
   const flyout = page.locator(".blocklyToolboxFlyout");
   const scrollbar = page.locator(".blocklyToolboxFlyout + .blocklyFlyoutScrollbar");
-  const block = flyout.getByText(/đọc/);
+  const block = flyout.getByText("đọc GPIO", { exact: true });
   await expect(block).toBeVisible();
   await expect(scrollbar).toBeVisible();
   await expect(page.locator("html")).not.toHaveAttribute("data-drag-cues", /./);
@@ -113,7 +113,7 @@ test("khối Blockly có âm thanh khi kéo thả và thanh cuộn nhóm biến 
 
   await expect(flyout).toBeHidden();
   await expect(scrollbar).toBeHidden();
-  const placedBlock = page.locator(".blocklySvg").getByText(/đọc/);
+  const placedBlock = page.locator(".blocklySvg").getByText("đọc GPIO", { exact: true });
   await expect(placedBlock).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-drag-cues", "2");
   const placed = (await placedBlock.boundingBox())!;
@@ -253,7 +253,7 @@ test("Rover mô phỏng khi hủy chọn cổng và nạp Blockly qua USB khi đ
   await board.getByRole("button", { name: "Tạo và mở trình lập trình" }).click();
   await expect(page.getByRole("heading", { name: "Thử Rover" })).toBeVisible();
   await expect(page.getByRole("treeitem", { name: "Rover", exact: true })).toHaveCount(0);
-  for (const name of ["Chương trình", "Vòng lặp", "Logic", "Tính toán", "Văn bản", "Biến", "Đầu vào", "GPIO và LED"]) {
+  for (const name of ["Cơ bản", "Vòng lặp", "Logic", "Tính toán", "Chữ viết", "Biến", "Ngõ vào", "GPIO", "Âm nhạc", "LED", "Bluetooth"]) {
     await expect(page.getByRole("treeitem", { name, exact: true })).toBeVisible();
   }
 
@@ -482,7 +482,7 @@ test("xuất mẫu LED thành chương trình khởi động ESP-IDF", async ({ 
   const code = Buffer.concat(chunks).toString("utf8");
   expect(code).toContain("void kido_run_program()");
   expect(code).toContain("kido_mode<2, GPIO_MODE_OUTPUT>();");
-  expect(code).toMatch(/while \(true\) \{\s+kido_write<2>\(true\);\s+kido_delay\(500\.0\);\s+kido_write<2>\(false\);/);
+  expect(code).toMatch(/while \(kido_live::persistent_enabled\(\)\) \{\s+kido_write<2>\(true\);\s+kido_delay\(500\.0\);\s+kido_write<2>\(false\);/);
   await expect(page.getByText(/Đã xuất mã nguồn cho ESP-IDF/)).toBeVisible();
   const compiler = page.getByRole("combobox", { name: "Trình biên dịch" });
   await expect(compiler).toHaveValue("esp-idf");
@@ -666,15 +666,15 @@ test("hộp công cụ màn hình nhỏ xếp dọc và hỗ trợ chạm", asyn
     await expect(toolbox).toHaveAttribute("layout", "v");
     expect(await toolbox.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(await toolbox.evaluate((element) => element.clientWidth));
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-    const category = page.getByRole("treeitem", { name: "Chương trình" });
+    const category = page.getByRole("treeitem", { name: "Cơ bản", exact: true });
     expect((await category.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await category.tap();
-    const flyout = page.getByRole("listbox", { name: "Chương trình blocks" });
+    const flyout = page.getByRole("listbox", { name: "Cơ bản blocks" });
     await expect(flyout.getByRole("option", { name: /khi bắt đầu/ })).toBeVisible();
-    const gpio = page.getByRole("treeitem", { name: "GPIO và LED" });
-    await gpio.scrollIntoViewIfNeeded();
+    await expect(page.getByRole("treeitem", { name: /^(Nâng cao|Danh sách)$/ })).toHaveCount(0);
+    const gpio = page.getByRole("treeitem", { name: "GPIO", exact: true });
     await gpio.tap();
-    await expect(page.getByRole("listbox", { name: "GPIO và LED blocks" })).toBeVisible();
+    await expect(page.getByRole("listbox", { name: "GPIO blocks" })).toBeVisible();
     const workspace = page.getByLabel("Không gian khối lệnh Blockly");
     const simulator = page.getByRole("region", { name: "Nhật ký hoạt động" });
     expect((await simulator.boundingBox())!.y).toBeGreaterThan((await workspace.boundingBox())!.y);
@@ -707,6 +707,50 @@ test("hộp công cụ màn hình nhỏ xếp dọc và hỗ trợ chạm", asyn
   } finally {
     await page.close();
   }
+});
+
+test("ESP32 mở các nhóm khối chung và chạy ma trận trong mô phỏng", async ({ page }) => {
+  await page.goto("/templates");
+  await page.getByRole("article").filter({ hasText: "Đèn LED nhấp nháy" })
+    .getByRole("button", { name: "Dùng mẫu" }).click();
+  for (const [name, label] of [
+    ["Cơ bản", "hiện hình tự vẽ"],
+    ["Âm nhạc", "phát âm"],
+    ["Bluetooth", "gửi số"],
+    ["Vòng lặp", "với mỗi số"],
+  ]) {
+    await page.getByRole("treeitem", { name, exact: true }).click();
+    await expect(page.getByRole("listbox", { name: `${name} blocks` }).getByRole("option", { name: new RegExp(label) })).toBeVisible();
+  }
+
+  await page.evaluate(async () => {
+    const request = indexedDB.open("kido-code-studio");
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const tx = db.transaction("projects", "readwrite");
+      const store = tx.objectStore("projects");
+      const project = store.get(location.pathname.split("/").at(-1)!);
+      project.onsuccess = () => {
+        const record = project.result;
+        record.workspace = { blocks: { languageVersion: 0, blocks: [{
+          type: "kido_start", inputs: { BODY: { block: { type: "kido_display_pattern", fields: { A0: "TRUE" } } } },
+        }] } };
+        store.put(record);
+      };
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } finally { db.close(); }
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "Chạy khối" }).click();
+  const matrix = page.getByRole("img", { name: "Ma trận LED mô phỏng 5×5" });
+  await expect(matrix.locator("span")).toHaveCount(25);
+  await expect(matrix.locator("span").first()).toHaveCSS("background-color", "rgb(255, 0, 0)");
 });
 
 test("lọc bo mạch và thêm hoặc gỡ cả thư viện Rover", async ({ page }) => {

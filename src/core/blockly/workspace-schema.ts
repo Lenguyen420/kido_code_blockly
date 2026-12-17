@@ -1,6 +1,7 @@
 import { roverBlockDefinitions } from "@/core/extensions/rover/blocks";
 import { yolobitKitBlocks } from "@/core/extensions/yolobit-kits";
 import { standardBlockTypes } from "./toolbox-items";
+import { peripheralDefinitions } from "./peripheral-blocks";
 import type { JsonObject, JsonValue } from "@/types/studio";
 
 const supported = new Set([
@@ -9,10 +10,19 @@ const supported = new Set([
   "kido_gpio_mode", "kido_gpio_write", "kido_gpio_read", "kido_led", "kido_sensor", "kido_adc_read",
   "kido_pwm", "kido_servo", "kido_motor", "kido_wifi", "kido_publish",
   "kido_ble_start", "kido_ble_send", "kido_ble_receive", "kido_ble_message", "kido_ble_connected",
+  "kido_ble_connect", "kido_ble_nearby", "kido_ble_disconnect", "kido_ble_send_number", "kido_ble_send_pair",
+  "kido_ble_event", "kido_ble_event_number", "kido_ble_event_text", "kido_ble_event_name", "kido_ble_gamepad", "kido_button_event",
+  "kido_yolo_button", "kido_yolo_tone", "kido_yolo_image", "kido_yolo_clear",
+  "kido_elapsed", "kido_timer_reset", "kido_timer_read",
+  "kido_wait_until", "kido_while", "kido_count", "kido_each", "kido_loop_flow",
+  "kido_text_join",
+  "kido_esp_buttons", "kido_esp_buzzer", "kido_esp_matrix",
   "kido_wait_seconds", "kido_change", "kido_led_toggle", "kido_abs", "kido_minmax", "kido_logic", "kido_not",
   ...standardBlockTypes,
+  ...peripheralDefinitions.map(({ type }) => type),
   ...roverBlockDefinitions.map(({ type }) => type),
   ...yolobitKitBlocks.keys(),
+  "kido_homebit_esp_i2c",
 ]);
 
 function isObject(value: JsonValue | undefined): value is JsonObject {
@@ -25,6 +35,13 @@ export function standardIfElseCount(state: JsonValue | undefined) {
   const { elseIfCount = 0, hasElse = false } = state;
   return typeof elseIfCount === "number" && Number.isInteger(elseIfCount) && elseIfCount >= 0 && elseIfCount <= 12 &&
     typeof hasElse === "boolean" ? elseIfCount : undefined;
+}
+
+export function listItemCount(state: JsonValue | undefined) {
+  if (state === undefined || state === null) return 3;
+  if (!isObject(state)) return undefined;
+  const { itemCount } = state;
+  return typeof itemCount === "number" && Number.isInteger(itemCount) && itemCount >= 0 && itemCount <= 64 ? itemCount : undefined;
 }
 
 export function isSupportedWorkspace(workspace: JsonObject) {
@@ -53,6 +70,7 @@ export function isSupportedWorkspace(workspace: JsonObject) {
         }
       }
     }
+    if (block.type === "lists_create_with" && listItemCount(block.extraState) === undefined) return false;
     if (block.fields !== undefined && !isObject(block.fields)) return false;
     if (block.next !== undefined) {
       if (!isObject(block.next) || !isObject(block.next.block)) return false;

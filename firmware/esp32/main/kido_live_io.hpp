@@ -23,4 +23,5 @@ constexpr bool available_pin(int pin) {
 
 bool persistent_enabled();
 int persistent_io(Operation operation, int pin, int value = 0, int reverse = 0);
+void persistent_tone(int pin, int frequency);
 } // namespace kido_live

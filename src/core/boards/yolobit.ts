@@ -6,7 +6,7 @@ export const yolobit = {
     capabilities: ["USB", "Bluetooth", "Thư viện mở rộng"] },
 } as const satisfies BoardProfile;
 
-export function isYolobit(board: BoardId | undefined) {
+export function isYolobit(board: BoardId | undefined): board is "yolobit" | "yolobit-rover" {
   return board === "yolobit" || board === "yolobit-rover";
 }
 

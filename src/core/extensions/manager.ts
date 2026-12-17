@@ -6,7 +6,7 @@ import type { ExtensionEntry, ExtensionManifest } from "./contract";
 import type { BoardId } from "@/types/studio";
 
 const libraries = { [roverLibrary.manifest.id]: roverLibrary } as const;
-export const managedBlockDefinitions = [...roverLibrary.blocks, ...yolobitKits.flatMap(({ blocks }) => blocks)];
+export const managedBlockDefinitions = [...roverLibrary.blocks, ...yolobitKits.flatMap(({ blocks, setupBlocks }) => [...blocks, ...setupBlocks])];
 export function getExtension(id: keyof typeof libraries) { return libraries[id]; }
 const basePackages = {
   [roverLibrary.manifest.id]: { entry: roverLibrary.manifest, toolbox: roverLibrary.toolbox, selectionIds: roverLibrary.featureIds },
@@ -15,7 +15,7 @@ const basePackages = {
   "esp32-c3": esp32Package("esp32-c3"),
 } as const;
 export type CatalogId = keyof typeof basePackages | YolobitKitId;
-type CatalogPackage = { entry: ExtensionEntry | ExtensionManifest; toolbox: typeof roverLibrary.toolbox; selectionIds: readonly ExtensionId[] };
+type CatalogPackage = { entry: ExtensionEntry | ExtensionManifest; toolbox: typeof roverLibrary.toolbox | ((board: BoardId) => typeof roverLibrary.toolbox); selectionIds: readonly ExtensionId[] };
 const packages = new Map<CatalogId, CatalogPackage>([
   ...Object.entries(basePackages).map(([id, entry]) => [id as keyof typeof basePackages, entry] as const),
   ...yolobitKits.map((kit) => [kit.entry.id, kit] as const),
@@ -57,6 +57,6 @@ export function setExtensionInstalled(selection: readonly ExtensionId[], id: Cat
 
 export function extensionToolbox(selection: readonly ExtensionId[], board: BoardId) {
   return [...packages].flatMap(([id, { entry, toolbox }]) => {
-    return compatible(entry, board) && extensionInstalled(id, selection) ? [toolbox] : [];
+    return compatible(entry, board) && extensionInstalled(id, selection) ? [typeof toolbox === "function" ? toolbox(board) : toolbox] : [];
   });
 }

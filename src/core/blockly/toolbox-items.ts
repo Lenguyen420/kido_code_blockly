@@ -4,6 +4,7 @@ import type * as Blockly from "blockly";
 export const standardBlockTypes = [
   "math_number", "logic_boolean", "text", "math_arithmetic", "logic_compare",
   "logic_operation", "logic_negate", "controls_repeat_ext", "controls_if",
+  "lists_create_with", "math_modulo", "math_round", "text_length", "text_isEmpty",
 ] as const;
 
 export const toolboxBlock = (type: string, inputs?: Blockly.utils.toolbox.BlockInfo["inputs"], extraState?: object) =>
@@ -13,7 +14,7 @@ export const numberShadow = (value: number) => shadow("math_number", "NUM", valu
 export const booleanShadow = (value = true) => shadow("logic_boolean", "BOOL", value ? "TRUE" : "FALSE");
 export const textShadow = (value: string) => shadow("text", "TEXT", value);
 
-export function toolboxCategory(name: string, categorystyle: BlockGroup, contents: Blockly.utils.toolbox.FlyoutItemInfo[]) {
+export function toolboxCategory<T extends Blockly.utils.toolbox.ToolboxItemInfo>(name: string, categorystyle: BlockGroup, contents: T[]) {
   return {
     kind: "category", name, categorystyle, contents,
     cssconfig: { icon: "studio-category-icon-" + categorystyle },

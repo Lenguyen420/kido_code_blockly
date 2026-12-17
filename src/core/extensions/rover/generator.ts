@@ -5,6 +5,7 @@ import type { JsonObject } from "@/types/studio";
 import { kitForBlock } from "../yolobit-kits";
 import type { KitPythonContext } from "../contract";
 import { roverImport, roverStop, type RoverCapability } from "./adapter";
+import { yolobitPeripheralCommands, yolobitPeripheralReaders } from "./peripherals";
 
 const indent = (body: string[]) => (body.length ? body : ["pass"]).map((line) => "    " + line);
 
@@ -52,6 +53,10 @@ export function generateYolobitProgram(workspace: JsonObject, { legacyRover = fa
     cleanup(line) { kitCleanup.add(line); },
   };
   const includeYolobitImport = () => kitContext.use("yolobit", ["import yolobit as _kido_yolo"]);
+  const includeClock = () => kitContext.use("clock", ["_kido_started = _kido_timer = time.ticks_ms()"]);
+  const includeBle = () => kitContext.use("ble", ["from ble import ble as _kido_ble"]);
+  let eventTrigger: NonNullable<typeof program.deviceEvents>[number]["trigger"] | undefined;
+  let loopIndex = 0;
   const emitKit = (node: Extract<Expr | Statement, { kind: "kitExpression" | "kitStatement" }>) => {
     includeYolobitImport();
     return kitForBlock(node.type).emit(node, (name) => expression(node.values[name]), kitContext);
@@ -75,7 +80,21 @@ export function generateYolobitProgram(workspace: JsonObject, { legacyRover = fa
         }
         return JSON.stringify(node.value);
       case "variable": return node.name;
+      case "clock":
+        includeClock();
+        return `time.ticks_diff(time.ticks_ms(), _kido_${node.elapsed === "program" ? "started" : "timer"})`;
+      case "peripheralRead":
+        includeYolobitImport();
+        return yolobitPeripheralReaders(node, expression, kitContext);
       case "abs": return "abs(" + expression(node.operand) + ")";
+      case "round": {
+        kitContext.use("math", ["import math"]);
+        const operand = expression(node.operand);
+        return node.mode === "up" ? `math.ceil(${operand})` : `math.floor(${operand}${node.mode === "nearest" ? " + 0.5" : ""})`;
+      }
+      case "textLength": return `len(${expression(node.operand)})`;
+      case "textEmpty": return `(not ${expression(node.operand)})`;
+      case "textJoin": return `(${expression(node.left)} + ${expression(node.right)})`;
       case "minmax": return node.op.toLowerCase() + "(" + expression(node.left) + ", " + expression(node.right) + ")";
       case "math": return "(" + expression(node.left) + " " + mathOps[node.op as keyof typeof mathOps] + " " + expression(node.right) + ")";
       case "roverDistance":
@@ -100,20 +119,33 @@ export function generateYolobitProgram(workspace: JsonObject, { legacyRover = fa
         return "(" + expression(node.left) + " " + op + " " + expression(node.right) + ")";
       }
       case "kitExpression": return emitKit(node);
+      case "yoloButton":
+        includeYolobitImport();
+        return `_kido_yolo.button_${node.button}.is_pressed()`;
       case "read":
         if (!legacyRover) return `bool(${gpio(node.pin, node.blockId)}.read_digital())`;
         throw new ProgramError("Đầu vào ảo dùng trong mô phỏng. Trên Rover thật, hãy chọn cảm biến trong nhóm Rover.", node.blockId);
       case "light": throw new ProgramError("Cảm biến ánh sáng ảo dùng trong mô phỏng. Hãy chọn khối đọc ánh sáng của thư viện phần cứng.", node.blockId);
       case "adc": throw new ProgramError("Khối ADC GPIO cần dự án ESP32.", node.blockId);
-      case "bleConnected": case "bleMessage": throw new ProgramError("Khối Bluetooth LE này dùng cho firmware ESP32.", node.blockId);
+      case "bleConnected":
+        includeBle();
+        return "_kido_ble.is_connected()";
+      case "bleEventValue":
+        if (node.part === "number" && (eventTrigger === "number" || eventTrigger === "name_value")) return "_kido_event_value";
+        if (node.part === "text" && eventTrigger === "string") return "_kido_event_value";
+        if (node.part === "name" && eventTrigger === "name_value") return "_kido_event_name";
+        throw new ProgramError("Đặt giá trị Bluetooth trong đúng khối sự kiện nhận dữ liệu.", node.blockId);
+      case "bleMessage": throw new ProgramError("Khối nhận văn bản BLE cũ dùng cho firmware ESP32.", node.blockId);
     }
   }
 
   const handlers = program.events ?? [];
-  const continuous = program.forever.length > 0 || handlers.length > 0;
+  const deviceHandlers = program.deviceEvents ?? [];
+  const continuous = program.forever.length > 0 || handlers.length > 0 || deviceHandlers.length > 0;
   function hasDynamicDelay(nodes: Statement[]): boolean {
     return nodes.some((node) => {
       if (node.kind === "delay") return node.value.kind !== "number";
+      if (node.kind === "while" || node.kind === "count" || node.kind === "each") return true;
       if (node.kind === "repeat") return hasDynamicDelay(node.body);
       if (node.kind === "if") return hasDynamicDelay(node.then) || hasDynamicDelay(node.otherwise);
       return false;
@@ -131,6 +163,34 @@ export function generateYolobitProgram(workspace: JsonObject, { legacyRover = fa
       if (node.kind.startsWith("rover")) usesRover = true;
       switch (node.kind) {
         case "kitStatement": return emitKit(node).split("\n");
+        case "bleConnect":
+          includeBle();
+          return [node.name ? `_kido_ble.connect(${expression(node.name)})` : "_kido_ble.connect_nearby()"];
+        case "bleDisconnect":
+          includeBle();
+          return ["_kido_ble.disconnect()"];
+        case "bleSend": case "bleTypedSend": {
+          includeBle();
+          const value = expression(node.value);
+          return [node.kind === "bleTypedSend" && node.name
+            ? `_kido_ble.send_value(${expression(node.name)}, ${value})`
+            : `_kido_ble.send(${value})`];
+        }
+        case "peripheralCommand":
+          includeYolobitImport();
+          return yolobitPeripheralCommands(node, expression, kitContext, needsDeadline);
+        case "yoloTone":
+          kitContext.use("music", ["import music"]);
+          if (!repeating) duration += node.ms * times;
+          return needsDeadline
+            ? ["_kido_tone_ms = min(" + node.ms + ", _kido_remaining())", "if _kido_tone_ms > 0:", "    music.pitch(" + node.frequency + ", _kido_tone_ms)"]
+            : [`music.pitch(${node.frequency}, ${node.ms})`];
+        case "yoloImage":
+          includeYolobitImport();
+          return [`_kido_yolo.display.show(_kido_yolo.Image.${node.image})`];
+        case "yoloClear":
+          includeYolobitImport();
+          return ["_kido_yolo.display.clear()"];
         case "roverMove": {
           moves ||= times > 0;
           if (node.direction !== "forward") required.add(node.direction);
@@ -194,6 +254,27 @@ export function generateYolobitProgram(workspace: JsonObject, { legacyRover = fa
           const limit = node.value.kind === "number" ? String(count) : "max(0, min(100, int(" + expression(node.value) + ")))";
           return ["for _ in range(" + limit + "):", ...indent(needsDeadline ? ["if _kido_remaining() <= 0:", "    break", ...nested] : nested)];
         }
+        case "while":
+          return [`while _kido_remaining() > 0 and ${expression(node.test)}:`,
+            ...indent([pause(5), ...lines(node.body, times, depth + 1, true)])];
+        case "count": {
+          const index = ++loopIndex;
+          const from = `_kido_from${index}`, to = `_kido_to${index}`, step = `_kido_step${index}`, counter = `_kido_i${index}`;
+          return [`${from} = ${expression(node.from)}`, `${to} = ${expression(node.to)}`, `${step} = abs(${expression(node.step)})`,
+            `for ${counter} in range(1000 if ${step} else 0):`, ...indent([
+              `if _kido_remaining() <= 0 or ${counter} * ${step} > abs(${to} - ${from}):`, "    break",
+              `${node.name} = ${from} + ${counter} * ${step} * (1 if ${to} >= ${from} else -1)`,
+              ...lines(node.body, times, depth + 1, true),
+            ])];
+        }
+        case "each":
+          return [`for ${node.name} in [${node.items.map(expression).join(", ")}]:`, ...indent([
+            "if _kido_remaining() <= 0:", "    break", ...lines(node.body, times * node.items.length, depth + 1, repeating),
+          ])];
+        case "timerReset":
+          includeClock();
+          return ["_kido_timer = time.ticks_ms()"];
+        case "flow": return [node.action];
         case "log": {
           const value = expression(node.value);
           outputBytes += (node.value.kind === "text" ? encoder.encode(node.value.value).length + 2 : 48) * times;
@@ -224,6 +305,38 @@ export function generateYolobitProgram(workspace: JsonObject, { legacyRover = fa
   const body = lines(program.startup, 1, 0);
   if (continuous) {
     const loop = lines(program.forever, 1, 0, true);
+    const grouped = new Map<NonNullable<typeof program.deviceEvents>[number]["trigger"], string[]>();
+    for (const event of deviceHandlers) {
+      eventTrigger = event.trigger;
+      const actions = grouped.get(event.trigger) ?? [];
+      actions.push(...lines(event.body, 1, 0, true));
+      grouped.set(event.trigger, actions);
+    }
+    eventTrigger = undefined;
+    const callbacks: string[] = [];
+    const dispatch: string[] = [];
+    for (const [trigger, actions] of grouped) {
+      const callback = "_kido_on_" + trigger;
+      const button = trigger === "buttonA" || trigger === "buttonB";
+      const data = trigger === "number" || trigger === "string" || trigger === "name_value";
+      const parameters = trigger === "name_value" ? "_name, _value" : data ? "_value" : "";
+      const name = trigger === "name_value" ? "_name" : "None";
+      callbacks.push(`def ${callback}(${parameters}):`, "    if _kido_listening and len(_kido_events) < 16:",
+        `        _kido_events.append(("${trigger}", ${name}, ${data ? "_value" : "None"}))`);
+      if (button) {
+        includeYolobitImport();
+        kitContext.start(`_kido_yolo.button_${trigger === "buttonA" ? "a" : "b"}.on_pressed = ${callback}`);
+      } else {
+        includeBle();
+        kitContext.start(data ? `_kido_ble.on_receive_msg("${trigger}", ${callback})` : `_kido_ble.on_${trigger}(${callback})`);
+      }
+      dispatch.push(`if _kido_trigger == "${trigger}":`, ...indent(actions));
+    }
+    if (callbacks.length) {
+      kitContext.use("device-events", ["_kido_events = []", "_kido_listening = True", ...callbacks]);
+      kitContext.cleanup("_kido_listening = False");
+      loop.unshift("if _kido_events:", "    _kido_trigger, _kido_event_name, _kido_event_value = _kido_events.pop(0)", ...indent(dispatch));
+    }
     const roverHandlers = handlers.filter((event) => !event.kit);
     if (roverHandlers.length) {
       usesRover = true;

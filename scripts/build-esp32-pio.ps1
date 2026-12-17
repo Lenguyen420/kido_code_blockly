@@ -61,6 +61,14 @@ $liveDependency = 'target_link_libraries(${COMPONENT_LIB} PRIVATE idf::esp_drive
 if (-not $componentBuild.Contains($liveDependency)) {
     $componentBuild = $componentBuild.TrimEnd() + "`n" + $liveDependency + "`n"
 }
+$matrixDependency = 'target_link_libraries(${COMPONENT_LIB} PRIVATE idf::esp_driver_rmt)'
+if (-not $componentBuild.Contains($matrixDependency)) {
+    $componentBuild = $componentBuild.TrimEnd() + "`n" + $matrixDependency + "`n"
+}
+$homebitDependency = 'target_link_libraries(${COMPONENT_LIB} PRIVATE idf::esp_driver_i2c)'
+if (-not $componentBuild.Contains($homebitDependency)) {
+    $componentBuild = $componentBuild.TrimEnd() + "`n" + $homebitDependency + "`n"
+}
 Update-KidoBuildFile $component $componentBuild
 if ($newProgram -and (Test-Path -LiteralPath $sdkConfig -PathType Leaf)) {
     (Get-Item -LiteralPath $sdkConfig).LastWriteTimeUtc = [DateTime]::UtcNow

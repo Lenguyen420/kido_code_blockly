@@ -1,4 +1,5 @@
 import type { ExtensionManifest } from "../contract";
+import { boardIds } from "@/core/boards/profiles";
 
 export const homebitDriverApis = {
   "homebit3_dht20.py": ["DHT20", "DHT20.read_dht20", "DHT20.dht20_temperature", "DHT20.dht20_humidity"],
@@ -11,8 +12,11 @@ export const homebitManifest = {
   id: "homebit-v3", version: "1.0.0", label: "HOME:BIT V3",
   category: "Nhà thông minh", tags: "homebit nhà thông minh dht20 lcd rgb quạt lửa ánh sáng chuyển động hồng ngoại",
   description: "Các khối cho cảm biến, LCD, đèn RGB, quạt, còi và điều khiển hồng ngoại của bộ HOME:BIT V3.",
-  boardIds: ["yolobit", "yolobit-rover"],
-  capabilities: { hardware: "Cài driver .py qua USB MicroPython. Sau khi cài có thể chạy và nạp chương trình qua USB hoặc Bluetooth.", exportCode: "MicroPython cho firmware OhStem Yolo:Bit." },
+  boardIds,
+  capabilities: {
+    hardware: "Yolo:Bit và Rover dùng driver .py. ESP32 dùng GPIO của bo và khối cấu hình I²C HOME:BIT khi cần.",
+    exportCode: "MicroPython cho Yolo:Bit/Rover và firmware ESP-IDF hoặc PlatformIO cho ESP32.",
+  },
   upstream: {
     repository: "https://github.com/AITT-VN/yolobit_homebit_v3",
     revision: "b49263e19542257f9164def9856b8123332674d0",

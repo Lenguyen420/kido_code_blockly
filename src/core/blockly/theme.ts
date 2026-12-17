@@ -1,15 +1,19 @@
 import * as Blockly from "blockly";
 
 const palette = {
-  program: ["#1167B2", "#0A5190", "#083C6C"],
-  loops: ["#007F73", "#006F65", "#005B53"],
-  text: ["#A02F84", "#87206E", "#731957"],
-  input: ["#547223", "#43621A", "#344D13"],
-  logic: ["#137248", "#0B603B", "#084C2D"],
-  math: ["#7541CB", "#5F31AA", "#4F248F"],
-  variables: ["#B72660", "#9F1D51", "#81133F"],
+  program: ["#227CD1", "#1869BA", "#145599"],
+  input: ["#B417B7", "#98129C", "#7E0E82"],
+  music: ["#CD352C", "#B52B23", "#96231D"],
+  led: ["#603391", "#50277D", "#42206B"],
+  bluetooth: ["#C31680", "#A8106E", "#8B0C5A"],
+  loops: ["#338534", "#28722A", "#205C23"],
+  logic: ["#3773A8", "#2D6395", "#25517D"],
+  variables: ["#A65E00", "#8C5000", "#734100"],
+  math: ["#4256B6", "#36499E", "#2C3D88"],
+  text: ["#237F68", "#1C6E59", "#175A49"],
   gpio: ["#086F91", "#055A78", "#06475E"],
   signals: ["#AD530A", "#904207", "#743407"],
+  homebit: ["#B85F09", "#A25104", "#793D08"],
   drive: ["#C12F3B", "#A5202E", "#861B26"],
   network: ["#5848C7", "#4737A7", "#392B86"],
 } as const;
@@ -20,7 +24,14 @@ const blockStyles = Object.fromEntries(groups.map((name) => {
   const [colourPrimary, colourSecondary, colourTertiary] = palette[name];
   return [name, { colourPrimary, colourSecondary, colourTertiary }];
 }));
-export const blocklyCategoryColors = Object.fromEntries(groups.map((group) => ["--blockly-" + group, palette[group][0]]));
+const categoryAccents: Partial<Record<BlockGroup, string>> = {
+  program: "#238DF3", input: "#CE07CA", music: "#E63127", led: "#60318F",
+  bluetooth: "#E0008A", loops: "#42B641", logic: "#407EB2", variables: "#F8A006",
+  math: "#4355B2", text: "#3FBA95", homebit: "#D67517",
+};
+export const blocklyCategoryColors = Object.fromEntries(groups.map((group) => [
+  "--blockly-" + group, categoryAccents[group] ?? palette[group][0],
+]));
 
 const categoryStyles = Object.fromEntries(groups.map((name) => [name, { colour: palette[name][0] }]));
 

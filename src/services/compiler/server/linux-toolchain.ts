@@ -92,8 +92,10 @@ export function linuxAdapters(config: CompilerEnvironment, run = toolRunner(conf
     const environment = pioEnvironments[target];
     const component = join(project, "src", "CMakeLists.txt");
     const cmake = await readFile(component, "utf8");
-    const liveDependency = 'target_link_libraries(${COMPONENT_LIB} PRIVATE idf::esp_driver_ledc)';
-    if (!cmake.includes(liveDependency)) await writeChanged(component, `${cmake.trimEnd()}\n${liveDependency}\n`);
+    const missing = ["esp_driver_ledc", "esp_driver_rmt", "esp_driver_i2c"]
+      .map((id) => 'target_link_libraries(${COMPONENT_LIB} PRIVATE idf::' + id + ')')
+      .filter((dependency) => !cmake.includes(dependency));
+    if (missing.length) await writeChanged(component, [cmake.trimEnd(), ...missing, ""].join("\n"));
     await writeChanged(join(project, "kido-ota.csv"), await readFile(join(config.espIdfProject, "kido-ota.csv"), "utf8"));
     const override = join(project, ".pio", "kido-ota.ini");
     await mkdir(join(project, ".pio"), { recursive: true });

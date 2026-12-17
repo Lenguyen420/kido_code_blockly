@@ -1,11 +1,11 @@
-import { homebitBlocks, homebitToolbox } from "./homebit-v3/blocks";
+import { homebitBlocks, homebitI2cBlock, homebitToolboxForBoard } from "./homebit-v3/blocks";
 import { homebitDriverApis, homebitManifest } from "./homebit-v3/manifest";
 import { emitHomebit, homebitReceiver } from "./homebit-v3/python";
 import type { KitPythonContext } from "./contract";
 import { ProgramError, type KitBlock } from "@/core/ir/program";
 
 export const yolobitKits = [{
-  entry: homebitManifest, blocks: homebitBlocks, toolbox: homebitToolbox,
+  entry: homebitManifest, blocks: homebitBlocks, toolbox: homebitToolboxForBoard, setupBlocks: [homebitI2cBlock],
   selectionIds: [homebitManifest.id], drivers: homebitDriverApis,
   emit: emitHomebit,
   receiver: (fields: KitBlock["fields"], context: KitPythonContext) => homebitReceiver(fields.PIN, context),
