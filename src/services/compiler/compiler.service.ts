@@ -18,6 +18,7 @@ export class CompilerRequestError extends Error {
 }
 
 function lineLevel(text: string): Extract<BuildEvent, { type: "line" }>["level"] {
+  if (/^\[\d+\/\d+\]\s+Building (?:C|CXX|ASM) object .+\.o(?:bj)?\s*$/.test(text)) return "Info";
   if (/^\s*Retrieved\s+[`'][^\r\n]+?['`]\s+from cache\s*$/i.test(text)) return "Info";
   if (/\berror\b|\bfailed\b|\bfatal\b|\bexception\b/i.test(text)) return "Error";
   if (/\bwarn(?:ing)?\b/i.test(text)) return "Warning";

@@ -131,6 +131,20 @@ describe("compiler service", () => {
       .toEqual(["Generate Code", "Cache Lookup", "Compile"]);
   });
 
+  it("reports Ninja object build progress for error.c as info", async () => {
+    const progress = "[40/1163] Building C object esp-idf/mbedtls/mbedtls/library/CMakeFiles/mbedcrypto.dir/error.c.obj";
+    const adapter: CompilerAdapter = async (_source, _target, onLine) => {
+      onLine(progress);
+      return firmware;
+    };
+    const compiler = createCompilerService({ "esp-idf": adapter, platformio: vi.fn<CompilerAdapter>() });
+    const emit = vi.fn();
+
+    await compiler.start({ ...request, compiler: "esp-idf" }, emit);
+
+    expect(emit).toHaveBeenCalledWith({ type: "line", level: "Info", text: progress });
+  });
+
   it("rejects invalid requests, prevents overlapping builds and unlocks after a failure", async () => {
     const build = Promise.withResolvers<FirmwareImage[]>();
     const adapter = vi.fn<CompilerAdapter>().mockReturnValueOnce(build.promise).mockResolvedValueOnce(firmware);
