@@ -154,6 +154,8 @@ it("dispatches shared BLE events through each board's transport", () => {
   }] } };
   expect(generateYolobitProgram(workspace, { persistent: true }).source).toContain('_kido_ble.on_receive_msg("number"');
   const code = generateEspIdfProgram(workspaceToProgram(workspace), "esp32-devkit-v1");
+  expect(code).toContain("void khi_nhan_bluetooth(const KidoBleValue& _kido_packet)");
+  expect(code).toContain("khi_nhan_bluetooth(kido_ble_value(_kido_message.text()));");
   expect(code).toContain("kido_ble_send_value(_kido_packet.value)");
   expect(code).toContain("kido_ble_start();");
   expect(code).toContain("kido_ble_receive(_kido_message)");
@@ -292,8 +294,10 @@ it("routes each NEC A/B/C command to the DevKit GPIO25 output in the standalone 
   ] } };
   const source = generateEspIdfProgram(workspaceToProgram(workspace), "esp32-devkit-v1");
   expect(source).toContain("KidoHomebitIr<15> _kido_home_ir;");
-  expect(source).toMatch(/kido_mode<25, GPIO_MODE_OUTPUT>\(\);\s+kido_write<25>\(false\);\s+while \(kido_live::persistent_enabled\(\)\)/);
-  expect(source).toMatch(/_kido_home_ir\.get\(\); _kido_home_code >= 0\) \{\s+_kido_home_ir\.clear\(\);\s+v1 = _kido_home_code;/);
+  expect(source).toMatch(/void khi_bat_dau\(\) \{\s+kido_mode<25, GPIO_MODE_OUTPUT>\(\);\s+kido_write<25>\(false\);/);
+  expect(source).toMatch(/void khi_nhan_hong_ngoai\(int _kido_home_code\) \{\s+v1 = _kido_home_code;/);
+  expect(source).toMatch(/_kido_home_ir\.get\(\); _kido_home_code >= 0\) \{\s+_kido_home_ir\.clear\(\);\s+khi_nhan_hong_ngoai\(_kido_home_code\);/);
+  expect(source).toMatch(/void kido_run_program\(\) \{[^}]+if \(!bai_hoc\.khoi_tao_phan_cung\(\)\) return;\s+bai_hoc\.khi_bat_dau\(\);\s+while \(kido_live::persistent_enabled\(\)\) \{\s+bai_hoc\.doc_hong_ngoai\(\);/);
   expect(source).toMatch(/v1 == 69\.0\)\) \{\s+kido_write<25>\(true\);/);
   expect(source).toMatch(/v1 == 70\.0\)\) \{\s+kido_write<25>\(false\);/);
   expect(source).toMatch(/v1 == 71\.0\)\) \{\s+kido_write<25>\(\(!\(kido_read<25>\(\)\)\)\);/);

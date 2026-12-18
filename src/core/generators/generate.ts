@@ -444,11 +444,17 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
     return result;
   }
 
-  const startup = lines(program.startup, python && !usb ? 0 : 1);
+  const startup = lines(program.startup, idf ? 2 : python && !usb ? 0 : 1);
   const loopDepth = python && !usb || cpp && !idf ? 1 : 2;
   const forever = lines(program.forever, loopDepth);
   const deviceHandlers = program.deviceEvents ?? [];
   const dispatch: string[] = [];
+  const lessonFunctions: string[] = [];
+  const lessonSteps: string[] = [];
+  function addLessonStep(name: string, body: string[]) {
+    lessonFunctions.push(`  void ${name}() {`, ...body, "  }", "");
+    lessonSteps.push(`    bai_hoc.${name}();`);
+  }
   if (preview) {
     const setup = [];
     if (buttons) setup.push(hardwareCall("configureButtons", buttons.a, buttons.b));
@@ -481,10 +487,16 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
       homebit.receiver({ ...event.kit, values: {}, blockId: event.blockId });
     }
     receivedIr = "_kido_home_code";
-    dispatch.push("    if (const int _kido_home_code = _kido_home_ir.get(); _kido_home_code >= 0) {", "      _kido_home_ir.clear();");
-    for (const event of program.events) dispatch.push(`      ${event.variable} = _kido_home_code;`, ...lines(event.body, 3));
-    dispatch.push("    }");
+    lessonFunctions.push("  void khi_nhan_hong_ngoai(int _kido_home_code) {");
+    for (const event of program.events) lessonFunctions.push(`    ${event.variable} = _kido_home_code;`, ...lines(event.body, 2));
+    lessonFunctions.push("  }", "");
     receivedIr = undefined;
+    addLessonStep("doc_hong_ngoai", [
+      "    if (const int _kido_home_code = _kido_home_ir.get(); _kido_home_code >= 0) {",
+      "      _kido_home_ir.clear();",
+      "      khi_nhan_hong_ngoai(_kido_home_code);",
+      "    }",
+    ]);
   }
   const connections: string[] = [];
   const messages: string[] = [];
@@ -501,26 +513,32 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
       connections.push(`      if (${event.trigger === "connected" ? "" : "!"}_kido_connected) {`, ...lines(event.body, 4), "      }");
     } else {
       const type = event.trigger === "string" ? "text" : event.trigger === "name_value" ? "pair" : "number";
-      messages.push(`      if (_kido_packet.type == KidoBleValue::${type}) {`, ...lines(event.body, 4), "      }");
+      messages.push(`    if (_kido_packet.type == KidoBleValue::${type}) {`, ...lines(event.body, 3), "    }");
     }
   }
   deviceEvent = undefined;
   if (usesButtons) {
+    const pollButtons: string[] = [];
     for (const button of ["a", "b"] as const) {
       const actions = buttonHandlers[button];
-      if (actions.length) dispatch.push(`    if (_kido_button_${button}.take_press()) {`, ...actions, "    }");
-      else dispatch.push(`    _kido_button_${button}.poll();`);
+      if (actions.length) pollButtons.push(`    if (_kido_button_${button}.take_press()) {`, ...actions, "    }");
+      else pollButtons.push(`    _kido_button_${button}.poll();`);
     }
+    addLessonStep("doc_nut_bam", pollButtons);
   }
-  if (connections.length) dispatch.push(
+  if (connections.length) addLessonStep("xu_ly_ket_noi_bluetooth", [
     "    const bool _kido_connected = kido_ble_connected();",
     "    if (_kido_previous_connection != _kido_connected) {",
     "      _kido_previous_connection = _kido_connected;", ...connections, "    }",
-  );
+  ]);
   if (messages.length) {
     if (legacyBleReceive) throw new ProgramError("Dùng một kiểu nhận Bluetooth trong cùng chương trình. Hãy chọn khối sự kiện mới hoặc khối nhận cũ.");
-    dispatch.push("    if (KidoBleMessage _kido_message{}; kido_ble_receive(_kido_message)) {",
-      "      const auto _kido_packet = kido_ble_value(_kido_message.text());", ...messages, "    }");
+    lessonFunctions.push("  void khi_nhan_bluetooth(const KidoBleValue& _kido_packet) {", ...messages, "  }", "");
+    addLessonStep("doc_bluetooth", [
+      "    if (KidoBleMessage _kido_message{}; kido_ble_receive(_kido_message)) {",
+      "      khi_nhan_bluetooth(kido_ble_value(_kido_message.text()));",
+      "    }",
+    ]);
   }
   const comment = python ? "#" : "//";
   const requiresAdapter = preview?.requiresAdapter;
@@ -551,7 +569,6 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
   const tempoSetup = !usesMusicTempo ? [] : python ? ["_kido_ticks = 4", "_kido_bpm = 120"]
     : cpp ? ["[[maybe_unused]] static int _kido_ticks = 4, _kido_bpm = 120;"] : ["  let _kido_ticks = 4, _kido_bpm = 120;"];
   const textSetup = usesTextLength && cpp ? [
-    "#include <string_view>",
     "double _kido_text_length(std::string_view value) {",
     "  int count = 0;",
     "  for (unsigned char byte : value) if ((byte & 0xc0) != 0x80) ++count;",
@@ -584,31 +601,51 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
       ...(hasLoop ? ["while True:", ...dispatch, ...forever, "  sleep_ms(1)"] : [])]), ...detachedCode, "",
   ].join("\n");
 
-  if (idf && !isYolobit(board)) return [
-    "// Kido Code · ESP-IDF", '#include "kido_idf_program.hpp"', ...(usesClock ? ['#include "esp_timer.h"'] : []),
-    "#include <string>", ...(usesMatrix ? ['#include "kido_matrix.hpp"'] : []),
-    ...(homebit?.used ? ['#include "kido_homebit.hpp"'] : []), ...textSetup, ...matrixSetup,
-    `#if !defined(CONFIG_IDF_TARGET_${idfTargets[board].toUpperCase()})`,
-    `#error Select ESP-IDF target ${idfTargets[board]} for this Blockly project`, "#endif", "",
-    ...rgbSetup, ...tempoSetup,
-    "void kido_run_program() {", ...variables.map((name) => `  [[maybe_unused]] double ${name} = 0;`),
-    ...clockSetup, ...(usesBle && !program.startup.some((node) => node.kind === "bleStart") ? ["  kido_ble_start();"] : []),
-    ...(usesButtons && buttons ? [
-      `  KidoButton<${buttons.a}> _kido_button_a;`, `  KidoButton<${buttons.b}> _kido_button_b;`,
-      "  _kido_button_a.begin();", "  _kido_button_b.begin();",
-    ] : []),
-    ...(usesMatrix && matrix ? [
-      `  KidoMatrix<${matrix.pin}, ${matrix.serpentine}> _kido_matrix;`,
-      '  if (!_kido_matrix.begin()) { kido_log(std::string_view("Khong khoi tao duoc ma tran WS2812")); return; }',
-    ] : []), ...(homebit?.setup() ?? []), ...startup,
-    ...(connections.length ? ["  bool _kido_previous_connection = false;"] : []),
-    ...(program.forever.length || dispatch.length ? ["  while (kido_live::persistent_enabled()) {", ...dispatch, ...forever, "    kido_delay(1);", "  }"] : []),
-    "}", "",
-  ].join("\n");
+  if (idf && !isYolobit(board)) {
+    const devices: string[] = [];
+    const initialize: string[] = [];
+    if (usesBle && !program.startup.some((node) => node.kind === "bleStart")) initialize.push("    kido_ble_start();");
+    if (usesButtons && buttons) {
+      devices.push(`  KidoButton<${buttons.a}> _kido_button_a;`, `  KidoButton<${buttons.b}> _kido_button_b;`);
+      initialize.push("    _kido_button_a.begin();", "    _kido_button_b.begin();");
+    }
+    if (usesMatrix && matrix) {
+      devices.push(`  KidoMatrix<${matrix.pin}, ${matrix.serpentine}> _kido_matrix;`);
+      initialize.push('    if (!_kido_matrix.begin()) { kido_log(std::string_view("Khong khoi tao duoc ma tran WS2812")); return false; }');
+    }
+    if (homebit) {
+      const setup = homebit.setup();
+      devices.push(...setup.devices);
+      initialize.push(...setup.initialize);
+    }
+    if (program.forever.length) addLessonStep("lap_mai", forever);
+
+    return [
+      "// Kido Code · ESP-IDF", "// Thư viện", '#include "kido_idf_program.hpp"', ...(usesClock ? ['#include "esp_timer.h"'] : []),
+      "#include <string>", ...(usesTextLength ? ["#include <string_view>"] : []), ...(usesMatrix ? ['#include "kido_matrix.hpp"'] : []),
+      ...(homebit?.used ? ['#include "kido_homebit.hpp"'] : []), "",
+      `#if !defined(CONFIG_IDF_TARGET_${idfTargets[board].toUpperCase()})`,
+      `#error Select ESP-IDF target ${idfTargets[board]} for this Blockly project`, "#endif", "",
+      "// Hàm chức năng", ...textSetup, ...matrixSetup, ...rgbSetup, ...tempoSetup,
+      "namespace {", "struct BaiHoc {",
+      ...variables.map((name) => `  double ${name} = 0;`),
+      ...(usesClock ? [`  const int64_t _kido_started = ${now};`, "  int64_t _kido_timer = _kido_started;"] : []),
+      ...(connections.length ? ["  bool _kido_previous_connection = false;"] : []), ...devices, "",
+      ...(initialize.length ? ["  bool khoi_tao_phan_cung() {", ...initialize, "    return true;", "  }", ""] : []),
+      ...(startup.length ? ["  void khi_bat_dau() {", ...startup, "  }", ""] : []),
+      ...lessonFunctions, "};", "}", "",
+      "// Chương trình chính", "void kido_run_program() {", "  [[maybe_unused]] BaiHoc bai_hoc;",
+      ...(initialize.length ? ["  if (!bai_hoc.khoi_tao_phan_cung()) return;"] : []),
+      ...(startup.length ? ["  bai_hoc.khi_bat_dau();"] : []),
+      ...(lessonSteps.length ? ["  while (kido_live::persistent_enabled()) {", ...lessonSteps, "    kido_delay(1);", "  }"] : []),
+      "}", "",
+    ].join("\n");
+  }
 
   if (cpp) return [
     preview ? "// Kido Code · Arduino" : "// Kido Code · Arduino ESP32 (core 3.x)", ...adapterNote,
-    "#include <Arduino.h>", ...(preview?.requiresAdapter ? ['#include "kido_hardware.hpp"'] : []), ...textSetup, "",
+    "#include <Arduino.h>", ...(preview?.requiresAdapter ? ['#include "kido_hardware.hpp"'] : []),
+    ...(usesTextLength ? ["#include <string_view>"] : []), ...textSetup, "",
     ...(!preview ? [
     "double lightPercent() { return analogRead(" + sensorPin + ") * 100.0 / 4095; }",
     "void pwmOutput(int pin, int frequency, int bits, uint32_t duty) {",

@@ -113,7 +113,7 @@ export function createHomebitEsp32(board: Esp32Board, peripherals: Program["esp3
     }
   }
 
-  function setup(): string[] {
+  function setup() {
     const pins = peripherals?.homebitI2c;
     if (peripherals?.matrix && claimed.has(peripherals.matrix.pin)) throw new ProgramError("GPIO của ma trận LED trùng với một thiết bị HOME:BIT.");
     if (peripherals?.buttons && (claimed.has(peripherals.buttons.a) || claimed.has(peripherals.buttons.b))) {
@@ -122,20 +122,21 @@ export function createHomebitEsp32(board: Esp32Board, peripherals: Program["esp3
     if (peripherals?.buzzer !== undefined && claimed.has(peripherals.buzzer) && claimed.get(peripherals.buzzer) !== "còi HOME:BIT") {
       throw new ProgramError("GPIO của loa ESP32 trùng với một thiết bị HOME:BIT.");
     }
-    return [
-      ...(pins && (dht || lcd) ? [
-        `  KidoHomebitI2c<${pins.sda}, ${pins.scl}, ${pins.lcdAddress}> _kido_home_bus;`,
-        `  if (!_kido_home_bus.begin(${dht}, ${lcd})) { kido_log(std::string_view("Kiem tra ket noi I2C HOME:BIT")); return; }`,
-      ] : []),
-      ...[...rgb].flatMap((pin) => [
-        `  KidoHomebitRgb<${pin}> _kido_home_rgb_${pin};`,
-        `  if (!_kido_home_rgb_${pin}.begin()) { kido_log(std::string_view("Khong khoi tao duoc RGB HOME:BIT")); return; }`,
-      ]),
-      ...(ir === undefined ? [] : [
-        `  KidoHomebitIr<${ir}> _kido_home_ir;`,
-        '  if (!_kido_home_ir.begin()) { kido_log(std::string_view("Khong khoi tao duoc hong ngoai HOME:BIT")); return; }',
-      ]),
-    ];
+    const devices: string[] = [];
+    const initialize: string[] = [];
+    if (pins && (dht || lcd)) {
+      devices.push(`  KidoHomebitI2c<${pins.sda}, ${pins.scl}, ${pins.lcdAddress}> _kido_home_bus;`);
+      initialize.push(`    if (!_kido_home_bus.begin(${dht}, ${lcd})) { kido_log(std::string_view("Kiem tra ket noi I2C HOME:BIT")); return false; }`);
+    }
+    for (const pin of rgb) {
+      devices.push(`  KidoHomebitRgb<${pin}> _kido_home_rgb_${pin};`);
+      initialize.push(`    if (!_kido_home_rgb_${pin}.begin()) { kido_log(std::string_view("Khong khoi tao duoc RGB HOME:BIT")); return false; }`);
+    }
+    if (ir !== undefined) {
+      devices.push(`  KidoHomebitIr<${ir}> _kido_home_ir;`);
+      initialize.push('    if (!_kido_home_ir.begin()) { kido_log(std::string_view("Khong khoi tao duoc hong ngoai HOME:BIT")); return false; }');
+    }
+    return { devices, initialize };
   }
   return { render, receiver, setup, get used() { return used; } };
 }

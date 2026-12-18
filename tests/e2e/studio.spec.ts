@@ -545,7 +545,8 @@ test("xuất mẫu LED thành chương trình khởi động ESP-IDF", async ({ 
   const code = Buffer.concat(chunks).toString("utf8");
   expect(code).toContain("void kido_run_program()");
   expect(code).toContain("kido_mode<2, GPIO_MODE_OUTPUT>();");
-  expect(code).toMatch(/while \(kido_live::persistent_enabled\(\)\) \{\s+kido_write<2>\(true\);\s+kido_delay\(500\.0\);\s+kido_write<2>\(false\);/);
+  expect(code).toMatch(/void lap_mai\(\) \{\s+kido_write<2>\(true\);\s+kido_delay\(500\.0\);\s+kido_write<2>\(false\);/);
+  expect(code).toMatch(/bai_hoc\.khi_bat_dau\(\);\s+while \(kido_live::persistent_enabled\(\)\) \{\s+bai_hoc\.lap_mai\(\);/);
   await expect(page.getByText(/Đã xuất mã nguồn cho ESP-IDF/)).toBeVisible();
   const compiler = page.getByRole("combobox", { name: "Trình biên dịch" });
   await expect(compiler).toHaveValue("esp-idf");
