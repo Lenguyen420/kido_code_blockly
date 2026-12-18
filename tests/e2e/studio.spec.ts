@@ -125,6 +125,69 @@ test("khối Blockly có âm thanh khi kéo thả và thanh cuộn nhóm biến 
   await expect(page.locator(".blocklyMainWorkspaceScrollbar.blocklyScrollbarVertical")).toBeVisible();
   await category.click();
   await expect(scrollbar).toBeVisible();
+
+  const language = page.getByLabel("Ngôn ngữ");
+  const code = page.locator(".monaco-editor .view-lines");
+  for (const [mode, call] of [
+    ["cpp", "kido::digitalRead(2)"],
+    ["python", "kido.digitalRead(2)"],
+    ["javascript", "studio.hardware.digitalRead(2)"],
+  ]) {
+    await language.selectOption(mode);
+    await code.click({ position: { x: 75, y: 7 } });
+    await page.keyboard.press("Control+End");
+    await expect(code).toContainText(call);
+  }
+  await language.selectOption("blocks");
+  await expect(placedBlock).toBeVisible();
+});
+
+test("Yolo:Bit cho phép đổi giữa Python, C++ và JavaScript", async ({ page }) => {
+  await page.goto("/boards");
+  const board = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Yolo:Bit", exact: true }) });
+  await board.getByRole("button", { name: "Tạo dự án với bo mạch này" }).click();
+  await board.getByLabel("Tên dự án").fill("Đổi ngôn ngữ Yolo:Bit");
+  await board.getByRole("button", { name: "Tạo và mở trình lập trình" }).click();
+  await expect(page.locator(".blocklySvg")).toBeVisible();
+
+  const language = page.getByLabel("Ngôn ngữ");
+  const code = page.locator(".monaco-editor .view-lines");
+  for (const [mode, text] of [
+    ["python", "import time"],
+    ["cpp", "#include <Arduino.h>"],
+    ["javascript", "export async function run(studio)"],
+  ]) {
+    await language.selectOption(mode);
+    await expect(code).toContainText(text);
+  }
+  await language.selectOption("blocks");
+  await expect(page.locator(".blocklySvg")).toBeVisible();
+});
+
+test("chuyển mã Arduino C++ đã sửa thành khối rồi lưu dự án", async ({ page }) => {
+  await page.goto("/templates");
+  await page.getByRole("article").filter({ hasText: "Đèn LED nhấp nháy" }).getByRole("button", { name: "Dùng mẫu" }).click();
+  await page.getByLabel("Ngôn ngữ").selectOption("cpp");
+  const code = page.locator(".monaco-editor .view-lines");
+  const importBlocks = page.getByRole("button", { name: "Tạo khối từ C++" });
+
+  await code.click({ position: { x: 80, y: 9 } });
+  await page.keyboard.press("Control+a");
+  await page.keyboard.insertText("void setup() { unsupported(); }");
+  await importBlocks.click();
+  await expect(page.getByRole("alert").filter({ hasText: "unsupported" })).toBeVisible();
+
+  await code.click({ position: { x: 80, y: 9 } });
+  await page.keyboard.press("Control+a");
+  await page.keyboard.insertText('void setup() { pinMode(2, OUTPUT); }\nvoid loop() { digitalWrite(2, HIGH); delay(321); }');
+  page.once("dialog", (dialog) => dialog.accept());
+  await importBlocks.click();
+  await expect(page.getByText("Đã tạo khối từ mã C++.")).toBeVisible();
+  const delayBlock = page.locator(".blocklySvg").getByText("321", { exact: true });
+  await expect(delayBlock).toBeVisible();
+  await expect(page.getByText(/Đã lưu$/)).toBeVisible({ timeout: 20_000 });
+  await page.reload();
+  await expect(delayBlock).toBeVisible();
 });
 
 test("điều khiển IoT nhận ACK và chia sẻ dữ liệu sau tải lại", async ({ page }) => {

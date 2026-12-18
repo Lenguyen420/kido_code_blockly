@@ -6,6 +6,8 @@ import { kidoBleProgram } from "@/core/connection/ble-protocol";
 import { matrixImages } from "@/core/ir/peripherals";
 import { matrixFont, matrixText } from "@/core/ir/matrix-font";
 import { createHomebitEsp32 } from "@/core/extensions/homebit-v3/esp32";
+import type { DetachedBlock } from "@/core/blockly/translate";
+import { previewHardwareExpression, previewHardwareStatement } from "./preview-hardware";
 
 const variables = ["v1", "v2", "v3", "v4", "v5"];
 export const textLanguageLabels = { javascript: "JavaScript", python: "Python", cpp: "C++" };
@@ -24,9 +26,17 @@ export function generateCode(program: Program, language: TextLanguage, board: Bo
   return emitCode(program, language, board, execution);
 }
 
-function emitCode(program: Program, language: TextLanguage, board: BoardId, execution: "file" | "usb" | "esp-idf") {
+export function generateCodePreview(program: Program, language: TextLanguage, board: BoardId, detached: DetachedBlock[], nativeSource?: string) {
+  if (nativeSource !== undefined && !detached.length) return { source: nativeSource, requiresAdapter: false };
+  const preview = { detached, nativeSource, requiresAdapter: false };
+  const source = emitCode(nativeSource === undefined ? program : { version: 1, startup: [], forever: [] }, language, board, "file", preview);
+  return { source, requiresAdapter: preview.requiresAdapter };
+}
+
+function emitCode(program: Program, language: TextLanguage, board: BoardId, execution: "file" | "usb" | "esp-idf",
+  preview?: { detached: DetachedBlock[]; nativeSource?: string; requiresAdapter: boolean }) {
   const roverEvent = program.events?.find((event) => !event.kit);
-  if (roverEvent) throw new ProgramError("Khối hồng ngoại Rover cần dự án Yolo:Bit Rover.", roverEvent.blockId);
+  if (!preview && roverEvent) throw new ProgramError("Khối hồng ngoại Rover cần dự án Yolo:Bit Rover.", roverEvent.blockId);
   const python = language === "python";
   const usb = python && execution === "usb";
   const cpp = language === "cpp";
@@ -55,6 +65,12 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
   const bool = (value: boolean) => python ? value ? "True" : "False" : String(value);
   const pinFunction = usb ? "_kido_pin" : "Pin";
   const logFunction = usb ? "_kido_log" : "print";
+  const hardwareCall = (method: string, ...args: (number | string)[]) => {
+    if (preview) preview.requiresAdapter = true;
+    const namespace = python ? "kido." : cpp ? "kido::" : "studio.hardware.";
+    return `${namespace}${method}(${args.join(", ")})`;
+  };
+  const condition = (value: string) => python ? `if ${value}:` : `if (${value}) {`;
   const unsupported = (node: { blockId?: string }): never => {
     throw new ProgramError("Khối này chưa hỗ trợ khi nạp chương trình ESP-IDF.", node.blockId);
   };
@@ -76,6 +92,10 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
   };
   function expression(node: Expr, received?: string): string {
     const render = (value: Expr) => expression(value, received);
+    if (preview) {
+      const hardware = previewHardwareExpression(node, hardwareCall, render);
+      if (hardware !== undefined) return hardware;
+    }
     switch (node.kind) {
       case "kitExpression":
         if (!homebit) throw new ProgramError("Trên ESP32, khối HOME:BIT cần nạp bằng ESP-IDF hoặc PlatformIO.", node.blockId);
@@ -191,6 +211,19 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
     const result: string[] = [];
     for (const node of nodes) {
       const emit = (line: string) => result.push(indent + line);
+      if (preview) {
+        const hardware = previewHardwareStatement(node, hardwareCall, (arg) => expression(arg, received));
+        if (hardware !== undefined) {
+          emit(hardware + end);
+          continue;
+        }
+        if (node.kind === "bleReceive") {
+          emit(condition(hardwareCall("bleReceive")));
+          result.push(...lines(node.body, depth + 1));
+          if (!python) emit("}");
+          continue;
+        }
+      }
       const val = "value" in node ? expression(node.value, received) : "";
       switch (node.kind) {
         case "kitStatement":
@@ -412,10 +445,35 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
   }
 
   const startup = lines(program.startup, python && !usb ? 0 : 1);
-  const forever = lines(program.forever, python && !usb ? 1 : cpp && !idf ? 1 : 2);
+  const loopDepth = python && !usb || cpp && !idf ? 1 : 2;
+  const forever = lines(program.forever, loopDepth);
   const deviceHandlers = program.deviceEvents ?? [];
   const dispatch: string[] = [];
-  if (program.events?.length) {
+  if (preview) {
+    const setup = [];
+    if (buttons) setup.push(hardwareCall("configureButtons", buttons.a, buttons.b));
+    if (buzzer !== undefined) setup.push(hardwareCall("configureBuzzer", buzzer));
+    if (matrix) setup.push(hardwareCall("configureMatrix", matrix.pin, bool(matrix.serpentine)));
+    const i2c = program.esp32Peripherals?.homebitI2c;
+    if (i2c) setup.push(hardwareCall("configureHomebit", i2c.sda, i2c.scl, i2c.lcdAddress));
+    startup.unshift(...setup.map((line) => (python ? "" : "  ") + line + end));
+    const handlers = new Map<string, string[]>();
+    for (const event of deviceHandlers) {
+      const check = hardwareCall("pollEvent", JSON.stringify(event.trigger));
+      handlers.set(check, [...handlers.get(check) ?? [], ...lines(event.body, loopDepth + 1)]);
+    }
+    for (const event of program.events ?? []) {
+      const source = event.kit ? JSON.stringify(event.kit.fields.PIN) : '"rover"';
+      const check = hardwareCall("pollInfrared", source);
+      const assign = `${"  ".repeat(loopDepth + 1)}${event.variable} = ${hardwareCall("infraredCode", source)}${end}`;
+      handlers.set(check, [...handlers.get(check) ?? [], assign, ...lines(event.body, loopDepth + 1)]);
+    }
+    for (const [check, actions] of handlers) {
+      const indent = "  ".repeat(loopDepth);
+      dispatch.push(indent + condition(check), ...actions);
+      if (!python) dispatch.push(indent + "}");
+    }
+  } else if (program.events?.length) {
     for (const event of program.events) {
       if (!homebit || event.kit?.type !== "kido_homebit_ir_event") {
         throw new ProgramError("Sự kiện HOME:BIT trên ESP32 cần nạp bằng ESP-IDF hoặc PlatformIO.", event.blockId);
@@ -431,7 +489,7 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
   const connections: string[] = [];
   const messages: string[] = [];
   const buttonHandlers = { a: [] as string[], b: [] as string[] };
-  for (const event of deviceHandlers) {
+  for (const event of preview ? [] : deviceHandlers) {
     if (event.trigger === "buttonA" || event.trigger === "buttonB") {
       requireButtons(event);
       buttonHandlers[event.trigger === "buttonA" ? "a" : "b"].push(...lines(event.body, 3));
@@ -464,6 +522,21 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
     dispatch.push("    if (KidoBleMessage _kido_message{}; kido_ble_receive(_kido_message)) {",
       "      const auto _kido_packet = kido_ble_value(_kido_message.text());", ...messages, "    }");
   }
+  const comment = python ? "#" : "//";
+  const requiresAdapter = preview?.requiresAdapter;
+  const detachedCode = preview?.detached.length ? [
+    "", `${comment} Khối chưa gắn vào chương trình`,
+    ...preview.detached.flatMap((block) => {
+      const snippet = "statements" in block ? lines(block.statements, 0)
+        : ["expression" in block ? expression(block.expression)
+          : `${cpp ? "{" : "["}${block.list.map((item) => expression(item)).join(", ")}${cpp ? "}" : "]"}`];
+      return snippet.map((line) => `${comment} ${line}`);
+    }),
+  ] : [];
+  if (preview) preview.requiresAdapter = requiresAdapter ?? false;
+  if (preview?.nativeSource !== undefined) return [preview.nativeSource.trimEnd(), ...detachedCode, ""].join("\n");
+  const adapterNote = requiresAdapter ? [`${comment} Cần triển khai API phần cứng Kido cho thiết bị của bạn.`] : [];
+  const hasLoop = program.forever.length > 0 || dispatch.length > 0;
   const clockSetup = !usesClock ? [] : python
     ? ["from time import ticks_ms, ticks_diff", "_kido_started = _kido_timer = ticks_ms()"]
     : cpp ? [`  [[maybe_unused]] const auto _kido_started = ${now};`, "  [[maybe_unused]] auto _kido_timer = _kido_started;"]
@@ -494,17 +567,21 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
   ] : [];
 
   if (python) return [
-    "# Kido Code · MicroPython ESP32", "from machine import ADC, PWM, Pin", "from time import sleep_ms", ...(usesRounding ? ["import math as _kido_math"] : []), "",
+    preview ? "# Kido Code · MicroPython" : "# Kido Code · MicroPython ESP32", ...adapterNote,
+    ...(!preview ? ["from machine import ADC, PWM, Pin"] : preview.requiresAdapter ? ["import kido_hardware as kido"] : []),
+    "from time import sleep_ms", ...(usesRounding ? ["import math as _kido_math"] : []), "",
+    ...(!preview ? [
     "def light_percent():", "  return ADC(Pin(" + sensorPin + ")).read_u16() * 100 / 65535", "",
     "_pwm = {}", "def pwm_output(pin, frequency):", "  if pin not in _pwm:", "    _pwm[pin] = PWM(Pin(pin))",
     "  channel = _pwm[pin]", "  if channel.freq() != frequency:", "    channel.freq(frequency)", "  return channel", "",
     "def write_pwm(pin, value):", "  pwm_output(pin, 1000).duty_u16(int(max(0, min(100, value)) * 65535 / 100))", "",
     "def write_servo(pin, value):", "  pwm_output(pin, 50).duty_u16(int((0.5 + max(0, min(180, value)) / 90) * 65535 / 20))", "",
+    ] : []),
     ...variables.map((name) => name + " = 0"), ...clockSetup, ...rgbSetup, ...tempoSetup, "",
     ...(usb ? [...usbPythonSetup, "try:", ...startup,
       ...(program.forever.length ? ["  while _kido_remaining() > 0:", ...forever, "    _kido_wait(1)"] : []),
       "finally:", "  _kido_cleanup()"] : [...startup, "",
-      ...(program.forever.length ? ["while True:", ...forever, "  sleep_ms(1)"] : [])]), "",
+      ...(hasLoop ? ["while True:", ...dispatch, ...forever, "  sleep_ms(1)"] : [])]), ...detachedCode, "",
   ].join("\n");
 
   if (idf && !isYolobit(board)) return [
@@ -530,7 +607,9 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
   ].join("\n");
 
   if (cpp) return [
-    "// Kido Code · Arduino ESP32 (core 3.x)", "#include <Arduino.h>", ...textSetup, "",
+    preview ? "// Kido Code · Arduino" : "// Kido Code · Arduino ESP32 (core 3.x)", ...adapterNote,
+    "#include <Arduino.h>", ...(preview?.requiresAdapter ? ['#include "kido_hardware.hpp"'] : []), ...textSetup, "",
+    ...(!preview ? [
     "double lightPercent() { return analogRead(" + sensorPin + ") * 100.0 / 4095; }",
     "void pwmOutput(int pin, int frequency, int bits, uint32_t duty) {",
     "  static int frequencies[49] = {};", "  if (frequencies[pin] != frequency) {",
@@ -538,17 +617,18 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
     "    frequencies[pin] = frequency;", "  }", "  ledcWrite(pin, duty);", "}",
     "void pwm(int pin, double value) { pwmOutput(pin, 1000, 8, constrain(value, 0.0, 100.0) * 255 / 100); }",
     "void servo(int pin, double value) { pwmOutput(pin, 50, 14, (0.5 + constrain(value, 0.0, 180.0) / 90) * 16383 / 20); }", "",
+    ] : []),
     ...variables.map((name) => "double " + name + " = 0;"), ...rgbSetup, ...tempoSetup, "",
     ...(usesClock ? ["unsigned long _kido_started, _kido_timer;"] : []),
     "void setup() {", "  Serial.begin(115200);", ...(usesClock ? ["  _kido_started = _kido_timer = millis();"] : []), ...startup, "}", "",
-    "void loop() {", ...forever, "  delay(1);", "}", "",
+    "void loop() {", ...dispatch, ...forever, "  delay(1);", "}", ...detachedCode, "",
   ].join("\n");
 
   return [
-    "// Kido Code · JavaScript (API studio)", "export async function run(studio) {",
+    "// Kido Code · JavaScript (API studio)", ...adapterNote, "export async function run(studio) {",
     ...variables.map((name) => "  let " + name + " = 0;"), ...clockSetup, ...rgbSetup, ...tempoSetup, ...startup,
-    ...(program.forever.length ? ["  while (studio.running()) {", ...forever, "    await studio.delay(1);", "  }"] : []),
-    "}", "",
+    ...(hasLoop ? ["  while (studio.running()) {", ...dispatch, ...forever, "    await studio.delay(1);", "  }"] : []),
+    "}", ...detachedCode, "",
   ].join("\n");
 }
 

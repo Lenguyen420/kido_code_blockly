@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include "driver/ledc.h"
 #include "esp_adc/adc_oneshot.h"
+#include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -19,7 +20,8 @@ constexpr int64_t lease_us = 2'500'000;
 using Response = std::array<uint8_t, response_size>;
 enum Status : uint8_t { ok, invalid, busy, expired, invalid_pin, hardware_error };
 enum PinMode : uint8_t { unused, digital_input, digital_output, pulse_output, analog_input };
-struct Pin { PinMode mode{}; int channel = -1; int timer = -1; };
+struct Pin { PinMode mode{}; int channel = -1; int timer = -1; bool output_level = false; };
+constexpr const char* live_tag = "kido_live";
 
 std::array<Pin, GPIO_NUM_MAX> pins{};
 std::array<bool, LEDC_CHANNEL_MAX> channels{};
@@ -57,9 +59,15 @@ esp_err_t digital(int pin, PinMode mode, int value = 0) {
         if (reset_status != ESP_OK) return reset_status;
         gpio_pullup_dis(gpio);
     }
-    if (mode == digital_output) gpio_set_level(gpio, value);
-    const auto result = gpio_set_direction(gpio, mode == digital_input ? GPIO_MODE_INPUT : GPIO_MODE_INPUT_OUTPUT);
-    if (result == ESP_OK) pins[pin].mode = mode;
+    if (mode == digital_output) {
+        const auto status = gpio_set_level(gpio, value);
+        if (status != ESP_OK) return status;
+    }
+    const auto result = gpio_set_direction(gpio, mode == digital_input ? GPIO_MODE_INPUT : GPIO_MODE_OUTPUT);
+    if (result == ESP_OK) {
+        pins[pin].mode = mode;
+        pins[pin].output_level = mode == digital_output && value != 0;
+    }
     return result;
 }
 
@@ -157,8 +165,13 @@ Status execute_io(Operation operation, int pin, int value, int reverse, int& res
             status = pins[pin].mode == digital_input ? ESP_ERR_INVALID_STATE : digital(pin, digital_output, value != 0);
             break;
         case read:
-            if (pins[pin].mode == unused || pins[pin].mode == analog_input) status = digital(pin, digital_input);
-            result = gpio_get_level(static_cast<gpio_num_t>(pin));
+            if (pins[pin].mode == digital_output) {
+                // gpio_get_level reads the input buffer, not the OUTPUT latch.
+                result = pins[pin].output_level;
+            } else {
+                if (pins[pin].mode == unused || pins[pin].mode == analog_input) status = digital(pin, digital_input);
+                if (status == ESP_OK) result = gpio_get_level(static_cast<gpio_num_t>(pin));
+            }
             break;
         case adc: status = analog(pin, result); break;
         case pwm: case servo:
@@ -185,10 +198,18 @@ void initialize() { mutex = xSemaphoreCreateMutexStatic(&mutex_state); }
 
 bool persistent_enabled() { return boot_program_enabled.load(); }
 
+void stop_persistent(const char* reason) {
+    if (boot_program_enabled.exchange(false)) ESP_LOGI(live_tag, "Standalone Blockly stopped: %s", reason);
+}
+
 int persistent_io(Operation operation, int pin, int value, int reverse) {
     const Guard guard;
     int result = 0;
-    if (persistent_enabled()) execute_io(operation, pin, value, reverse, result);
+    if (persistent_enabled()) {
+        const auto status = execute_io(operation, pin, value, reverse, result);
+        if (status != ok) ESP_LOGW(live_tag, "Standalone GPIO %d operation %u failed: %u", pin, operation, status);
+        else if (operation == output || operation == write) ESP_LOGD(live_tag, "GPIO %d OUTPUT=%d", pin, pins[pin].output_level);
+    }
     return result;
 }
 
@@ -227,14 +248,14 @@ Response command(uint32_t source, const uint8_t* request) {
     if (operation == begin) {
         if (!requested) return {invalid};
         if (!token) {
-            boot_program_enabled.store(false);
+            stop_persistent("live session");
             safe_outputs();
             owner = source;
             token = requested;
         }
     } else if (operation == stop || operation == reset) {
         if (token || requested == 0) {
-            boot_program_enabled.store(false);
+            stop_persistent(operation == stop ? "stop command" : "reset command");
             safe_outputs();
         }
         return {ok};

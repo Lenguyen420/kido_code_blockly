@@ -349,8 +349,9 @@ void check_host(int result) {
 
 #ifdef KIDO_HAS_PROGRAM
 void program_task(void*) {
-    ESP_LOGI(tag, "Starting Blockly program");
+    ESP_LOGI(tag, "Starting standalone Blockly program, enabled=%d", kido_live::persistent_enabled());
     kido_run_program();
+    ESP_LOGI(tag, "Standalone Blockly program exited, enabled=%d", kido_live::persistent_enabled());
     vTaskDelete(nullptr);
 }
 #endif

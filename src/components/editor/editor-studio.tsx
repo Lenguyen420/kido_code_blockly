@@ -27,7 +27,7 @@ import { editorReturnHref } from "@/core/navigation/routes";
 import { useLocalQuery } from "@/hooks/use-local-query";
 import { useEsp32Compiler } from "@/hooks/use-esp32-compiler";
 import { useSimulator } from "@/hooks/use-simulator";
-import { exportWorkspaceFirmwareSource, generateWorkspaceCode, workspaceToProgram } from "@/services/generator/code-generator.service";
+import { exportWorkspaceFirmwareSource, generateWorkspaceCode, generateWorkspaceFromCpp, getWorkspaceCodePreview, workspaceToProgram } from "@/services/generator/code-generator.service";
 import { exportProject, projectRepository, updateProject } from "@/services/project-repository";
 import { downloadText, safeName } from "@/utils/download";
 import { SimulationControls } from "@/components/simulator/simulator-panel";
@@ -69,6 +69,8 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
   const mounted = useRef(true);
   const [saveStatus, setSaveStatus] = useState("Đã lưu");
   const [message, setMessage] = useState("");
+  const [cppImportError, setCppImportError] = useState("");
+  const [workspaceVersion, setWorkspaceVersion] = useState(0);
   const [bleText, setBleText] = useState("");
   const [collapsed, setCollapsed] = useState(false);
   const [logWidth, setLogWidth] = useState(350);
@@ -116,18 +118,25 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
   const liveRuntime = useEsp32Live(project.boardId, appendLog);
   const installedExtensions = useStudioPreferences((state) => state.extensions);
   const hasDrivers = roverBoard && yolobitKits.some(({ entry }) => extensionInstalled(entry.id, installedExtensions));
-  const language = roverBoard && project.language !== "blocks" ? "python" : project.language;
+  const { language } = project;
+  const readOnlyCode = roverBoard && language !== "cpp";
+  const draft = language === "blocks" || readOnlyCode ? undefined : project.editedCode[language];
+  const code = useMemo<{ source: string; requiresAdapter?: boolean; error?: string }>(() => {
+    if (language === "blocks") return { source: "" };
+    if (draft !== undefined) return { source: draft };
+    try { return getWorkspaceCodePreview(project.workspace, language, project.boardId); }
+    catch (error) { return { source: "", error: error instanceof Error ? error.message : "Không thể tạo mã." }; }
+  }, [draft, language, project.boardId, project.workspace]);
   const roverPreview = useMemo(() => {
-    if (!roverBoard) return;
+    if (!roverBoard || !usbConnected) return;
     try {
-      const plan = generateYolobitProgram(project.workspace, { legacyRover: project.boardId === "yolobit-rover", persistent: true });
-      return { source: plan.source };
+      generateYolobitProgram(project.workspace, { legacyRover: project.boardId === "yolobit-rover", persistent: true });
     }
     catch (error) {
-      return { source: "", error: error instanceof Error ? error.message : "Không thể tạo mã Rover.",
+      return { error: error instanceof Error ? error.message : "Không thể tạo mã Rover.",
         blockId: error instanceof ProgramError ? error.blockId : undefined };
     }
-  }, [project.workspace, project.boardId, roverBoard]);
+  }, [project.workspace, project.boardId, roverBoard, usbConnected]);
   const { text: connectionFeedback, error: connectionError } = device.feedback;
   useEffect(() => {
     if (device.status === "connected") log(`Đã mở kết nối ${device.transport === "bluetooth" ? "Bluetooth" : "USB"}.`, "Success");
@@ -151,25 +160,51 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
     });
   }, [initial.id]);
   const onBlocks = useCallback((workspace: JsonObject) => persist({ workspace }), [persist]);
-  function codeFor(mode: TextLanguage) {
-    if (roverPreview) return roverPreview.source;
-    if (project.editedCode[mode] !== undefined) return project.editedCode[mode];
-    if (project.generatedCode[mode] !== undefined) return project.generatedCode[mode];
-    try { return generateWorkspaceCode(project.workspace, mode, project.boardId); }
-    catch { return ""; }
-  }
+  const currentWorkspace = () => workspaceSnapshot.current?.() ?? latest.current.workspace;
   function regenerate(mode: TextLanguage) {
-    if (!window.confirm(project.editedCode[mode] !== undefined ? "Thay bản nháp bằng mã mới từ khối lệnh?" : "Tạo lại mã từ khối lệnh hiện tại?")) return;
+    if (draft !== undefined && !window.confirm("Thay bản nháp bằng mã mới từ khối lệnh?")) return;
     try {
-      const code = generateWorkspaceCode(latest.current.workspace, mode, project.boardId);
+      const workspace = currentWorkspace();
+      const source = generateWorkspaceCode(workspace, mode, project.boardId);
       const editedCode = { ...latest.current.editedCode };
       delete editedCode[mode];
-      persist({ generatedCode: { ...latest.current.generatedCode, [mode]: code }, editedCode });
+      persist({ workspace, generatedCode: { ...latest.current.generatedCode, [mode]: source }, editedCode });
       setMessage("Đã tạo mã từ khối lệnh.");
     } catch (error) { setMessage(error instanceof Error ? error.message : "Không thể tạo mã."); }
   }
 
-  const currentWorkspace = () => workspaceSnapshot.current?.() ?? latest.current.workspace;
+  function regenerateBlocks() {
+    setMessage("");
+    setCppImportError("");
+    const { editedCode, boardId } = latest.current;
+    const source = editedCode.cpp;
+    if (source === undefined) {
+      persist({ language: "blocks" });
+      return;
+    }
+    const previousWorkspace = currentWorkspace();
+    try {
+      const generated = getWorkspaceCodePreview(previousWorkspace, "cpp", boardId);
+      if (source === generated.source) {
+        persist({ language: "blocks" });
+        return;
+      }
+    } catch {
+      // An incomplete existing workspace can still be replaced by a valid C++ sketch.
+    }
+    try {
+      const workspace = generateWorkspaceFromCpp(source, boardId);
+      const previousBlocks = (previousWorkspace.blocks as JsonObject | undefined)?.blocks;
+      if (Array.isArray(previousBlocks) && previousBlocks.length &&
+          !window.confirm("Thay các khối hiện tại bằng khối tạo từ mã C++? Bản nháp C++ vẫn được giữ.")) return;
+      persist({ workspace, language: "blocks" });
+      setWorkspaceVersion((version) => version + 1);
+      setMessage("Đã tạo khối từ mã C++.");
+    } catch (error) {
+      setCppImportError(error instanceof Error ? error.message : "Không thể tạo khối từ mã C++.");
+    }
+  }
+
   const blockProgram = () => workspaceToProgram(currentWorkspace());
 
   function exportSource() {
@@ -183,8 +218,13 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
   }
 
   const languageSelect = (
-    <select aria-label="Ngôn ngữ" className={fieldClass} value={language} onChange={(event) => { setMessage(""); persist({ language: event.target.value as Language }); }}>
-      {(roverBoard ? ["blocks", "python"] as const : ["blocks", ...textLanguages] as const).map((mode) => <option key={mode} value={mode}>{languageLabels[mode]}</option>)}
+    <select aria-label="Ngôn ngữ" className={fieldClass} value={language} onChange={(event) => {
+      const nextLanguage = event.target.value as Language;
+      setMessage("");
+      setCppImportError("");
+      persist(language === "blocks" ? { language: nextLanguage, workspace: currentWorkspace() } : { language: nextLanguage });
+    }}>
+      {(["blocks", ...textLanguages] as const).map((mode) => <option key={mode} value={mode}>{languageLabels[mode]}</option>)}
     </select>
   );
 
@@ -258,7 +298,7 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
     void esp32.connect();
   }
 
-  const hardwareError = usbConnected || language === "python" ? roverPreview?.error : undefined;
+  const hardwareError = roverPreview?.error;
   const usbUnverified = usbConnected && ["idle", "checking", "blocked"].includes(usb.phase);
   const bleChecking = roverBluetooth && ["idle", "checking"].includes(device.roverPhase);
   const bleBlocked = roverBluetooth && device.roverPhase === "blocked";
@@ -397,19 +437,26 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
       <div className="order-first flex min-h-0 min-w-0 flex-col lg:order-none">
         {language !== "blocks" && <div className="flex flex-wrap items-center gap-2 border-b border-border p-2">
           {languageSelect}
-          {!roverBoard && <Button variant="outline" onClick={() => regenerate(language)}>Tạo lại từ khối</Button>}
-          <Button variant="ghost" onClick={() => void navigator.clipboard.writeText(codeFor(language)).then(
+          {!readOnlyCode && <Button variant="outline" onClick={() => regenerate(language)}>Tạo lại từ khối</Button>}
+          {language === "cpp" && <Button variant="outline" disabled={!code.source.trim()} onClick={regenerateBlocks}>Tạo khối từ C++</Button>}
+          <Button variant="ghost" disabled={!!code.error} onClick={() => void navigator.clipboard.writeText(code.source).then(
             () => setMessage("Đã sao chép mã."), () => setMessage("Không thể truy cập bảng tạm."))}>Sao chép mã</Button>
-          <Button variant="ghost" onClick={() => downloadText(safeName(project.name) + "." + textExtensions[language], codeFor(language), "text/plain")}><Download /> Xuất mã</Button>
+          <Button variant="ghost" disabled={!!code.error} onClick={() => downloadText(safeName(project.name) + "." + textExtensions[language], code.source, "text/plain")}><Download /> Xuất mã</Button>
         </div>}
         {language !== "blocks" && <div className="space-y-1 px-3 py-2 text-xs text-muted-foreground">
-                    {roverBoard ? <p>Mã MicroPython từ Blockly · Chỉ đọc</p> :
-            <p>{project.editedCode[language] !== undefined ? "Bản nháp chỉnh sửa" : "Mã tạo từ Blockly"} · Mô phỏng chạy chương trình khối.</p>}
+          <p>{draft !== undefined ? "Bản nháp chỉnh sửa" : "Mã tạo từ Blockly"}
+            {readOnlyCode ? " · Chỉ đọc" : " · Mô phỏng chạy chương trình khối."}</p>
+          {language === "cpp" && <p>Tạo khối từ mã Arduino có setup, loop, GPIO, delay, điều kiện và vòng lặp cơ bản.</p>}
+          {code.requiresAdapter && <p>Bản xem trước cần triển khai API phần cứng Kido để chạy trên thiết bị.</p>}
+          {code.error && <Feedback error message={code.error} />}
+          {language === "cpp" && <Feedback error message={cppImportError} />}
           <Feedback message={message} />
         </div>}
         {hardwareError && <Feedback error message={hardwareError} />}
-        <div className={language === "blocks" ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}><BlocksWorkspace initial={initial.workspace} onChange={onBlocks} board={project.boardId} snapshotRef={workspaceSnapshot} blockError={usbConnected ? roverPreview?.blockId : liveConnected ? liveRuntime.blockError : simulation.blockError} tools={language === "blocks" ? languageSelect : null}/></div>
-        {language !== "blocks" && <MonacoSurface key={language} language={language} value={codeFor(language)} readOnly={roverBoard} onChange={(value) => {
+        {language === "blocks" && message && <div className="px-3 py-2"><Feedback message={message} /></div>}
+        <div className={language === "blocks" ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}><BlocksWorkspace key={workspaceVersion} initial={project.workspace} onChange={onBlocks} board={project.boardId} snapshotRef={workspaceSnapshot} blockError={usbConnected ? roverPreview?.blockId : liveConnected ? liveRuntime.blockError : simulation.blockError} tools={language === "blocks" ? languageSelect : null}/></div>
+        {language !== "blocks" && <MonacoSurface key={language} language={language} value={code.source} readOnly={readOnlyCode || (language !== "cpp" && !!code.error)} onChange={(value) => {
+          if (language === "cpp") setCppImportError("");
           persist({ editedCode: { ...latest.current.editedCode, [language]: value } });
         }}/>}
       </div>

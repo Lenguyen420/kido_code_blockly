@@ -1,10 +1,9 @@
 #pragma once
 
 #include <array>
-#include <atomic>
 #include <cstdio>
 #include "driver/i2c_master.h"
-#include "driver/rmt_rx.h"
+#include "kido_ir_receiver.hpp"
 #include "kido_rgb_strip.hpp"
 
 template<int Pin>
@@ -149,71 +148,9 @@ public:
 template<int Pin>
 class KidoHomebitIr {
     static_assert(kido_available_pin(Pin) && GPIO_IS_VALID_GPIO(Pin), "Choose a valid input GPIO for HOME:BIT infrared");
-    std::array<rmt_symbol_word_t, 48> symbols{};
-    std::atomic<size_t> received{0};
-    rmt_channel_handle_t channel = nullptr;
-    bool enabled = false;
-    int code = -1;
-    int previousCode = -1;
-    int64_t previousAt = 0;
-
-    static bool complete(rmt_channel_handle_t, const rmt_rx_done_event_data_t* result, void* data) {
-        static_cast<KidoHomebitIr*>(data)->received.store(result->num_symbols + 1);
-        return false;
-    }
-
-    bool arm() {
-        rmt_receive_config_t capture{};
-        capture.signal_range_min_ns = 100000;
-        capture.signal_range_max_ns = 12000000;
-        return rmt_receive(channel, symbols.data(), sizeof(symbols), &capture) == ESP_OK;
-    }
-
-    void poll() {
-        const auto completion = received.exchange(0);
-        if (!completion) return;
-        const auto size = completion - 1;
-        const auto start = symbols[0];
-        if (size && !start.level0 && start.level1 && start.duration0 >= 8000 && start.duration0 <= 10000) {
-            if (size >= 33 && start.duration1 >= 3500 && start.duration1 <= 5500) {
-                uint32_t frame = 0;
-                bool valid = true;
-                for (unsigned bit = 0; bit < 32; ++bit) {
-                    const auto pulse = symbols[bit + 1];
-                    if (pulse.level0 || !pulse.level1 || pulse.duration0 < 300 || pulse.duration0 > 850 ||
-                        pulse.duration1 < 300 || pulse.duration1 > 2200) { valid = false; break; }
-                    if (pulse.duration1 > 1100) frame |= uint32_t(1) << bit;
-                }
-                const auto command = (frame >> 16) & 0xff;
-                if (valid && (command ^ (frame >> 24)) == 0xff) {
-                    code = previousCode = command;
-                    previousAt = esp_timer_get_time();
-                }
-            } else if (start.duration1 >= 1800 && start.duration1 <= 2800 && esp_timer_get_time() - previousAt < 200000) {
-                code = previousCode;
-                previousAt = esp_timer_get_time();
-            }
-        }
-        arm();
-    }
-
+    KidoIrReceiver receiver;
 public:
-    ~KidoHomebitIr() {
-        if (enabled) rmt_disable(channel);
-        if (channel) rmt_del_channel(channel);
-    }
-    bool begin() {
-        rmt_rx_channel_config_t config{};
-        config.gpio_num = static_cast<gpio_num_t>(Pin);
-        config.clk_src = RMT_CLK_SRC_DEFAULT;
-        config.resolution_hz = 1000000;
-        config.mem_block_symbols = SOC_RMT_MEM_WORDS_PER_CHANNEL;
-        if (rmt_new_rx_channel(&config, &channel) != ESP_OK) return false;
-        rmt_rx_event_callbacks_t callbacks{};
-        callbacks.on_recv_done = complete;
-        enabled = rmt_rx_register_event_callbacks(channel, &callbacks, this) == ESP_OK && rmt_enable(channel) == ESP_OK;
-        return enabled && arm();
-    }
-    int get() { poll(); return code; }
-    void clear() { code = -1; }
+    bool begin() { return receiver.begin(static_cast<gpio_num_t>(Pin)); }
+    int get() { return receiver.get(); }
+    void clear() { receiver.clear(); }
 };

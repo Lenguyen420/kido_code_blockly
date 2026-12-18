@@ -266,6 +266,39 @@ it("installs HOME:BIT once and generates native code with each ESP32 board's GPI
   }
 });
 
+it("routes each NEC A/B/C command to the DevKit GPIO25 output in the standalone program", () => {
+  const input = (block: JsonObject) => ({ block });
+  const write = (value: JsonObject): JsonObject => ({ type: "kido_gpio_write", fields: { PIN: 25 }, inputs: { VALUE: input(value) } });
+  const on = (value: boolean): JsonObject => ({ type: "logic_boolean", fields: { BOOL: value ? "TRUE" : "FALSE" } });
+  const matches = (button: string): JsonObject => ({
+    type: "logic_compare", fields: { OP: "EQ" }, inputs: {
+      A: input({ type: "kido_variable", fields: { NAME: "v1" } }),
+      B: input({ type: "kido_homebit_ir_button", fields: { BUTTON: button } }),
+    },
+  });
+  const workspace: JsonObject = { blocks: { languageVersion: 0, blocks: [
+    { type: "kido_start", inputs: { BODY: input({
+      type: "kido_gpio_mode", fields: { PIN: 25, MODE: "OUTPUT" }, next: input(write(on(false))),
+    }) } },
+    { type: "kido_homebit_ir_event", fields: { PIN: "G15", VARIABLE: "v1" }, inputs: { BODY: input({
+      type: "controls_if", extraState: { elseIfCount: 2 }, inputs: {
+        IF0: input(matches("A")), DO0: input(write(on(true))),
+        IF1: input(matches("B")), DO1: input(write(on(false))),
+        IF2: input(matches("C")), DO2: input(write({
+          type: "logic_negate", inputs: { BOOL: input({ type: "kido_gpio_read", fields: { PIN: 25 } }) },
+        })),
+      },
+    }) } },
+  ] } };
+  const source = generateEspIdfProgram(workspaceToProgram(workspace), "esp32-devkit-v1");
+  expect(source).toContain("KidoHomebitIr<15> _kido_home_ir;");
+  expect(source).toMatch(/kido_mode<25, GPIO_MODE_OUTPUT>\(\);\s+kido_write<25>\(false\);\s+while \(kido_live::persistent_enabled\(\)\)/);
+  expect(source).toMatch(/_kido_home_ir\.get\(\); _kido_home_code >= 0\) \{\s+_kido_home_ir\.clear\(\);\s+v1 = _kido_home_code;/);
+  expect(source).toMatch(/v1 == 69\.0\)\) \{\s+kido_write<25>\(true\);/);
+  expect(source).toMatch(/v1 == 70\.0\)\) \{\s+kido_write<25>\(false\);/);
+  expect(source).toMatch(/v1 == 71\.0\)\) \{\s+kido_write<25>\(\(!\(kido_read<25>\(\)\)\)\);/);
+});
+
 it("normalizes stock Blockly control blocks into a Rover program and rejects hidden input branches", () => {
   const workspace = (state: JsonObject): JsonObject => ({
     blocks: { languageVersion: 0, blocks: [{

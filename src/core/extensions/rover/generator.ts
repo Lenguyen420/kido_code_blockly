@@ -1,6 +1,6 @@
 import { workspaceToProgram } from "@/core/blockly/translate";
 import { isSupportedWorkspace } from "@/core/blockly/workspace-schema";
-import { compareOps, mathOps, ProgramError, type Expr, type Statement } from "@/core/ir/program";
+import { compareOps, mathOps, ProgramError, type Expr, type Program, type Statement } from "@/core/ir/program";
 import type { JsonObject } from "@/types/studio";
 import { kitForBlock } from "../yolobit-kits";
 import type { KitPythonContext } from "../contract";
@@ -22,9 +22,12 @@ export function generateRoverProgram(workspace: JsonObject) {
   return generateYolobitProgram(workspace, { legacyRover: true });
 }
 
-export function generateYolobitProgram(workspace: JsonObject, { legacyRover = false, persistent = false } = {}) {
+export function generateYolobitProgram(workspace: JsonObject, options = {}) {
   if (!isSupportedWorkspace(workspace)) throw new ProgramError("Workspace Blockly không hợp lệ.");
-  const program = workspaceToProgram(workspace, true);
+  return emitYolobitProgram(workspaceToProgram(workspace, true), options);
+}
+
+export function emitYolobitProgram(program: Program, { legacyRover = false, persistent = false } = {}) {
   let duration = 0;
   let operations = 0;
   let outputBytes = 0;

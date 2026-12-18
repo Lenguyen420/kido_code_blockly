@@ -81,7 +81,9 @@ function kitBlock(block: JsonObject, definition: NonNullable<ReturnType<typeof y
   return { type: definition.type, fields, values };
 }
 
-function expression(block: JsonObject, depth: number): Expr {
+function expression(block: JsonObject, depth: number): Expr;
+function expression(block: JsonObject, depth: number, allowStatement: true): Expr | undefined;
+function expression(block: JsonObject, depth: number, allowStatement = false): Expr | undefined {
   const id = blockId(block);
   if (depth > 35) throw new ProgramError("Biểu thức lồng quá sâu.", id);
   const get = (name: string, fallback: Expr = number(0)) => {
@@ -168,12 +170,13 @@ function expression(block: JsonObject, depth: number): Expr {
       }
       const kit = yolobitKitBlocks.get(String(block.type));
       if (kit && "output" in kit) return { ...kitBlock(block, kit, depth), kind: "kitExpression", output: kit.output === "Boolean" ? "boolean" : "number", blockId: id };
+      if (allowStatement) return;
       throw new ProgramError("Biểu thức chưa được hỗ trợ: " + String(block.type), id);
     }
   }
 }
 
-function statements(first: JsonObject | undefined, depth: number): Statement[] {
+function statements(first: JsonObject | undefined, depth: number, preview = false): Statement[] {
   if (depth > 30) throw new ProgramError("Các khối lồng quá sâu.", first && blockId(first));
   const result: Statement[] = [];
   let current = first;
@@ -188,7 +191,7 @@ function statements(first: JsonObject | undefined, depth: number): Statement[] {
       const value = branch(block, key);
       return value ? expression(value, 0) : fallback;
     };
-    const body = (key: string) => statements(branch(block, key), depth + 1);
+    const body = (key: string) => statements(branch(block, key), depth + 1, preview);
     switch (block.type) {
       case "kido_rover_forward": case "kido_rover_timed":
       case "kido_rover_move": case "kido_rover_move_timed":
@@ -270,10 +273,10 @@ function statements(first: JsonObject | undefined, depth: number): Statement[] {
         break;
       case "kido_each": {
         const list = branch(block, "LIST");
-        const count = list && list.type === "lists_create_with" ? listItemCount(list.extraState) : undefined;
-        if (count === undefined || !list) throw new ProgramError("Gắn một danh sách số vào vòng lặp.", id);
-        const items = Array.from({ length: count }, (_, index) => {
-          const item = branch(list, "ADD" + index);
+        const count = list?.type === "lists_create_with" ? listItemCount(list.extraState) : undefined;
+        if (count === undefined && (!preview || list)) throw new ProgramError("Gắn một danh sách số vào vòng lặp.", id);
+        const items = Array.from({ length: count ?? 0 }, (_, index) => {
+          const item = list && branch(list, "ADD" + index);
           return item ? expression(item, 0) : number(0);
         });
         result.push({ kind: "each", name: String(field(block, "NAME") ?? "v1"), items, body: body("BODY"), blockId: id });
@@ -372,7 +375,19 @@ function statements(first: JsonObject | undefined, depth: number): Statement[] {
   return result;
 }
 
+export type DetachedBlock = { statements: Statement[] } | { expression: Expr } | { list: Expr[] };
+
+export function workspaceToCodePreview(workspace: JsonObject, rover: boolean) {
+  const detached: DetachedBlock[] = [];
+  const program = translateWorkspace(workspace, rover, detached);
+  return { program, detached };
+}
+
 export function workspaceToProgram(workspace: JsonObject, rover = false) {
+  return translateWorkspace(workspace, rover);
+}
+
+function translateWorkspace(workspace: JsonObject, rover: boolean, detached?: DetachedBlock[]) {
   const root = object(workspace.blocks)?.blocks;
   if (root !== undefined && !Array.isArray(root)) throw new ProgramError("Workspace Blockly không hợp lệ.");
   const startup: Statement[] = [];
@@ -383,8 +398,9 @@ export function workspaceToProgram(workspace: JsonObject, rover = false) {
   for (const value of root ?? []) {
     const block = object(value);
     if (!block || isDisabled(block)) continue;
-    if (block.type === "kido_start") startup.push(...statements(branch(block, "BODY"), 0));
-    else if (block.type === "kido_forever") forever.push(...statements(branch(block, "BODY"), 0));
+    const body = () => statements(branch(block, "BODY"), 0, detached !== undefined);
+    if (block.type === "kido_start") startup.push(...body());
+    else if (block.type === "kido_forever") forever.push(...body());
     else if (block.type === "kido_esp_buttons") {
       if (rover || esp32Peripherals.buttons) throw new ProgramError("Chỉ dùng một khối cấu hình nút trong dự án ESP32.", blockId(block));
       esp32Peripherals.buttons = { a: Number(field(block, "A") ?? 4), b: Number(field(block, "B") ?? 5) };
@@ -406,15 +422,28 @@ export function workspaceToProgram(workspace: JsonObject, rover = false) {
     else if (block.type === "kido_button_event" || block.type === "kido_ble_event") {
       const trigger = block.type === "kido_button_event" ? (field(block, "BUTTON") === "b" ? "buttonB" : "buttonA") : field(block, "TRIGGER") ?? "number";
       if (!deviceTriggers.some((value) => value === trigger)) throw new ProgramError("Sự kiện Bluetooth không hợp lệ.", blockId(block));
-      deviceEvents.push({ trigger: trigger as DeviceTrigger, body: statements(branch(block, "BODY"), 0), blockId: blockId(block) });
+      deviceEvents.push({ trigger: trigger as DeviceTrigger, body: body(), blockId: blockId(block) });
     }
     else if (block.type === "kido_rover_ir_event" && rover) {
-      events.push({ variable: String(field(block, "VARIABLE") ?? "v1"), body: statements(branch(block, "BODY"), 0), blockId: blockId(block) });
-    } else if (yolobitKitBlocks.has(String(block.type))) {
+      events.push({ variable: String(field(block, "VARIABLE") ?? "v1"), body: body(), blockId: blockId(block) });
+    } else if ((!detached && yolobitKitBlocks.has(String(block.type))) ||
+        yolobitKitBlocks.get(String(block.type))?.args0.some((arg) => arg.type === "input_statement")) {
       const definition = yolobitKitBlocks.get(String(block.type))!;
       if (!definition.args0.some((arg) => arg.type === "input_statement")) throw new ProgramError("Hãy gắn khối vào “khi bắt đầu” hoặc “lặp mãi”.", blockId(block));
       const { type, fields } = kitBlock(block, definition, 0);
-      events.push({ variable: fields.VARIABLE, kit: { type, fields }, body: statements(branch(block, "BODY"), 0), blockId: blockId(block) });
+      events.push({ variable: fields.VARIABLE, kit: { type, fields }, body: body(), blockId: blockId(block) });
+    } else if (detached) {
+      if (block.type === "lists_create_with") {
+        const count = listItemCount(block.extraState);
+        if (count === undefined) throw new ProgramError("Danh sách Blockly không hợp lệ.", blockId(block));
+        detached.push({ list: Array.from({ length: count }, (_, index) => {
+          const item = branch(block, "ADD" + index);
+          return item ? expression(item, 0) : number(0);
+        }) });
+      } else {
+        const value = expression(block, 0, true);
+        detached.push(value ? { expression: value } : { statements: statements(block, 0, true) });
+      }
     } else if (rover || block.type === "kido_rover_ir_event") {
       throw new ProgramError(rover ? "Hãy gắn khối Rover vào “khi bắt đầu”, “lặp mãi” hoặc sự kiện hồng ngoại." : "Khối hồng ngoại Rover cần dự án Yolo:Bit Rover.", blockId(block));
     }

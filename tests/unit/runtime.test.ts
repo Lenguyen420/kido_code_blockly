@@ -3,11 +3,74 @@ import { workspaceToProgram } from "@/core/blockly/translate";
 import { isSupportedWorkspace } from "@/core/blockly/workspace-schema";
 import { validateProgram } from "@/core/ir/program";
 import { generateCode, generateEspIdfProgram } from "@/core/generators/generate";
+import { generateWorkspaceCode, generateWorkspaceFromCpp } from "@/services/generator/code-generator.service";
 import { runProgram } from "@/core/runtime/interpreter";
 import { templates } from "@/mocks/templates";
 import type { JsonObject } from "@/types/studio";
 
 const blink = templates[0];
+
+it("rebuilds GPIO, timing, conditions and repeated Arduino instructions as Blockly", () => {
+  const workspace = generateWorkspaceFromCpp(`
+    #include <Arduino.h>
+    const int led = 2;
+    void setup() { pinMode(led, OUTPUT); }
+    void loop() {
+      if (digitalRead(3) == LOW) digitalWrite(led, HIGH);
+      else { digitalWrite(led, 0); }
+      for (int i = 0; i < 3; ++i) { delay(250); }
+    }
+  `, "esp32-s3");
+  expect(workspaceToProgram(workspace)).toMatchObject({
+    startup: [{ kind: "mode", pin: 2, mode: "OUTPUT" }],
+    forever: [
+      { kind: "if", test: { kind: "not", operand: { kind: "read", pin: 3 } },
+        then: [{ kind: "write", pin: 2, value: { kind: "boolean", value: true } }],
+        otherwise: [{ kind: "write", pin: 2, value: { kind: "boolean", value: false } }] },
+      { kind: "repeat", value: { kind: "number", value: 3 }, body: [{ kind: "delay", value: { kind: "number", value: 250 } }] },
+    ],
+  });
+});
+
+it("imports an edited generated Arduino sketch without exposing generated helper functions as blocks", () => {
+  const source = generateWorkspaceCode(blink.workspace, "cpp", "esp32-s3").replaceAll("(500)", "(250)");
+  const { forever } = workspaceToProgram(generateWorkspaceFromCpp(source, "esp32-s3"));
+  expect(forever.filter((node) => node.kind === "delay")).toEqual([
+    { kind: "delay", value: { kind: "number", value: 250 } },
+    { kind: "delay", value: { kind: "number", value: 250 } },
+  ]);
+});
+
+it("reports unsupported C++ at the source line instead of dropping it", () => {
+  expect(() => generateWorkspaceFromCpp("void setup() {\n  delay(250);\n  unsupported();\n}", "esp32-s3"))
+    .toThrow(/Dòng 3.*unsupported/);
+});
+
+it.each([
+  ["cpp", 'kido::showImage("HEART")'],
+  ["python", 'kido.showImage("HEART")'],
+  ["javascript", 'studio.hardware.showImage("HEART")'],
+] as const)("previews detached blocks in %s without adding them to the executable program", (language, image) => {
+  const workspace: JsonObject = { blocks: { languageVersion: 0, blocks: [
+    { type: "kido_yolo_image", fields: { IMAGE: "HEART" }, next: { block: { type: "kido_delay" } } },
+    { type: "math_number", fields: { NUM: 12345 } },
+  ] } };
+  const source = generateWorkspaceCode(workspace, language, "esp32-s3");
+  const comment = language === "python" ? "#" : "//";
+  expect(source).toContain(`${comment} ${image}`);
+  expect(source).toContain(`${comment} 12345`);
+  expect(source).toMatch(/delay|sleep_ms/);
+  expect(workspaceToProgram(workspace).startup).toEqual([]);
+});
+
+it("generates Rover MicroPython and previews the same movement in C++ and JavaScript", () => {
+  const workspace: JsonObject = { blocks: { languageVersion: 0, blocks: [
+    { type: "kido_start", inputs: { BODY: { block: { type: "kido_rover_forward", fields: { SPEED: 42 } } } } },
+  ] } };
+  expect(generateWorkspaceCode(workspace, "python", "yolobit")).toContain("rover.forward(42)");
+  expect(generateWorkspaceCode(workspace, "cpp", "yolobit")).toContain('kido::roverMove("forward", 42)');
+  expect(generateWorkspaceCode(workspace, "javascript", "yolobit")).toContain('studio.hardware.roverMove("forward", 42)');
+});
 
 it("keeps BLE message values scoped to a receive block in generated ESP32 firmware", () => {
   const workspace: JsonObject = { blocks: { languageVersion: 0, blocks: [

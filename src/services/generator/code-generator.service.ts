@@ -1,20 +1,44 @@
-import { workspaceToProgram } from "@/core/blockly/translate";
-import { generateCode, generateEspIdfProgram } from "@/core/generators/generate";
+import { workspaceToCodePreview, workspaceToProgram } from "@/core/blockly/translate";
+import { importArduinoCpp } from "@/core/blockly/import-cpp";
+import { generateCode, generateCodePreview, generateEspIdfProgram } from "@/core/generators/generate";
 import { isYolobit } from "@/core/boards/yolobit";
-import { generateYolobitProgram } from "@/core/extensions/rover/generator";
+import { emitYolobitProgram } from "@/core/extensions/rover/generator";
 import { ProgramError } from "@/core/ir/program";
 import type { BoardId, JsonObject, TextLanguage } from "@/types/studio";
 
 export { workspaceToProgram };
 
 export function generateWorkspaceCode(workspace: JsonObject, language: TextLanguage, board: BoardId) {
-  if (isYolobit(board)) {
-    if (language !== "python") throw new ProgramError("Yolo:Bit dùng mã MicroPython.");
-    return generateYolobitProgram(workspace, { legacyRover: board === "yolobit-rover", persistent: true }).source;
+  return getWorkspaceCodePreview(workspace, language, board).source;
+}
+
+export function getWorkspaceCodePreview(workspace: JsonObject, language: TextLanguage, board: BoardId) {
+  const yolo = isYolobit(board);
+  const { program, detached } = workspaceToCodePreview(workspace, yolo);
+  let nativeSource: string | undefined;
+  if (!program.esp32Peripherals) {
+    try {
+      if (!yolo) nativeSource = generateCode(program, language, board);
+      else if (language === "python") {
+        nativeSource = emitYolobitProgram(program, { legacyRover: board === "yolobit-rover", persistent: true }).source;
+      }
+    } catch (error) {
+      if (!(error instanceof ProgramError)) throw error;
+    }
   }
-  return generateCode(workspaceToProgram(workspace), language, board);
+  if (nativeSource === undefined && !yolo && language === "cpp" &&
+      (program.forever.length || program.startup.length || program.events?.length || program.deviceEvents?.length)) {
+    try { nativeSource = generateEspIdfProgram(program, board); }
+    catch (error) { if (!(error instanceof ProgramError)) throw error; }
+  }
+  return generateCodePreview(program, language, board, detached, nativeSource);
 }
 
 export function exportWorkspaceFirmwareSource(workspace: JsonObject, board: BoardId) {
   return generateEspIdfProgram(workspaceToProgram(workspace), board);
+}
+
+export function generateWorkspaceFromCpp(source: string, board: BoardId) {
+  const template = generateCode({ version: 1, startup: [], forever: [] }, "cpp", board);
+  return importArduinoCpp(source, template.slice(0, template.indexOf("double v1 = 0;")));
 }
