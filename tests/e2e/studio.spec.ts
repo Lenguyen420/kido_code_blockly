@@ -429,6 +429,48 @@ test("tìm và thêm tiện ích ngay trong trình lập trình", async ({ page 
   await expect(page.getByRole("treeitem", { name: "Tính toán", exact: true })).toBeVisible();
 });
 
+test("mở nhóm HOME:BIT và kéo thêm khối vào dự án vừa nhập", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1120 });
+  const now = new Date().toISOString();
+  const name = "Bài thực hành DHT20";
+  await page.goto("/projects");
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "dht20.kido.json", mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({
+      format: "kido-project", version: 1,
+      project: {
+        id: "16496729-8315-4e1b-8d15-df86ac12e4a2", name, description: "", boardId: "esp32-devkit-v1", language: "blocks",
+        workspace: { blocks: { languageVersion: 0, blocks: [{
+          type: "kido_homebit_esp_i2c", fields: { SDA: 21, SCL: 22, LCD: "21" }, x: 24, y: 24,
+        }] } },
+        schemaVersion: 1, generatedCode: {}, editedCode: {}, components: [], createdAt: now, updatedAt: now,
+      },
+    })),
+  });
+  await page.getByRole("link", { name, exact: true }).click();
+  const group = page.getByRole("treeitem", { name: "HOME:BIT V3", exact: true });
+  await group.click();
+  const workspace = page.locator(".blocklySvg");
+  const label = "cập nhật cảm biến nhiệt độ và độ ẩm DHT20";
+  const measure = page.locator(".blocklyToolboxFlyout").getByText(label, { exact: true });
+  await expect(measure).toBeVisible();
+  const from = (await measure.boundingBox())!;
+  const canvas = (await workspace.boundingBox())!;
+  await page.mouse.move(from.x + 5, from.y + 6);
+  await page.mouse.down();
+  await page.mouse.move(canvas.x + canvas.width * 0.72, canvas.y + canvas.height * 0.45, { steps: 12 });
+  await page.mouse.up();
+  await expect(workspace.getByText(label, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Khối lệnh mở rộng", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Khối lệnh mở rộng" });
+  await expect(dialog.getByRole("article").filter({ has: page.getByRole("heading", { name: "HOME:BIT V3" }) }))
+    .toContainText("Dự án đang dùng");
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await expect(group).toBeVisible();
+  await expect(workspace.getByText(label, { exact: true })).toBeVisible();
+});
+
 test("mở cổng và chạy hoặc dừng ESP32 qua USB từ thanh công cụ", async ({ page }) => {
   await page.addInitScript(() => {
     const encoder = new TextEncoder();

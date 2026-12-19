@@ -110,6 +110,27 @@ it("deserializes each shared flyout block with its default fields and shadows", 
   } finally { instance.dispose(); }
 });
 
+it.each([["NEQ", "NE"], ["LTE", "LE"], ["GTE", "GE"]])("translates the stock Blockly comparison %s", (choice, op) => {
+  registerBlocks();
+  const instance = new Blockly.Workspace();
+  try {
+    Blockly.serialization.blocks.append({
+      type: "kido_start",
+      inputs: { BODY: { block: {
+        type: "controls_if",
+        inputs: { IF0: { block: {
+          type: "logic_compare", fields: { OP: choice }, inputs: {
+            A: { block: { type: "math_number", fields: { NUM: 26 } } },
+            B: { block: { type: "math_number", fields: { NUM: 30 } } },
+          },
+        } } },
+      } } },
+    }, instance);
+    const saved = Blockly.serialization.workspaces.save(instance) as JsonObject;
+    expect(workspaceToProgram(saved).startup[0]).toMatchObject({ kind: "if", test: { kind: "compare", op } });
+  } finally { instance.dispose(); }
+});
+
 it("executes and emits the shared timer, list loop and LED matrix program", async () => {
   const workspace: JsonObject = { blocks: { languageVersion: 0, blocks: [
     { type: "kido_esp_matrix", fields: { PIN: 23, LAYOUT: "ROWS" } },

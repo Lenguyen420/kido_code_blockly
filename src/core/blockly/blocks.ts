@@ -168,11 +168,13 @@ export function toolbox(extensions: readonly ExtensionId[], board: BoardId): Blo
       block("controls_if", { IF0: { block: { type: "logic_compare", inputs: { B: numeric(0) } } } }),
       block("controls_if", { IF0: { block: { type: "logic_compare", inputs: { B: textShadow("") } } } }),
       block("controls_if"), block("controls_if", undefined, { hasElse: true }),
+      block("kido_if", { TEST: truth() }), block("kido_compare", { A: numeric(0), B: numeric(0) }),
       block("logic_compare"), block("logic_operation"), block("logic_negate"), block("logic_boolean"),
     ]),
     category("Biến", "variables", [block("kido_set", { VALUE: numeric(0) }), block("kido_change", { VALUE: numeric(1) }), block("kido_variable")]),
     category("Tính toán", "math", [
       block("math_number"), block("math_arithmetic", { A: numeric(0), B: numeric(1) }),
+      block("kido_math", { A: numeric(0), B: numeric(1) }),
       block("math_round", { NUM: numeric(3.5) }), block("math_modulo", { DIVIDEND: numeric(10), DIVISOR: numeric(3) }),
       block("kido_abs", { A: numeric(-5) }), block("kido_minmax", { A: numeric(5), B: numeric(10) }),
     ]),

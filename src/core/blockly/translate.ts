@@ -8,6 +8,7 @@ import { patternCells, peripheralBlockSpecs } from "./peripheral-blocks";
 import { musicNote, peripheralCommands, peripheralReads } from "@/core/ir/peripherals";
 
 const arithmetic = { ADD: "ADD", MINUS: "SUB", MULTIPLY: "MUL", DIVIDE: "DIV", POWER: "POWER" } as const;
+const stockComparison = new Map([["NEQ", "NE"], ["LTE", "LE"], ["GTE", "GE"]]);
 
 function object(value: JsonValue | undefined): JsonObject | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : undefined;
@@ -162,7 +163,10 @@ function expression(block: JsonObject, depth: number, allowStatement = false): E
     case "kido_adc_read": return { kind: "adc", pin: outputPin(block), blockId: id };
     case "kido_gpio_read": return { kind: "read", pin: outputPin(block), blockId: id };
     case "kido_math": return { kind: "math", op: String(field(block, "OP") ?? "ADD"), left: get("A"), right: get("B"), blockId: id };
-    case "logic_compare": case "kido_compare": return { kind: "compare", op: String(field(block, "OP") ?? (block.type === "logic_compare" ? "EQ" : "LT")), left: get("A"), right: get("B"), blockId: id };
+    case "logic_compare": case "kido_compare": {
+      const op = String(field(block, "OP") ?? (block.type === "logic_compare" ? "EQ" : "LT"));
+      return { kind: "compare", op: stockComparison.get(op) ?? op, left: get("A"), right: get("B"), blockId: id };
+    }
     default: {
       const spec = peripheralBlockSpecs.get(String(block.type));
       if (spec?.output && Object.hasOwn(peripheralReads, spec.op)) {

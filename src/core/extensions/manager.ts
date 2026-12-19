@@ -1,4 +1,5 @@
 import { virtualBoardIds } from "@/core/boards/profiles";
+import { isYolobit } from "@/core/boards/yolobit";
 import { esp32Package, legacyEsp32Ids, type ExtensionId } from "./catalog";
 import { roverLibrary } from "./rover/library";
 import { yolobitKits, type YolobitKitId } from "./yolobit-kits";
@@ -59,4 +60,10 @@ export function extensionToolbox(selection: readonly ExtensionId[], board: Board
   return [...packages].flatMap(([id, { entry, toolbox }]) => {
     return compatible(entry, board) && extensionInstalled(id, selection) ? [typeof toolbox === "function" ? toolbox(board) : toolbox] : [];
   });
+}
+
+export function workspaceExtensions(blockTypes: ReadonlySet<string>, board: BoardId): ExtensionId[] {
+  if (isYolobit(board)) return [];
+  return yolobitKits.flatMap(({ entry, blocks, setupBlocks, selectionIds }) =>
+    compatible(entry, board) && [...blocks, ...setupBlocks].some(({ type }) => blockTypes.has(type)) ? selectionIds : []);
 }

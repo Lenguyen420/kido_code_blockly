@@ -5,6 +5,7 @@ import { Bot, Check, CircuitBoard, House, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Feedback, fieldClass, PageTitle, panelClass } from "@/components/ui/studio-ui";
 import { selectableBoardIds, boardProfiles } from "@/core/boards/profiles";
+import type { ExtensionId } from "@/core/extensions/catalog";
 import { extensionInstalled, type CatalogId } from "@/core/extensions/manager";
 import { useLocalQuery } from "@/hooks/use-local-query";
 import { listExtensions } from "@/services/studio-catalog";
@@ -19,7 +20,9 @@ function searchable(text: string) {
   return text.toLocaleLowerCase("vi").normalize("NFD").replace(/\p{M}/gu, "").replaceAll("đ", "d");
 }
 
-export function ExtensionCatalog({ board: contextualBoard, focusSearch = false }: { board?: BoardId; focusSearch?: boolean }) {
+export function ExtensionCatalog({ board: contextualBoard, focusSearch = false, projectExtensions = [] }: {
+  board?: BoardId; focusSearch?: boolean; projectExtensions?: readonly ExtensionId[];
+}) {
   const enabled = useStudioPreferences((state) => state.extensions);
   const setExtension = useStudioPreferences((state) => state.setExtension);
   const searchId = useId();
@@ -72,6 +75,7 @@ export function ExtensionCatalog({ board: contextualBoard, focusSearch = false }
     <Feedback message={catalog.error} error />
     {shown.length ? <div className="grid gap-3 sm:grid-cols-2">{shown.map(({ id, entry: extension, source }) => {
       const active = extensionInstalled(id, enabled);
+      const usedInProject = extensionInstalled(id, projectExtensions);
       const Icon = icons[id];
       const Title = contextualBoard === undefined ? "h2" : "h3";
       return <article key={id} className={panelClass + " flex min-w-0 flex-col items-start gap-3"}>
@@ -92,10 +96,11 @@ export function ExtensionCatalog({ board: contextualBoard, focusSearch = false }
           <p>{source.licenseStatus}</p>
           <a className="underline" href={`${source.repository}/tree/${source.revision}`} target="_blank" rel="noreferrer">Mã nguồn thư viện</a>
         </details>}
-        <Button variant={active ? "outline" : "default"} aria-label={(active ? "Bỏ " : "Thêm ") + extension.label}
-          onClick={() => changeExtension(id, extension.label, active)}>
-          {active ? <><Check /> Đã thêm · Bỏ</> : <><Plus /> Thêm khối</>}
-        </Button>
+        {usedInProject ? <p className="flex items-center gap-2 text-sm font-medium"><Check className="size-4" /> Dự án đang dùng</p> :
+          <Button variant={active ? "outline" : "default"} aria-label={(active ? "Bỏ " : "Thêm ") + extension.label}
+            onClick={() => changeExtension(id, extension.label, active)}>
+            {active ? <><Check /> Đã thêm · Bỏ</> : <><Plus /> Thêm khối</>}
+          </Button>}
       </article>;
     })}</div> : catalog.value && <p className="rounded-lg border border-border p-4 text-sm text-muted-foreground">Không tìm thấy tiện ích phù hợp.</p>}
   </div>;

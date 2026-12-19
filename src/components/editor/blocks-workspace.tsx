@@ -6,6 +6,8 @@ import { Hand, Maximize2, Plus, Redo2, Undo2, X, ZoomIn, ZoomOut } from "lucide-
 import { registerBlocks, toolbox } from "@/core/blockly/blocks";
 import { createBlockDragSounds } from "@/core/blockly/drag-sounds";
 import { blocklyCategoryColors, darkBlocklyTheme, lightBlocklyTheme } from "@/core/blockly/theme";
+import type { ExtensionId } from "@/core/extensions/catalog";
+import { workspaceExtensions } from "@/core/extensions/manager";
 import { useStudioTheme } from "@/hooks/use-studio-theme";
 import { useStudioPreferences } from "@/stores/studio-preferences";
 import { ExtensionCatalog } from "@/components/extensions/extension-panel";
@@ -23,6 +25,7 @@ export function BlocksWorkspace({ initial, onChange, blockError, tools, board, s
   const extensionDialog = useRef<HTMLDialogElement>(null);
   const [showCatalog, setShowCatalog] = useState(false);
   const [error, setError] = useState("");
+  const [projectExtensions, setProjectExtensions] = useState<ExtensionId[]>([]);
   const extensions = useStudioPreferences((state) => state.extensions);
   const firstToolbox = useRef(extensions);
   const { dark } = useStudioTheme();
@@ -72,6 +75,7 @@ export function BlocksWorkspace({ initial, onChange, blockError, tools, board, s
     const listening = window.setTimeout(() => {
       if (loadError) setError(loadError);
       else instance.addChangeListener(listener);
+      setProjectExtensions(workspaceExtensions(new Set(instance.getAllBlocks().map(({ type }) => type)), board));
     }, 0);
     const observer = new ResizeObserver(() => Blockly.svgResize(instance));
     observer.observe(surface);
@@ -90,7 +94,9 @@ export function BlocksWorkspace({ initial, onChange, blockError, tools, board, s
     };
   }, [onChange, board, snapshotRef]);
 
-  useEffect(() => { workspace.current?.updateToolbox(toolbox(extensions, board)); }, [extensions, board]);
+  useEffect(() => {
+    workspace.current?.updateToolbox(toolbox([...extensions, ...projectExtensions], board));
+  }, [extensions, projectExtensions, board]);
   useEffect(() => { workspace.current?.setTheme(dark ? darkBlocklyTheme : lightBlocklyTheme); }, [dark]);
   useEffect(() => { workspace.current?.highlightBlock(blockError ?? null); }, [blockError]);
 
@@ -121,7 +127,7 @@ export function BlocksWorkspace({ initial, onChange, blockError, tools, board, s
         <h2 id="editor-extension-title" className="text-lg font-bold">Khối lệnh mở rộng</h2>
         <Button variant="ghost" size="icon" aria-label="Đóng danh mục tiện ích" onClick={() => extensionDialog.current?.close()}><X /></Button>
       </div>
-      {showCatalog && <ExtensionCatalog board={board} focusSearch />}
+      {showCatalog && <ExtensionCatalog board={board} focusSearch projectExtensions={projectExtensions} />}
     </dialog>
     <Feedback message={error} error />
     <div ref={host} aria-label="Không gian khối lệnh Blockly" style={blocklyCategoryColors as CSSProperties} className="studio-blockly relative min-h-[420px] w-full flex-1 lg:min-h-0" />
