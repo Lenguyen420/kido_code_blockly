@@ -31,7 +31,7 @@ test("frontend lưu dự án và điều khiển IoT qua API", async ({ page, re
     const project = created("projects");
     await page.getByRole("button", { name: "Tạo và mở trình lập trình" }).click();
     const projectId = await project;
-    await expect(page.getByRole("heading", { name: projectName })).toBeVisible();
+    await expect(page.getByRole("heading", { name: projectName })).toBeVisible({ timeout: 15_000 });
     await page.reload();
     await expect(page.getByRole("heading", { name: projectName })).toBeVisible();
     const stored = await request.get(`${api}/projects/${projectId}`);

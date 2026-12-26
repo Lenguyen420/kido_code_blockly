@@ -7,7 +7,7 @@ import type { BoardId, JsonObject, Project } from "@/types/studio";
 import type { ProjectRepository, ProjectSummary } from "./contracts";
 import {
   getStudioRecord, listStudioRecords, removeStudioRecord, saveStudioRecord,
-  studioApiEnabled, studioData, StudioApiError, studioRecordPath,
+  studioApiEnabled, studioData, studioRecordPath,
 } from "./studio-api";
 
 export const projectRepository: ProjectRepository = {
@@ -91,18 +91,10 @@ export function exportProject(project: Project) {
 export async function importProject(text: string) {
   const parsed = projectFile.safeParse(parseLocalJson(text, PROJECT_LIMIT));
   if (!parsed.success) throw new Error("Tệp dự án Kido Code không đúng định dạng.");
-  const project = { ...parsed.data.project };
+  const project = { ...parsed.data.project, id: crypto.randomUUID() };
   delete project.deviceId;
-  if (studioApiEnabled) {
-    try {
-      return await studioData<Project>("/projects", "POST", project);
-    } catch (error) {
-      if (!(error instanceof StudioApiError) || error.status !== 409) throw error;
-      return studioData<Project>("/projects", "POST", { ...project, id: crypto.randomUUID() });
-    }
-  }
+  if (studioApiEnabled) return studioData<Project>("/projects", "POST", project);
   const tx = (await openStudioDatabase()).transaction("projects", "readwrite");
-  if (await tx.store.getKey(project.id)) project.id = crypto.randomUUID();
   await tx.store.add(project);
   await tx.done;
   return project;

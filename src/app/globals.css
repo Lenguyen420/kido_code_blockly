@@ -389,6 +389,7 @@ main:focus {
 .studio-blockly .blocklyToolboxCategory:has(.studio-category-icon-music) { --category-color: var(--blockly-music); }
 .studio-blockly .blocklyToolboxCategory:has(.studio-category-icon-led) { --category-color: var(--blockly-led); }
 .studio-blockly .blocklyToolboxCategory:has(.studio-category-icon-bluetooth) { --category-color: var(--blockly-bluetooth); }
+.studio-blockly .blocklyToolboxCategory:has(.studio-category-icon-ichiIot) { --category-color: var(--blockly-ichiIot); }
 .studio-blockly .blocklyToolboxCategory:has(.studio-category-icon-logic) { --category-color: var(--blockly-logic); }
 .studio-blockly .blocklyToolboxCategory:has(.studio-category-icon-math) { --category-color: var(--blockly-math); }
 .studio-blockly .blocklyToolboxCategory:has(.studio-category-icon-variables) { --category-color: var(--blockly-variables); }
@@ -413,6 +414,7 @@ main:focus {
 .studio-category-icon-homebit::before { content: "⌂" / ""; }
 .studio-category-icon-drive::before { content: "➜" / ""; }
 .studio-category-icon-network::before { content: "≋" / ""; }
+.studio-category-icon-ichiIot::before { content: "≋" / ""; }
 
 @media (width < 40rem) {
   .studio-blockly .blocklyToolbox {

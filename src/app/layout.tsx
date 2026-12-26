@@ -7,7 +7,7 @@ import brandLogo from "@/assets/logo.jpg";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Kido Code Platform", template: "%s | Kido Code" },
+  title: { default: "Ichi Coder", template: "%s | Ichi Coder" },
   description: "Không gian lập trình STEM, Robotics và IoT bằng tiếng Việt.",
   icons: { icon: { url: brandLogo.src, type: "image/jpeg" } },
 };

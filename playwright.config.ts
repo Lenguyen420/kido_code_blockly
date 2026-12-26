@@ -13,10 +13,12 @@ export default defineConfig({
     command: "npm run dev -- --hostname 127.0.0.1 --port 3100",
     url: baseURL,
     env: {
+      KIDO_PLAYWRIGHT_ISOLATED: "1",
+      ICHI_IOT_BACKEND_URL: process.env.KIDO_E2E_ICHI_URL ?? "",
       NEXT_PUBLIC_KIDO_API_URL: process.env.KIDO_E2E_API_URL ?? "",
       NEXT_PUBLIC_KIDO_FIRMWARE_API_URL: process.env.KIDO_E2E_API_URL ?? "http://127.0.0.1:4001/api/v1",
     },
-    reuseExistingServer: !process.env.CI && !process.env.KIDO_E2E_API_URL,
+    reuseExistingServer: !process.env.CI && !process.env.KIDO_E2E_API_URL && !process.env.KIDO_E2E_ICHI_URL,
     timeout: 60_000,
   },
 });

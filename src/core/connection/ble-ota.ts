@@ -88,6 +88,9 @@ export async function writeBleFirmware(link: BleOtaLink, images: FirmwareImage[]
   const control = (packet: Uint8Array<ArrayBuffer>) => execute(() => link.control.writeValueWithResponse(otaCommand(packet)));
   const started = performance.now();
   let status = await read();
+  if (apps[0].otaSlotSize && status.capacity < apps[0].otaSlotSize) {
+    throw new Error("Bảng phân vùng OTA trên bo quá nhỏ. Hãy nạp bộ firmware đầy đủ qua USB trước khi cập nhật qua Bluetooth.");
+  }
   if (!status.capacity || status.slot > 15) throw new Error("Bo chưa có phân vùng OTA. Hãy nạp firmware mới qua USB một lần.");
   if (appMajor !== status.bootloaderMajor) {
     throw new Error("Phiên bản ESP-IDF của firmware khác bootloader trên bo. Chọn cùng trình biên dịch đã dùng để cài firmware nền, rồi nạp lại qua Bluetooth.");

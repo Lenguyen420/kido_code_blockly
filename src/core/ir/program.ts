@@ -1,9 +1,13 @@
 import { z } from "zod";
 import { peripheralCommands, peripheralReads } from "./peripherals";
+import { ichiDataTypes, type IchiDataType } from "@/core/iot/ichi-types";
 
 const metadata = { blockId: z.string().max(100).optional() };
 const pin = z.number().int().min(0).max(48);
 const variable = z.string().regex(/^v[1-5]$/);
+const ichiActions = ["wifi", "connect", "update", "disconnect"] as const;
+const ichiPinFields = { pin: z.int().min(0).max(255), dataType: z.enum(ichiDataTypes) };
+export type IchiPin = { pin: number; dataType: IchiDataType };
 export const roverDirections = ["forward", "backward", "turn_left", "turn_right"] as const;
 const roverWheelSpeed = z.number().int().min(-100).max(100);
 const roverBit = z.number().int().min(0).max(1);
@@ -15,6 +19,8 @@ export type Expr = ({ blockId?: string } & (
   | { kind: "text"; value: string }
   | { kind: "bleMessage" }
   | { kind: "bleConnected" }
+  | { kind: "ichiConnected" }
+  | ({ kind: "ichiRead" } & IchiPin)
   | { kind: "bleEventValue"; part: "number" | "text" | "name" }
   | { kind: "yoloButton"; button: "a" | "b" }
   | { kind: "clock"; elapsed: "program" | "timer" }
@@ -53,6 +59,8 @@ export type Statement = ({ blockId?: string } & (
   | { kind: "roverWhiteLed"; index: number; state: number }
   | ({ kind: "kitStatement" } & KitBlock)
   | { kind: "wifi" }
+  | { kind: "ichiIoT"; action: (typeof ichiActions)[number] }
+  | ({ kind: "ichiSend"; value: Expr } & IchiPin)
   | { kind: "yoloTone"; frequency: number; ms: number }
   | { kind: "yoloImage"; image: "HAPPY" | "SAD" | "HEART" }
   | { kind: "yoloClear" }
@@ -80,6 +88,7 @@ export interface Program {
   forever: Statement[];
   events?: { variable: string; body: Statement[]; blockId?: string; kit?: Omit<KitBlock, "values"> }[];
   deviceEvents?: { trigger: DeviceTrigger; body: Statement[]; blockId?: string }[];
+  ichiEvents?: ({ body: Statement[]; blockId?: string } & ({ trigger: "connected" } | ({ trigger: "receive" } & IchiPin)))[];
   esp32Peripherals?: {
     buttons?: { a: number; b: number }; buzzer?: number; matrix?: { pin: number; serpentine: boolean };
     homebitI2c?: { sda: number; scl: number; lcdAddress: 0x21 | 0x27 | 0x3f };
@@ -96,6 +105,8 @@ const expr: z.ZodType<Expr> = z.lazy(() => z.discriminatedUnion("kind", [
   z.object({ ...metadata, kind: z.literal("text"), value: z.string().max(1000) }),
   z.object({ ...metadata, kind: z.literal("bleMessage") }),
   z.object({ ...metadata, kind: z.literal("bleConnected") }),
+  z.object({ ...metadata, kind: z.literal("ichiConnected") }),
+  z.strictObject({ ...metadata, ...ichiPinFields, kind: z.literal("ichiRead") }),
   z.object({ ...metadata, kind: z.literal("bleEventValue"), part: z.enum(["number", "text", "name"]) }),
   z.object({ ...metadata, kind: z.literal("yoloButton"), button: z.enum(["a", "b"]) }),
   z.object({ ...metadata, kind: z.literal("clock"), elapsed: z.enum(["program", "timer"]) }),
@@ -125,6 +136,8 @@ function mathOpsToKeys() { return Object.keys(mathOps) as (keyof typeof mathOps)
 function compareOpsToKeys() { return Object.keys(compareOps) as (keyof typeof compareOps)[]; }
 
 const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion("kind", [
+  z.strictObject({ ...metadata, kind: z.literal("ichiIoT"), action: z.enum(ichiActions) }),
+  z.strictObject({ ...metadata, ...ichiPinFields, kind: z.literal("ichiSend"), value: expr }),
   z.object({ ...metadata, kind: z.literal("mode"), pin, mode: z.enum(["INPUT", "OUTPUT"]) }),
   z.object({ ...metadata, kind: z.literal("write"), pin, value: expr }),
   z.object({ ...metadata, kind: z.literal("pwm"), pin, value: expr }),
@@ -167,6 +180,10 @@ const schema = z.object({
   version: z.literal(1), startup: z.array(statement), forever: z.array(statement),
   events: z.array(z.object({ ...metadata, variable, body: z.array(statement), kit: z.object(kitFields).optional() })).max(8).optional(),
   deviceEvents: z.array(z.object({ ...metadata, trigger: z.enum(deviceTriggers), body: z.array(statement) })).max(16).optional(),
+  ichiEvents: z.array(z.discriminatedUnion("trigger", [
+    z.strictObject({ ...metadata, trigger: z.literal("connected"), body: z.array(statement) }),
+    z.strictObject({ ...metadata, ...ichiPinFields, trigger: z.literal("receive"), body: z.array(statement) }),
+  ])).max(256).optional(),
   esp32Peripherals: z.object({
     buttons: z.object({ a: pin, b: pin }).optional(), buzzer: pin.optional(), matrix: z.object({ pin, serpentine: z.boolean() }).optional(),
     homebitI2c: z.object({ sda: pin, scl: pin, lcdAddress: z.literal([0x21, 0x27, 0x3f]) }).optional(),
@@ -184,6 +201,7 @@ export class ProgramError extends Error {
 }
 
 type ValueType = "number" | "boolean" | "text";
+const ichiValueType: Record<IchiDataType, ValueType> = { boolean: "boolean", integer: "number", float: "number", string: "text" };
 function checkArguments(node: { args: Expr[]; blockId?: string }, types: readonly ValueType[]) {
   if (node.args.length !== types.length || node.args.some((arg, index) => expressionType(arg) !== types[index])) {
     throw new ProgramError("Giá trị gắn vào khối thiết bị không đúng kiểu.", node.blockId);
@@ -191,6 +209,8 @@ function checkArguments(node: { args: Expr[]; blockId?: string }, types: readonl
 }
 
 function expressionType(node: Expr): ValueType {
+  if (node.kind === "ichiRead") return ichiValueType[node.dataType];
+  if (node.kind === "ichiConnected") return "boolean";
   if (node.kind === "kitExpression") return node.output;
   if (node.kind === "peripheralRead") {
     const [output, ...types] = peripheralReads[node.op];
@@ -255,6 +275,14 @@ function checkTypes(nodes: Statement[], inLoop = false) {
       continue;
     }
     if (node.kind === "bleReceive") checkTypes(node.body, inLoop);
+    if (node.kind === "ichiSend") {
+      const fractional = node.value.kind === "number" && !Number.isInteger(node.value.value);
+      const floatPin = node.value.kind === "ichiRead" && node.value.dataType === "float";
+      if (expressionType(node.value) !== ichiValueType[node.dataType] || (node.dataType === "integer" && (fractional || floatPin))) {
+        throw new ProgramError(`Giá trị gửi lên V${node.pin} không đúng kiểu Datastream (${node.dataType}).`, node.blockId);
+      }
+      continue;
+    }
     if (!("value" in node)) continue;
     const expected = node.kind === "write" ? "boolean" : node.kind === "bleSend" ? "text" : "number";
     if (expressionType(node.value) !== expected && node.kind !== "log" && node.kind !== "publish") {
@@ -292,5 +320,6 @@ export function validateProgram(input: unknown): Program {
   checkTypes(parsed.data.forever);
   for (const event of parsed.data.events ?? []) checkTypes(event.body);
   for (const event of parsed.data.deviceEvents ?? []) checkTypes(event.body);
+  for (const event of parsed.data.ichiEvents ?? []) checkTypes(event.body);
   return parsed.data;
 }

@@ -30,6 +30,7 @@ export const firmwareImageSchema = z.object({
   md5: flashMd5,
   chunkMd5: z.array(flashMd5).optional(),
   otaApplication: z.literal(true).optional(),
+  otaSlotSize: z.number().int().positive().optional(),
 });
 export type FirmwareImage = z.infer<typeof firmwareImageSchema>;
 

@@ -15,6 +15,8 @@ const templateArt = {
   led: { icon: Lightbulb, tone: "orange" },
   "auto-light": { icon: MoonStar, tone: "blue" },
   weather: { icon: CloudSun, tone: "sky" },
+  "ichi-led-gpio25": { icon: Lightbulb, tone: "orange" },
+  "ichi-dht20": { icon: CloudSun, tone: "sky" },
   servo: { icon: RotateCw, tone: "coral" },
   obstacle: { icon: Bot, tone: "mint" },
   home: { icon: HousePlug, tone: "navy" },

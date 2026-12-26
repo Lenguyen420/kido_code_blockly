@@ -221,7 +221,7 @@ export class WebBluetoothTransport {
         await this.exchangePing(session, AbortSignal.any([signal, AbortSignal.timeout(2500)]));
       } catch (error) {
         signal.throwIfAborted();
-        if (!(error instanceof DOMException) || !["NetworkError", "NotSupportedError", "TimeoutError"].includes(error.name)) throw error;
+        if (!(error instanceof DOMException) || !["NetworkError", "UnknownError", "NotSupportedError", "TimeoutError"].includes(error.name)) throw error;
         // Some Windows GATT connections report a cached CCCD subscription after an ESP32 reboot.
         await untilAbort(notify.stopNotifications(), signal);
         await untilAbort(notify.startNotifications(), signal);
@@ -678,8 +678,8 @@ export class WebBluetoothTransport {
     if (this.rover || !session?.ready || !session.receive) throw new Error("BLE ESP32 chưa kết nối.");
     const { receive, protectedReceive } = session;
     const outdated = "Firmware chưa hỗ trợ Live Runtime. Hãy nạp firmware mới qua USB rồi kết nối lại.";
-    return { signal: session.abort.signal, exchange: async (payload) => {
-      const mayPair = !session.liveVerified || payload[0] === live.begin;
+    return { signal: session.abort.signal, exchange: async (payload, sensitive = false) => {
+      const mayPair = !session.liveVerified || payload[0] === live.begin || sensitive;
       const signal = AbortSignal.any([session.abort.signal, AbortSignal.timeout(mayPair ? 30_000 : 1400)]);
       try {
         if (session.otaWriting || session.programWriting || session.onFrame) throw new Error("BLE đang xử lý yêu cầu khác.");
@@ -691,7 +691,7 @@ export class WebBluetoothTransport {
           }
           session.liveVerified = true;
         }
-        const message = await this.exchange(session, protectedReceive, live.request, payload, signal, live.bleMarker);
+        const message = await this.exchange(session, protectedReceive, live.request, payload, signal, live.bleMarker, sensitive);
         if (message.opcode !== live.response) throw new Error("Phản hồi BLE Live Runtime không hợp lệ.");
         return message.payload;
       } catch (error) {
@@ -700,8 +700,8 @@ export class WebBluetoothTransport {
           this.close(session, "ESP32 không trả ACK Live Runtime qua BLE.");
         }
         if (mayPair && session.liveVerified && !signal.aborted && error instanceof DOMException &&
-          ["NetworkError", "NotSupportedError", "SecurityError", "NotAllowedError"].includes(error.name)) {
-          throw new Error("Không mở được kênh BLE điều khiển. Hãy ghép đôi ESP32 bằng mã trên Serial Monitor rồi kết nối lại.");
+          ["NetworkError", "UnknownError", "NotSupportedError", "SecurityError", "NotAllowedError"].includes(error.name)) {
+          throw new Error("Kênh BLE điều khiển và cấu hình cần ghép đôi bằng mã. Nếu Windows đã ghép đôi không dùng mã, hãy xóa ghép đôi cũ của KIDO-ESP32, kết nối lại và nhập mã trên Serial Monitor.");
         }
         throw error;
       }
@@ -715,7 +715,7 @@ export class WebBluetoothTransport {
     verifyBlePong(await this.exchange(session, characteristic, kidoBle.ping, nonce, signal), nonce, this.board);
   }
 
-  private async exchange(session: Session, characteristic: Characteristic, opcode: number, payload: Uint8Array, signal: AbortSignal, marker?: number) {
+  private async exchange(session: Session, characteristic: Characteristic, opcode: number, payload: Uint8Array, signal: AbortSignal, marker?: number, sensitive = false) {
     if (session.onFrame) throw new Error("BLE đang xử lý yêu cầu khác.");
     const id = this.nextId = this.nextId % 65535 + 1;
     const incoming = new BleResponse(id);
@@ -729,8 +729,12 @@ export class WebBluetoothTransport {
       for (const frame of encodeBleMessage(opcode, id, payload)) {
         signal.throwIfAborted();
         const packet = marker === undefined ? frame : Uint8Array.of(marker, ...frame);
-        await untilAbort(characteristic.writeValueWithResponse(packet), signal);
-        this.events.traffic("TX", hex(packet));
+        try {
+          await untilAbort(characteristic.writeValueWithResponse(packet), signal);
+          if (!sensitive) this.events.traffic("TX", hex(packet));
+        } finally {
+          if (sensitive) { frame.fill(0); packet.fill(0); }
+        }
       }
     };
     try {

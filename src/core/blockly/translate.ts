@@ -1,11 +1,13 @@
 import { deviceTriggers, ProgramError, roverDirections, validateProgram, type DeviceTrigger } from "@/core/ir/program";
-import type { Expr, KitBlock, Program, Statement } from "@/core/ir/program";
+import type { Expr, IchiPin, KitBlock, Program, Statement } from "@/core/ir/program";
+import { isVirtualPin } from "@/core/iot/virtual-pins";
 import { roverRemoteCodes } from "@/core/extensions/rover/remote";
 import { yolobitKitBlocks } from "@/core/extensions/yolobit-kits";
 import type { JsonObject, JsonValue } from "@/types/studio";
 import { listItemCount, standardIfElseCount } from "./workspace-schema";
 import { patternCells, peripheralBlockSpecs } from "./peripheral-blocks";
 import { musicNote, peripheralCommands, peripheralReads } from "@/core/ir/peripherals";
+import { ichiDataTypes, ichiIoTBlocks, ichiIoTBlockTypes, ichiPinSupports, type IchiBlockStream, type IchiPinUse } from "./ichi-iot-fields";
 
 const arithmetic = { ADD: "ADD", MINUS: "SUB", MULTIPLY: "MUL", DIVIDE: "DIV", POWER: "POWER" } as const;
 const stockComparison = new Map([["NEQ", "NE"], ["LTE", "LE"], ["GTE", "GE"]]);
@@ -20,6 +22,24 @@ function branch(block: JsonObject, name: string) {
 const number = (value: number): Expr => ({ kind: "number", value });
 const blockId = (block: JsonObject) => typeof block.id === "string" ? block.id : undefined;
 const field = (block: JsonObject, key: string) => object(block.fields)?.[key];
+type IchiContext = { streams: readonly IchiBlockStream[] };
+
+function requireIchiFirmware(block: JsonObject, context: IchiContext | undefined) {
+  if (!context) throw new ProgramError("Khối ICHI IOT cần sinh mã firmware ESP32.", blockId(block));
+  return context;
+}
+
+function ichiPin(block: JsonObject, usage: IchiPinUse, context: IchiContext | undefined): IchiPin {
+  const { streams } = requireIchiFirmware(block, context);
+  const pin = field(block, "PIN");
+  if (typeof pin !== "string" || !isVirtualPin(pin)) throw new ProgramError("Chọn Virtual Pin từ V0 đến V255.", blockId(block));
+  const dataType = ichiDataTypes.find((type) => type === field(block, "DATA_TYPE"));
+  if (!dataType) throw new ProgramError("Kiểu dữ liệu Ichi IoT không hợp lệ.", blockId(block));
+  const stream = streams.find((item) => item.virtualPin === pin);
+  if (!stream) throw new ProgramError(`Virtual Pin ${pin} không có trên thiết bị đã liên kết.`, blockId(block));
+  if (!ichiPinSupports(stream, usage, dataType)) throw new ProgramError(`Virtual Pin ${pin} không khớp kiểu hoặc chiều dữ liệu.`, blockId(block));
+  return { pin: Number(pin.slice(1)), dataType };
+}
 function roverIndex(block: JsonObject, name: string, fallback: string) {
   const value = field(block, name);
   const index = value === undefined ? fallback : value;
@@ -44,12 +64,12 @@ function remoteCode(block: JsonObject) {
 const outputPin = (block: JsonObject) => Number(field(block, "PIN") ?? 2);
 const isDisabled = (block: JsonObject) => block.enabled === false || Array.isArray(block.disabledReasons) && block.disabledReasons.length > 0;
 
-function peripheralArgs(block: JsonObject, spec: NonNullable<ReturnType<typeof peripheralBlockSpecs.get>>, depth: number): Expr[] {
+function peripheralArgs(block: JsonObject, spec: NonNullable<ReturnType<typeof peripheralBlockSpecs.get>>, depth: number, ichi?: IchiContext): Expr[] {
   return spec.args.map((arg): Expr => {
     const name = String(arg.json.name);
     if (arg.json.type === "input_value") {
       const input = branch(block, name);
-      if (input) return expression(input, depth + 1);
+      if (input) return expression(input, depth + 1, ichi);
     }
     const stored = field(block, name);
     if (arg.json.type === "field_checkbox") return { kind: "boolean", value: stored === "TRUE" || stored === true };
@@ -61,7 +81,7 @@ function peripheralArgs(block: JsonObject, spec: NonNullable<ReturnType<typeof p
   });
 }
 
-function kitBlock(block: JsonObject, definition: NonNullable<ReturnType<typeof yolobitKitBlocks.get>>, depth: number): KitBlock {
+function kitBlock(block: JsonObject, definition: NonNullable<ReturnType<typeof yolobitKitBlocks.get>>, depth: number, ichi?: IchiContext): KitBlock {
   const fields: KitBlock["fields"] = {};
   const values: KitBlock["values"] = {};
   for (const arg of definition.args0) {
@@ -76,23 +96,28 @@ function kitBlock(block: JsonObject, definition: NonNullable<ReturnType<typeof y
       fields[arg.name] = roverColor(block, arg.name, "#ff0000");
     } else if (arg.type === "input_value") {
       const input = branch(block, arg.name);
-      values[arg.name] = input ? expression(input, depth + 1) : number(0);
+      values[arg.name] = input ? expression(input, depth + 1, ichi) : number(0);
     }
   }
   return { type: definition.type, fields, values };
 }
 
-function expression(block: JsonObject, depth: number): Expr;
-function expression(block: JsonObject, depth: number, allowStatement: true): Expr | undefined;
-function expression(block: JsonObject, depth: number, allowStatement = false): Expr | undefined {
+function expression(block: JsonObject, depth: number, ichi?: IchiContext): Expr;
+function expression(block: JsonObject, depth: number, ichi: IchiContext | undefined, allowStatement: true): Expr | undefined;
+function expression(block: JsonObject, depth: number, ichi?: IchiContext, allowStatement = false): Expr | undefined {
   const id = blockId(block);
   if (depth > 35) throw new ProgramError("Biểu thức lồng quá sâu.", id);
   const get = (name: string, fallback: Expr = number(0)) => {
     const value = branch(block, name);
-    return value ? expression(value, depth + 1) : fallback;
+    return value ? expression(value, depth + 1, ichi) : fallback;
   };
   const off: Expr = { kind: "boolean", value: false };
   switch (block.type) {
+    case ichiIoTBlocks.status:
+      requireIchiFirmware(block, ichi);
+      return { kind: "ichiConnected", blockId: id };
+    case ichiIoTBlocks.read:
+      return { kind: "ichiRead", ...ichiPin(block, "receive", ichi), blockId: id };
     case "kido_abs": return { kind: "abs", operand: get("A"), blockId: id };
     case "logic_negate": return { kind: "not", operand: get("BOOL", off), blockId: id };
     case "kido_not": return { kind: "not", operand: get("A", off), blockId: id };
@@ -170,17 +195,17 @@ function expression(block: JsonObject, depth: number, allowStatement = false): E
     default: {
       const spec = peripheralBlockSpecs.get(String(block.type));
       if (spec?.output && Object.hasOwn(peripheralReads, spec.op)) {
-        return { kind: "peripheralRead", op: spec.op as keyof typeof peripheralReads, args: peripheralArgs(block, spec, depth), blockId: id };
+        return { kind: "peripheralRead", op: spec.op as keyof typeof peripheralReads, args: peripheralArgs(block, spec, depth, ichi), blockId: id };
       }
       const kit = yolobitKitBlocks.get(String(block.type));
-      if (kit && "output" in kit) return { ...kitBlock(block, kit, depth), kind: "kitExpression", output: kit.output === "Boolean" ? "boolean" : "number", blockId: id };
+      if (kit && "output" in kit) return { ...kitBlock(block, kit, depth, ichi), kind: "kitExpression", output: kit.output === "Boolean" ? "boolean" : "number", blockId: id };
       if (allowStatement) return;
       throw new ProgramError("Biểu thức chưa được hỗ trợ: " + String(block.type), id);
     }
   }
 }
 
-function statements(first: JsonObject | undefined, depth: number, preview = false): Statement[] {
+function statements(first: JsonObject | undefined, depth: number, preview = false, ichi?: IchiContext): Statement[] {
   if (depth > 30) throw new ProgramError("Các khối lồng quá sâu.", first && blockId(first));
   const result: Statement[] = [];
   let current = first;
@@ -193,10 +218,24 @@ function statements(first: JsonObject | undefined, depth: number, preview = fals
     const id = blockId(block);
     const get = (key: string, fallback: Expr) => {
       const value = branch(block, key);
-      return value ? expression(value, 0) : fallback;
+      return value ? expression(value, 0, ichi) : fallback;
     };
-    const body = (key: string) => statements(branch(block, key), depth + 1, preview);
+    const body = (key: string) => statements(branch(block, key), depth + 1, preview, ichi);
     switch (block.type) {
+      case ichiIoTBlocks.wifi: case ichiIoTBlocks.connect: case ichiIoTBlocks.update: case ichiIoTBlocks.disconnect: {
+        requireIchiFirmware(block, ichi);
+        const action = block.type === ichiIoTBlocks.wifi ? "wifi" : block.type === ichiIoTBlocks.connect ? "connect" :
+          block.type === ichiIoTBlocks.update ? "update" : "disconnect";
+        result.push({ kind: "ichiIoT", action, blockId: id });
+        break;
+      }
+      case ichiIoTBlocks.send: {
+        const pin = ichiPin(block, "send", ichi);
+        const value = branch(block, "VALUE");
+        if (!value) throw new ProgramError(`Gắn giá trị cần gửi lên V${pin.pin}.`, id);
+        result.push({ kind: "ichiSend", ...pin, value: expression(value, 0, ichi), blockId: id });
+        break;
+      }
       case "kido_rover_forward": case "kido_rover_timed":
       case "kido_rover_move": case "kido_rover_move_timed":
       case "kido_rover_backward": case "kido_rover_left": case "kido_rover_right": {
@@ -281,7 +320,7 @@ function statements(first: JsonObject | undefined, depth: number, preview = fals
         if (count === undefined && (!preview || list)) throw new ProgramError("Gắn một danh sách số vào vòng lặp.", id);
         const items = Array.from({ length: count ?? 0 }, (_, index) => {
           const item = list && branch(list, "ADD" + index);
-          return item ? expression(item, 0) : number(0);
+          return item ? expression(item, 0, ichi) : number(0);
         });
         result.push({ kind: "each", name: String(field(block, "NAME") ?? "v1"), items, body: body("BODY"), blockId: id });
         break;
@@ -367,12 +406,12 @@ function statements(first: JsonObject | undefined, depth: number, preview = fals
       default: {
         const spec = peripheralBlockSpecs.get(String(block.type));
         if (spec && !spec.output && Object.hasOwn(peripheralCommands, spec.op)) {
-          result.push({ kind: "peripheralCommand", op: spec.op as keyof typeof peripheralCommands, args: peripheralArgs(block, spec, 0), blockId: id });
+          result.push({ kind: "peripheralCommand", op: spec.op as keyof typeof peripheralCommands, args: peripheralArgs(block, spec, 0, ichi), blockId: id });
           break;
         }
         const kit = yolobitKitBlocks.get(String(block.type));
         if (!kit || !("previousStatement" in kit)) throw new ProgramError("Khối chưa được hỗ trợ: " + String(block.type), id);
-        result.push({ ...kitBlock(block, kit, 0), kind: "kitStatement", blockId: id });
+        result.push({ ...kitBlock(block, kit, 0, ichi), kind: "kitStatement", blockId: id });
       }
     }
   }
@@ -391,21 +430,57 @@ export function workspaceToProgram(workspace: JsonObject, rover = false) {
   return translateWorkspace(workspace, rover);
 }
 
-function translateWorkspace(workspace: JsonObject, rover: boolean, detached?: DetachedBlock[]) {
+export function workspaceToFirmwareProgram(workspace: JsonObject, streams: readonly IchiBlockStream[] = []) {
+  return translateWorkspace(workspace, false, undefined, { streams });
+}
+
+export function* activeIchiBlocks(workspace: JsonObject) {
+  const root = object(workspace.blocks)?.blocks;
+  const pending = Array.isArray(root) ? [...root] : [];
+  while (pending.length) {
+    const block = object(pending.pop());
+    if (!block) continue;
+    const next = object(block.next)?.block;
+    if (next) pending.push(next);
+    if (isDisabled(block)) continue;
+    if (typeof block.type === "string" && ichiIoTBlockTypes.has(block.type)) yield block;
+    for (const input of Object.values(object(block.inputs) ?? {})) {
+      const child = object(input)?.block ?? object(input)?.shadow;
+      if (child) pending.push(child);
+    }
+  }
+}
+
+export function hasIchiIoTBlocks(workspace: JsonObject, type?: string) {
+  for (const block of activeIchiBlocks(workspace)) {
+    if (!type || block.type === type) return true;
+  }
+  return false;
+}
+
+function translateWorkspace(workspace: JsonObject, rover: boolean, detached?: DetachedBlock[], ichi?: IchiContext) {
   const root = object(workspace.blocks)?.blocks;
   if (root !== undefined && !Array.isArray(root)) throw new ProgramError("Workspace Blockly không hợp lệ.");
   const startup: Statement[] = [];
   const forever: Statement[] = [];
   const events: NonNullable<Program["events"]> = [];
   const deviceEvents: NonNullable<Program["deviceEvents"]> = [];
+  const ichiEvents: NonNullable<Program["ichiEvents"]> = [];
   const esp32Peripherals: NonNullable<Program["esp32Peripherals"]> = {};
   for (const value of root ?? []) {
     const block = object(value);
     if (!block || isDisabled(block)) continue;
-    const body = () => statements(branch(block, "BODY"), 0, detached !== undefined);
+    const body = () => statements(branch(block, "BODY"), 0, detached !== undefined, ichi);
     if (block.type === "kido_start") startup.push(...body());
     else if (block.type === "kido_forever") forever.push(...body());
-    else if (block.type === "kido_esp_buttons") {
+    else if (block.type === ichiIoTBlocks.connected || block.type === ichiIoTBlocks.receive) {
+      requireIchiFirmware(block, ichi);
+      const id = blockId(block);
+      if (block.type === ichiIoTBlocks.connected) ichiEvents.push({ trigger: "connected", body: body(), blockId: id });
+      else ichiEvents.push({ trigger: "receive", ...ichiPin(block, "receive", ichi), body: body(), blockId: id });
+    } else if (typeof block.type === "string" && ichiIoTBlockTypes.has(block.type)) {
+      throw new ProgramError("Gắn khối ICHI IOT vào chương trình hoặc một khối sự kiện.", blockId(block));
+    } else if (block.type === "kido_esp_buttons") {
       if (rover || esp32Peripherals.buttons) throw new ProgramError("Chỉ dùng một khối cấu hình nút trong dự án ESP32.", blockId(block));
       esp32Peripherals.buttons = { a: Number(field(block, "A") ?? 4), b: Number(field(block, "B") ?? 5) };
     } else if (block.type === "kido_esp_buzzer") {
@@ -434,7 +509,7 @@ function translateWorkspace(workspace: JsonObject, rover: boolean, detached?: De
         yolobitKitBlocks.get(String(block.type))?.args0.some((arg) => arg.type === "input_statement")) {
       const definition = yolobitKitBlocks.get(String(block.type))!;
       if (!definition.args0.some((arg) => arg.type === "input_statement")) throw new ProgramError("Hãy gắn khối vào “khi bắt đầu” hoặc “lặp mãi”.", blockId(block));
-      const { type, fields } = kitBlock(block, definition, 0);
+      const { type, fields } = kitBlock(block, definition, 0, ichi);
       events.push({ variable: fields.VARIABLE, kit: { type, fields }, body: body(), blockId: blockId(block) });
     } else if (detached) {
       if (block.type === "lists_create_with") {
@@ -442,16 +517,17 @@ function translateWorkspace(workspace: JsonObject, rover: boolean, detached?: De
         if (count === undefined) throw new ProgramError("Danh sách Blockly không hợp lệ.", blockId(block));
         detached.push({ list: Array.from({ length: count }, (_, index) => {
           const item = branch(block, "ADD" + index);
-          return item ? expression(item, 0) : number(0);
+          return item ? expression(item, 0, ichi) : number(0);
         }) });
       } else {
-        const value = expression(block, 0, true);
-        detached.push(value ? { expression: value } : { statements: statements(block, 0, true) });
+        const value = expression(block, 0, ichi, true);
+        detached.push(value ? { expression: value } : { statements: statements(block, 0, true, ichi) });
       }
     } else if (rover || block.type === "kido_rover_ir_event") {
       throw new ProgramError(rover ? "Hãy gắn khối Rover vào “khi bắt đầu”, “lặp mãi” hoặc sự kiện hồng ngoại." : "Khối hồng ngoại Rover cần dự án Yolo:Bit Rover.", blockId(block));
     }
   }
   return validateProgram({ version: 1, startup, forever, ...(events.length ? { events } : {}), ...(deviceEvents.length ? { deviceEvents } : {}),
+    ...(ichiEvents.length ? { ichiEvents } : {}),
     ...(Object.keys(esp32Peripherals).length ? { esp32Peripherals } : {}) });
 }

@@ -1,0 +1,49 @@
+{
+  "format": "kido-project",
+  "version": 1,
+  "project": {
+    "id": "53e4ffd1-b423-4345-9b2c-5799f8cdfe97",
+    "name": "ICHI IOT · Đèn LED GPIO25",
+    "description": "Dùng công tắc Dashboard trên V0 Boolean Output để bật/tắt LED GPIO25 của ESP32 DevKit V1.",
+    "boardId": "esp32-devkit-v1",
+    "language": "blocks",
+    "schemaVersion": 1,
+    "generatedCode": {},
+    "editedCode": {},
+    "components": [],
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "workspace": {
+      "blocks": {
+        "languageVersion": 0,
+        "blocks": [
+          {
+            "type": "kido_start", "data": "ichi-led-gpio25", "x": 35, "y": 35,
+            "inputs": { "BODY": { "block": {
+              "type": "kido_gpio_mode", "fields": { "PIN": "25", "MODE": "OUTPUT" },
+              "next": { "block": {
+                "type": "kido_gpio_write", "fields": { "PIN": "25" },
+                "inputs": { "VALUE": { "block": { "type": "kido_boolean", "fields": { "VALUE": "FALSE" } } } },
+                "next": { "block": { "type": "kido_ichi_iot_wifi", "next": { "block": { "type": "kido_ichi_iot_connect" } } } }
+              } }
+            } } }
+          },
+          {
+            "type": "kido_forever", "x": 35, "y": 300,
+            "inputs": { "BODY": { "block": { "type": "kido_ichi_iot_update", "next": { "block": {
+              "type": "kido_delay", "inputs": { "MS": { "block": { "type": "kido_number", "fields": { "VALUE": 20 } } } }
+            } } } } }
+          },
+          {
+            "type": "kido_ichi_iot_on_receive", "x": 35, "y": 445,
+            "fields": { "PIN": "V0", "DATA_TYPE": "boolean" },
+            "inputs": { "BODY": { "block": {
+              "type": "kido_gpio_write", "fields": { "PIN": "25" },
+              "inputs": { "VALUE": { "block": { "type": "kido_ichi_iot_read", "fields": { "PIN": "V0", "DATA_TYPE": "boolean" } } } }
+            } } }
+          }
+        ]
+      }
+    }
+  }
+}

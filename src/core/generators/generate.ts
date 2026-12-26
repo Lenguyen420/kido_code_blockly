@@ -8,6 +8,7 @@ import { matrixFont, matrixText } from "@/core/ir/matrix-font";
 import { createHomebitEsp32 } from "@/core/extensions/homebit-v3/esp32";
 import type { DetachedBlock } from "@/core/blockly/translate";
 import { previewHardwareExpression, previewHardwareStatement } from "./preview-hardware";
+import { ichiEventFunctions } from "./ichi-iot";
 
 const variables = ["v1", "v2", "v3", "v4", "v5"];
 export const textLanguageLabels = { javascript: "JavaScript", python: "Python", cpp: "C++" };
@@ -16,7 +17,7 @@ export const textExtensions = { javascript: "js", python: "py", cpp: "cpp" };
 
 export function generateEspIdfProgram(program: Program, board: BoardId) {
   if (isYolobit(board)) throw new ProgramError("ESP-IDF dùng cho dự án ESP32.");
-  if (!program.startup.length && !program.forever.length && !program.deviceEvents?.length && !program.events?.length) {
+  if (!program.startup.length && !program.forever.length && !program.deviceEvents?.length && !program.events?.length && !program.ichiEvents?.length) {
     throw new ProgramError("Hãy thêm ít nhất một lệnh vào chương trình.");
   }
   return emitCode(program, "cpp", board, "esp-idf");
@@ -53,6 +54,7 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
   let usesMusicTempo = false;
   let legacyBleReceive = false;
   let usesBle = false;
+  let usesIchi = false;
   let usesButtons = false;
   let usesMatrix = false;
   let usesMatrixFont = false;
@@ -78,6 +80,10 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
     if (!idf) throw new ProgramError("Khối Bluetooth LE cần nạp firmware ESP32 bằng ESP-IDF hoặc PlatformIO.", node.blockId);
     usesBle = true;
   };
+  const requireIchiFirmware = (node: { blockId?: string }) => {
+    if (!idf) throw new ProgramError("Khối ICHI IOT cần ESP-IDF hoặc PlatformIO (ESP-IDF).", node.blockId);
+    usesIchi = true;
+  };
   const requireButtons = (node: { blockId?: string }) => {
     if (!idf || !buttons) throw new ProgramError("Thêm khối cấu hình nút ESP32 trong nhóm GPIO và nạp bằng ESP-IDF hoặc PlatformIO.", node.blockId);
     usesButtons = true;
@@ -97,6 +103,12 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
       if (hardware !== undefined) return hardware;
     }
     switch (node.kind) {
+      case "ichiConnected":
+        requireIchiFirmware(node);
+        return "kido_ichi_iot::connected()";
+      case "ichiRead":
+        requireIchiFirmware(node);
+        return `kido_ichi_iot::read_${node.dataType}(${node.pin})`;
       case "kitExpression":
         if (!homebit) throw new ProgramError("Trên ESP32, khối HOME:BIT cần nạp bằng ESP-IDF hoặc PlatformIO.", node.blockId);
         return homebit.render(node, render, receivedIr);
@@ -226,6 +238,14 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
       }
       const val = "value" in node ? expression(node.value, received) : "";
       switch (node.kind) {
+        case "ichiIoT":
+          requireIchiFirmware(node);
+          emit(`kido_ichi_iot::${node.action === "wifi" ? "connect_wifi" : node.action}();`);
+          break;
+        case "ichiSend":
+          requireIchiFirmware(node);
+          emit(`kido_ichi_iot::publish_${node.dataType}(${node.pin}, ${val});`);
+          break;
         case "kitStatement":
           if (!homebit) throw new ProgramError("Trên ESP32, khối HOME:BIT cần nạp bằng ESP-IDF hoặc PlatformIO.", node.blockId);
           for (const line of homebit.render(node, (arg) => expression(arg, received), receivedIr).split("\n")) emit(line + ";");
@@ -455,6 +475,13 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
     lessonFunctions.push(`  void ${name}() {`, ...body, "  }", "");
     lessonSteps.push(`    bai_hoc.${name}();`);
   }
+  if (program.ichiEvents?.length) {
+    requireIchiFirmware(program.ichiEvents[0]);
+    const { functions, dispatch, listeners } = ichiEventFunctions(program.ichiEvents, (body) => lines(body, 2));
+    lessonFunctions.push(...functions);
+    startup.unshift(...listeners);
+    addLessonStep("xu_ly_su_kien_ichi_iot", dispatch);
+  }
   if (preview) {
     const setup = [];
     if (buttons) setup.push(hardwareCall("configureButtons", buttons.a, buttons.b));
@@ -622,6 +649,8 @@ function emitCode(program: Program, language: TextLanguage, board: BoardId, exec
 
     return [
       "// Kido Code · ESP-IDF", "// Thư viện", '#include "kido_idf_program.hpp"', ...(usesClock ? ['#include "esp_timer.h"'] : []),
+      ...(usesIchi ? ['#include "kido_ichi_iot.hpp"', "#ifndef CONFIG_MQTT_PROTOCOL_5",
+        '#error "Ichi IoT requires CONFIG_MQTT_PROTOCOL_5; regenerate sdkconfig with the current firmware defaults"', "#endif"] : []),
       "#include <string>", ...(usesTextLength ? ["#include <string_view>"] : []), ...(usesMatrix ? ['#include "kido_matrix.hpp"'] : []),
       ...(homebit?.used ? ['#include "kido_homebit.hpp"'] : []), "",
       `#if !defined(CONFIG_IDF_TARGET_${idfTargets[board].toUpperCase()})`,

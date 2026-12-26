@@ -40,9 +40,10 @@ test("kéo khối thật, chạy LED và giữ bản nháp Monaco sau tải lạ
   await expect(workspace).toBeVisible();
   await expect(workspace.getByText("lặp mãi", { exact: true })).toBeVisible();
   await expect(workspace.locator(".blocklyPath")).not.toHaveCount(0);
-  await expect.poll(() => workspace.locator(".blocklyPath").evaluateAll((paths) =>
-    paths.some((path) => path.getAttribute("fill")?.toLowerCase() === "#1167b2" || getComputedStyle(path).fill === "rgb(17, 103, 178)"))).toBe(true);
   const startBlock = workspace.getByText("khi bắt đầu", { exact: true });
+  const startPath = workspace.locator(".blocklyDraggable")
+    .filter({ has: page.getByText("khi bắt đầu", { exact: true }) }).locator(":scope > .blocklyPath");
+  await expect(startPath).toHaveCSS("fill", "rgb(34, 124, 209)");
   const old = await startBlock.boundingBox();
   expect(old).toBeTruthy();
   await page.mouse.move(old!.x + 20, old!.y + 5);
@@ -75,7 +76,7 @@ test("kéo khối thật, chạy LED và giữ bản nháp Monaco sau tải lạ
   await expect(monaco.locator(".view-lines")).toContainText(/delay\(250\)/);
   await monaco.locator(".view-lines").click({ position: { x: 80, y: 9 } });
   await page.keyboard.press("Control+Home");
-  await page.keyboard.type("// retained draft");
+  await page.keyboard.insertText("// retained draft");
   await expect(page.getByText(/Bản nháp chỉnh sửa/)).toBeVisible();
   await expect(page.getByText(/Đã lưu/)).toBeVisible();
   await page.reload();

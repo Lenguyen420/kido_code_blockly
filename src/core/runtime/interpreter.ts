@@ -35,6 +35,7 @@ export function wait(ms: number, signal: AbortSignal) {
 
 export async function runProgram(input: unknown, runtime: Runtime) {
   const program = validateProgram(input);
+  if (program.ichiEvents?.length) throw new ProgramError("Sự kiện ICHI IOT cần firmware ESP32.", program.ichiEvents[0].blockId);
   if (program.events?.length) {
     const roverEvent = program.events.find((event) => !event.kit);
     if (roverEvent) throw new ProgramError("Hãy kết nối Rover thật để nhận sự kiện hồng ngoại.", roverEvent.blockId);
@@ -61,6 +62,7 @@ export async function runProgram(input: unknown, runtime: Runtime) {
 
   async function expression(node: Expr): Promise<ChannelValue> {
     switch (node.kind) {
+      case "ichiConnected": case "ichiRead": throw unsupported(node);
       case "kitExpression": return homebit.read(node);
       case "yoloButton": if (hardware) throw unsupported(node); return runtime.button?.(node.button) ?? false;
       case "peripheralRead":
@@ -131,6 +133,7 @@ export async function runProgram(input: unknown, runtime: Runtime) {
 
   async function executeStatement(node: Statement): Promise<"break" | "continue" | undefined> {
     switch (node.kind) {
+      case "ichiIoT": case "ichiSend": throw unsupported(node);
       case "kitStatement": await homebit.command(node, expression); break;
       case "yoloTone":
         if (hardware) throw unsupported(node);

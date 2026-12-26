@@ -1,4 +1,5 @@
 export type BoardId = "esp32-devkit-v1" | "esp32-s3" | "esp32-c3" | "yolobit" | "yolobit-rover";
+export type IchiBoardType = "esp32-devkit-v1" | "esp32" | "esp32-s3" | "esp32-c3" | "homebit-v3";
 export type Language = "blocks" | "javascript" | "python" | "cpp";
 export type TextLanguage = Exclude<Language, "blocks">;
 export type ChannelValue = number | boolean | string;
@@ -31,7 +32,7 @@ export interface BoardProfile {
 }
 
 type ChannelData =
-  | { type: "number"; value: number; unit?: string; min?: number; max?: number }
+  | { type: "number"; value: number; unit?: string; min?: number; max?: number; integer?: boolean }
   | { type: "boolean"; value: boolean }
   | { type: "string"; value: string };
 
@@ -39,9 +40,13 @@ export type Channel = ChannelData & {
   id: string;
   name: string;
   access: "read" | "write" | "read-write";
+  reported?: boolean;
+  configuredValue?: ChannelValue;
+  createdAt?: string;
 };
 
 export interface Device {
+  mqttPaused?: boolean;
   id: string;
   name: string;
   boardId: BoardId;
@@ -49,6 +54,7 @@ export interface Device {
   lastSeen: string | null;
   firmwareVersion: string;
   channels: Channel[];
+  ichiBoardType?: IchiBoardType;
 }
 
 export interface WidgetLayout {
@@ -60,7 +66,7 @@ export interface WidgetLayout {
 
 export interface Widget {
   id: string;
-  type: "switch" | "button" | "slider" | "gauge" | "value" | "line-chart" | "led" | "terminal";
+  type: "switch" | "button" | "slider" | "gauge" | "value" | "line-chart" | "led" | "terminal" | "text-input";
   deviceId: string;
   channelId: string;
   config: JsonObject;
@@ -95,5 +101,6 @@ export interface Telemetry {
   channelId: string;
   value: ChannelValue;
   timestamp: string;
+  receivedAt?: string;
 }
 

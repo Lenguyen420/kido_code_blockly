@@ -1,8 +1,33 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createCipheriv, createHmac } from "node:crypto";
 import { BleResponse, encodeBleMessage, kidoBle, readBlePairingCodes, verifyBlePong } from "@/core/connection/ble-protocol";
 import { hasOtaCrc, otaCommand, otaSectorFrames, otaSectorSize } from "@/core/connection/ble-ota-protocol";
 import { createOtaCipher, encryptOtaSector, signOtaBoot, signOtaImage } from "@/core/connection/ble-ota-authorization";
+import { writeBleFirmware } from "@/core/connection/ble-ota";
+
+it("requires USB migration before sending even a small application to a legacy OTA slot", async () => {
+  const app = Buffer.alloc(288);
+  app[0] = 0xe9;
+  app.writeUInt32LE(0xabcd5432, 32);
+  app.write("v5.5.4", 144);
+  app[176] = 1;
+  const status = new Uint8Array(15);
+  status.set([2, 0, 244]);
+  new DataView(status.buffer).setUint32(8, 0xf0000, true);
+  status.set([1, 5, 1], 12);
+  const write = vi.fn(async () => {});
+  const readValue = vi.fn(async () => new DataView(otaCommand(status).buffer));
+  await expect(writeBleFirmware({
+    control: { writeValueWithResponse: write },
+    data: { writeValueWithResponse: write, writeValueWithoutResponse: write },
+    status: { readValue, writeValueWithResponse: write },
+    identity: { readValue },
+  }, [{ address: 0x10000, data: app.toString("base64"), md5: "0".repeat(32),
+    otaApplication: true, otaSlotSize: 0x1c0000 }], 1, {
+    signal: new AbortController().signal, progress: vi.fn(), timing: vi.fn(), log: vi.fn(),
+  }, (operation) => operation, vi.fn(), "esp32")).rejects.toThrow("qua USB");
+  expect(write).not.toHaveBeenCalled();
+});
 
 it("matches the v1 wire format and reassembles only the matching ID", () => {
   const ping = Uint8Array.from({ length: 16 }, (_, index) => index);

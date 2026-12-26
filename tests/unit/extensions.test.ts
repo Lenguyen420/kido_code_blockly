@@ -47,7 +47,7 @@ it("filters the static catalog and installs and removes Rover features as one li
   expect(extensionToolbox(removed, "yolobit-rover")).toEqual([]);
   const roverToolbox = toolbox([], "yolobit-rover");
   const esp32Toolbox = toolbox([], "esp32-devkit-v1");
-  const names = ["Cơ bản", "Ngõ vào", "GPIO", "Âm nhạc", "LED", "Bluetooth", "Vòng lặp", "Logic", "Biến", "Tính toán", "Chữ viết"];
+  const names = ["Cơ bản", "Ngõ vào", "GPIO", "Âm nhạc", "LED", "Bluetooth", "ICHI IOT", "Vòng lặp", "Logic", "Biến", "Tính toán", "Chữ viết"];
   for (const boardToolbox of [roverToolbox, esp32Toolbox]) {
     expect(boardToolbox.contents.map((item) => "name" in item && item.name)).toEqual(names);
   }

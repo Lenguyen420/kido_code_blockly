@@ -1,6 +1,7 @@
 import { selectableBoardIds, boardProfiles } from "@/core/boards/profiles";
 import { isYolobit, yolobit } from "@/core/boards/yolobit";
 import { extensionCatalog } from "@/core/extensions/manager";
+import { ichiSampleFiles, ichiSampleTemplates } from "@/core/iot/sample-projects";
 import { templates } from "@/mocks/templates";
 import type { BoardId, BoardProfile, JsonObject } from "@/types/studio";
 import { studioApiEnabled, studioData } from "./studio-api";
@@ -20,7 +21,8 @@ export async function listBoards(): Promise<BoardProfile[]> {
 }
 
 export async function listTemplates(): Promise<readonly ProjectTemplate[]> {
-  return studioApiEnabled ? studioData<ProjectTemplate[]>("/templates") : templates;
+  const catalog = studioApiEnabled ? await studioData<ProjectTemplate[]>("/templates") : templates;
+  return [...catalog.filter(({ id }) => !Object.hasOwn(ichiSampleFiles, id)), ...ichiSampleTemplates];
 }
 
 export async function listExtensions(board?: BoardId) {

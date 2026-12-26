@@ -75,6 +75,7 @@ export function emitYolobitProgram(program: Program, { legacyRover = false, pers
   function expression(node: Expr): string {
     if (node.kind.startsWith("rover")) usesRover = true;
     switch (node.kind) {
+      case "ichiConnected": case "ichiRead": throw new ProgramError("Khối ICHI IOT cần firmware ESP32.", node.blockId);
       case "number": return String(node.value);
       case "boolean": return node.value ? "True" : "False";
       case "text":

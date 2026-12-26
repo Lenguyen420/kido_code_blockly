@@ -55,6 +55,16 @@ if (-not (Test-Path -LiteralPath $programSource) -or
     Copy-Item -LiteralPath $program.FullName -Destination $programSource
 }
 $sdkConfig = Join-Path $buildDirectory 'sdkconfig'
+$defaults = Join-Path $projectDirectory 'sdkconfig.defaults'
+$upgradeFlashConfig = $ReuseBuild -and (Test-Path -LiteralPath $sdkConfig -PathType Leaf) -and
+    (Select-String -LiteralPath $defaults -Pattern '^CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y$' -Quiet) -and
+    (Select-String -LiteralPath $sdkConfig -Pattern '^CONFIG_ESPTOOLPY_FLASHSIZE="2MB"$' -Quiet)
+if ($upgradeFlashConfig) {
+    # A generated 2 MB config overrides the shared defaults, including the IoT options.
+    $backup = "$sdkConfig.pre-4mb.$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    Move-Item -LiteralPath $sdkConfig -Destination $backup
+    Write-Host "Regenerating ESP-IDF sdkconfig for the 4 MB partition table. Backup: $backup"
+}
 . (Join-Path $PSScriptRoot 'esp32-ota-config.ps1')
 Set-KidoOtaConfig $sdkConfig
 $cacheArgs = @()
@@ -73,7 +83,7 @@ foreach ($relative in 'CMakeLists.txt','main/CMakeLists.txt','sdkconfig.defaults
 }
 $stamp = $stampInputs -join '|'
 $ninja = $null
-if ($ReuseBuild -and -not $Port -and (Test-Path -LiteralPath $stampPath) -and
+if ($ReuseBuild -and -not $Port -and -not $upgradeFlashConfig -and (Test-Path -LiteralPath $stampPath) -and
     (Get-Content -LiteralPath $stampPath -Raw) -eq $stamp -and (Test-Path -LiteralPath $cmakeCache)) {
     $ninjaEntry = Select-String -LiteralPath $cmakeCache -Pattern '^CMAKE_MAKE_PROGRAM:FILEPATH=(.+[/\\]ninja\.exe)$'
     if ($ninjaEntry) { $ninja = $ninjaEntry.Matches[0].Groups[1].Value }

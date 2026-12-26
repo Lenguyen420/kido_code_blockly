@@ -17,6 +17,7 @@
 #include "kido_ble_program_runtime.hpp"
 #include "kido_ble_ota.hpp"
 #include "kido_live_runtime.hpp"
+#include "kido_ichi_provisioning.hpp"
 
 #ifdef KIDO_HAS_PROGRAM
 void kido_run_program();
@@ -79,6 +80,12 @@ int hex_value(char ch) {
     return -1;
 }
 
+std::array<uint8_t, kido_live::response_size> live_or_provision(uint32_t source, const uint8_t* request) {
+    if (!kido_ichi_provisioning::matches(request[0])) return kido_live::command(source, request);
+    const auto mode = kido_ichi_provisioning::storage_mode();
+    return {kido_ichi_provisioning::command(mode, source, request), mode, 0};
+}
+
 void answer_usb_live(const char* line, size_t length) {
     if (length != usb_live_length || std::memcmp(line, usb_live, sizeof(usb_live) - 1) != 0) return;
     const char* id = line + sizeof(usb_live) - 1;
@@ -89,7 +96,8 @@ void answer_usb_live(const char* line, size_t length) {
         if (high < 0 || low < 0) return;
         request[i] = high * 16 + low;
     }
-    const auto result = kido_live::command(kido_live::usb_source, request.data());
+    const auto result = live_or_provision(kido_live::usb_source, request.data());
+    kido_ichi_provisioning::clear_memory(request.data(), request.size());
     char response[32];
     const auto size = std::snprintf(response, sizeof(response), "\nKIDO/1 ACK %.4s %02x%02x%02x\n", id,
                                    unsigned(result[0]), unsigned(result[1]), unsigned(result[2]));
@@ -103,6 +111,7 @@ void usb_task(void*) {
     uint8_t bytes[64];
     while (true) {
         const int count = uart_read_bytes(UART_NUM_0, bytes, sizeof(bytes), pdMS_TO_TICKS(250));
+        kido_ichi_provisioning::expire();
         for (int i = 0; i < count; ++i) {
             const uint8_t byte = bytes[i];
             if (byte == '\n' || byte == '\r') {
@@ -110,6 +119,7 @@ void usb_task(void*) {
                     answer_usb_ping(line.data(), length);
                     answer_usb_live(line.data(), length);
                 }
+                kido_ichi_provisioning::clear_memory(line.data(), length);
                 length = 0;
                 overflow = false;
             } else if (length == line.size()) {
@@ -118,6 +128,7 @@ void usb_task(void*) {
                 line[length++] = static_cast<char>(byte);
             }
         }
+        if (count > 0) kido_ichi_provisioning::clear_memory(bytes, count);
     }
 }
 
@@ -246,7 +257,7 @@ int receive_live(uint16_t handle, const uint8_t* frame, size_t size) {
     const auto id = get_u16(frame + 2);
     if (frame[0] != version || frame[1] != live_request || !id || get_u16(frame + 4) != kido_live::request_size ||
         get_u16(frame + 6) != 0) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
-    const auto result = kido_live::command(handle, frame + header_size);
+    const auto result = live_or_provision(handle, frame + header_size);
     respond(handle, live_response, id, result.data(), result.size());
     return 0;
 }
@@ -261,6 +272,7 @@ int gap_event(ble_gap_event* event, void*) {
             else advertise();
             break;
         case BLE_GAP_EVENT_DISCONNECT:
+            kido_ichi_provisioning::disconnected(event->disconnect.conn.conn_handle);
             kido_live::disconnected(event->disconnect.conn.conn_handle);
             ESP_LOGI(tag, "BLE disconnected, reason=%d", event->disconnect.reason);
             kido_ota_permission::finish_security(event->disconnect.conn.conn_handle);
@@ -360,6 +372,15 @@ void program_task(void*) {
 static void init_ble();
 
 extern "C" void app_main() {
+    if (!kido_ble_ota::has_supported_layout()) {
+        ESP_LOGE(tag, "Incompatible OTA partitions. Install the full firmware over USB.");
+        esp_ota_img_states_t state;
+        if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK &&
+            state == ESP_OTA_IMG_PENDING_VERIFY) {
+            esp_ota_mark_app_invalid_rollback_and_reboot();
+        }
+        return;
+    }
     kido_ble_ota::check_running_image();
     kido_live::initialize();
     ESP_ERROR_CHECK(xTaskCreate(kido_live::watchdog, "kido_live", 3072, nullptr, 6, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);

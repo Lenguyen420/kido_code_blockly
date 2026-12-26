@@ -3,9 +3,12 @@ import { expect, test } from "@playwright/test";
 test("xác minh ESP32 qua PONG và nạp BLE OTA khi firmware đã hỗ trợ", async ({ page }) => {
   await page.addInitScript(() => {
     const device = new EventTarget();
+    let refreshNotifications = false;
+    let refreshed = false;
     const notify = Object.assign(new EventTarget(), {
       value: undefined as DataView | undefined,
       async startNotifications() { return this; },
+      async stopNotifications() { refreshed = true; },
     });
     let part = 0;
     const nonce = new Uint8Array(17);
@@ -29,6 +32,7 @@ test("xác minh ESP32 qua PONG và nạp BLE OTA khi firmware đã hỗ trợ", 
     const receive = {
       async writeValueWithResponse(bytes: Uint8Array) {
         document.documentElement.dataset.pingWritten = "true";
+        if (refreshNotifications && !refreshed) throw new DOMException("GATT notification unavailable", "UnknownError");
         if (bytes.length > 20 || bytes[0] !== 1 || bytes[1] !== 1) throw new Error("Invalid GATT write");
         const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
         const offset = header.getUint16(6, true);
@@ -39,6 +43,7 @@ test("xác minh ESP32 qua PONG và nạp BLE OTA khi firmware đã hỗ trợ", 
         part = 0;
         nonce[16] = validProfile ? 3 : 2;
         validProfile = true;
+        refreshNotifications = true;
         for (const position of [0, 12]) {
           const data = nonce.subarray(position, position + 12);
           const frame = Uint8Array.from([1, 2, bytes[2], bytes[3], 17, 0, position, 0, ...data]);

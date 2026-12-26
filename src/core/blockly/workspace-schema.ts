@@ -2,6 +2,7 @@ import { roverBlockDefinitions } from "@/core/extensions/rover/blocks";
 import { yolobitKitBlocks } from "@/core/extensions/yolobit-kits";
 import { standardBlockTypes } from "./toolbox-items";
 import { peripheralDefinitions } from "./peripheral-blocks";
+import { ichiIoTBlockTypes, validIchiBlockFields } from "./ichi-iot-fields";
 import type { JsonObject, JsonValue } from "@/types/studio";
 
 const supported = new Set([
@@ -20,6 +21,7 @@ const supported = new Set([
   "kido_wait_seconds", "kido_change", "kido_led_toggle", "kido_abs", "kido_minmax", "kido_logic", "kido_not",
   ...standardBlockTypes,
   ...peripheralDefinitions.map(({ type }) => type),
+  ...ichiIoTBlockTypes,
   ...roverBlockDefinitions.map(({ type }) => type),
   ...yolobitKitBlocks.keys(),
   "kido_homebit_esp_i2c",
@@ -72,6 +74,8 @@ export function isSupportedWorkspace(workspace: JsonObject) {
     }
     if (block.type === "lists_create_with" && listItemCount(block.extraState) === undefined) return false;
     if (block.fields !== undefined && !isObject(block.fields)) return false;
+    if (ichiIoTBlockTypes.has(block.type) && (block.data !== undefined || block.extraState !== undefined ||
+      (isObject(block.fields) && !validIchiBlockFields(block.type, block.fields)))) return false;
     if (block.next !== undefined) {
       if (!isObject(block.next) || !isObject(block.next.block)) return false;
       pending.push(block.next.block);

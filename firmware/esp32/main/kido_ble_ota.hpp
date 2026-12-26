@@ -90,6 +90,15 @@ const esp_partition_t* update_slot() {
     return slot;
 }
 
+bool has_supported_layout() {
+    const auto* ota0 = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, nullptr);
+    const auto* ota1 = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, nullptr);
+    const auto* otadata = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_OTA, nullptr);
+    return ota0 && ota0->address == 0x10000 && ota0->size == 0x1c0000 &&
+           ota1 && ota1->address == 0x1d0000 && ota1->size == 0x1c0000 &&
+           otadata && otadata->address == 0x390000 && otadata->size == 0x2000;
+}
+
 uint8_t slot_index(const esp_partition_t* partition) {
     if (!partition || partition->subtype < ESP_PARTITION_SUBTYPE_APP_OTA_MIN ||
         partition->subtype >= ESP_PARTITION_SUBTYPE_APP_OTA_MAX) return 0xff;

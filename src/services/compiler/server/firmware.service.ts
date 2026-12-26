@@ -27,7 +27,7 @@ export async function readFirmware(directory: string, manifestName: string, targ
     throw new Error("Địa chỉ bootloader hoặc vùng flash trong manifest không hợp lệ.");
   }
   const appAddresses = new Set<number>();
-  const otaSlots = new Set<number>();
+  const otaSlots = new Map<number, number>();
   let otaData: { address: number; capacity: number } | undefined;
   for (let offset = 0; offset + 32 <= table.binary.length && table.binary.readUInt16LE(offset) === 0x50aa; offset += 32) {
     const type = table.binary[offset + 2];
@@ -36,7 +36,7 @@ export async function readFirmware(directory: string, manifestName: string, targ
     const capacity = table.binary.readUInt32LE(offset + 8);
     if (type === 1 && subtype === 0 && capacity === 0x2000) otaData = { address, capacity };
     if (type !== 0) continue;
-    if (subtype === 0x10 || subtype === 0x11) otaSlots.add(address);
+    if (subtype === 0x10 || subtype === 0x11) otaSlots.set(address, capacity);
     if (segments.some((segment) => segment !== boot && segment !== table &&
       segment.address === address && segment.binary.length <= capacity && segment.binary[0] === 0xe9)) appAddresses.add(address);
   }
@@ -64,7 +64,9 @@ export async function readFirmware(directory: string, manifestName: string, targ
       data: binary.toString("base64"),
       md5: createHash("md5").update(binary).update(padding).digest("hex"),
       chunkMd5,
-      ...(otaLayout && otaSlots.has(address) && appAddresses.has(address) ? { otaApplication: true as const } : {}),
+      ...(otaLayout && otaSlots.has(address) && appAddresses.has(address)
+        ? { otaApplication: true as const, otaSlotSize: Math.min(...otaSlots.values()) }
+        : {}),
     };
   });
 }

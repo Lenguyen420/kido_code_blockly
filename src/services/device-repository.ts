@@ -81,7 +81,7 @@ export async function setDeviceStatus(id: string, status: Device["status"]) {
   }));
 }
 
-export type DeviceHistory = { telemetry: Telemetry[]; commands: (Command & { ack?: Ack })[] };
+export type DeviceHistory = { telemetry: Telemetry[]; commands: (Command & { ack?: Ack; deliveryStatus?: "pending" | "sent" | "acknowledged" | "failed" | "expired" })[] };
 export async function readDeviceHistory(id: string): Promise<DeviceHistory> {
   if (studioApiEnabled) {
     try {

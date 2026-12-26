@@ -4,6 +4,9 @@ import * as Blockly from "blockly";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { Hand, Maximize2, Plus, Redo2, Undo2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { registerBlocks, toolbox } from "@/core/blockly/blocks";
+import { setIchiBlockStreams } from "@/core/blockly/ichi-iot-blocks";
+import { bindIchiWifi, type IchiWifiStore } from "@/core/blockly/ichi-wifi-field";
+import type { IchiBlockStream } from "@/core/blockly/ichi-iot-fields";
 import { createBlockDragSounds } from "@/core/blockly/drag-sounds";
 import { blocklyCategoryColors, darkBlocklyTheme, lightBlocklyTheme } from "@/core/blockly/theme";
 import type { ExtensionId } from "@/core/extensions/catalog";
@@ -13,11 +16,15 @@ import { useStudioPreferences } from "@/stores/studio-preferences";
 import { ExtensionCatalog } from "@/components/extensions/extension-panel";
 import { Button } from "@/components/ui/button";
 import { Feedback } from "@/components/ui/studio-ui";
+import { getIchiGuest, onIchiSessionInvalidated, resumeIchiGuest } from "@/services/ichi-api";
+import { ichiDatastreams, ichiProjectLinks } from "@/services/ichi-repository";
 import type { BoardId, JsonObject } from "@/types/studio";
 
-export function BlocksWorkspace({ initial, onChange, blockError, tools, board, snapshotRef }: {
+export function BlocksWorkspace({ initial, onChange, blockError, tools, board, snapshotRef, iotProjectId, onIchiStreams, ichiWifi }: {
   snapshotRef?: RefObject<(() => JsonObject) | null>;
-  initial: JsonObject; onChange: (workspace: JsonObject) => void; blockError?: string; tools?: ReactNode; board: BoardId;
+  initial: JsonObject; onChange: (workspace: JsonObject) => void; blockError?: string; tools?: ReactNode; board: BoardId; iotProjectId?: string;
+  onIchiStreams?: (streams: readonly IchiBlockStream[]) => void;
+  ichiWifi?: IchiWifiStore;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const workspace = useRef<Blockly.WorkspaceSvg | null>(null);
@@ -44,6 +51,7 @@ export function BlocksWorkspace({ initial, onChange, blockError, tools, board, s
       grid: { spacing: 28, length: 2, colour: "var(--workspace-grid)", snap: false },
     });
     workspace.current = instance;
+    if (ichiWifi) bindIchiWifi(instance, ichiWifi);
     const widget = Blockly.WidgetDiv.getDiv();
     const viewport = window.visualViewport;
     const updateInputPosition = () => {
@@ -92,7 +100,39 @@ export function BlocksWorkspace({ initial, onChange, blockError, tools, board, s
       instance.dispose();
       workspace.current = null;
     };
-  }, [onChange, board, snapshotRef]);
+  }, [onChange, board, snapshotRef, ichiWifi]);
+
+  useEffect(() => {
+    const instance = workspace.current;
+    const projectId = iotProjectId;
+    if (!instance || !projectId) return;
+    let request = 0;
+    const setStreams = (streams: readonly IchiBlockStream[]) => {
+      setIchiBlockStreams(instance, streams, true);
+      onIchiStreams?.(streams);
+    };
+    const clear = () => { request++; setStreams([]); };
+    const load = async () => {
+      const current = ++request;
+      try {
+        const { guestId } = await resumeIchiGuest();
+        if (current !== request) return;
+        const link = await ichiProjectLinks.get(projectId);
+        if (current !== request || guestId !== getIchiGuest()?.guestId) return;
+        const streams = link ? await ichiDatastreams.list(link.deviceId) : [];
+        if (current === request && guestId === getIchiGuest()?.guestId) {
+          setStreams(streams.map(({ virtualPin, name, dataType, direction }) => ({ virtualPin, name, dataType, direction })));
+        }
+      } catch {
+        if (current === request) clear();
+      }
+    };
+    const refresh = () => { clear(); void load(); };
+    const stop = onIchiSessionInvalidated(clear);
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => { request++; stop(); window.removeEventListener("focus", refresh); };
+  }, [board, iotProjectId, onChange, onIchiStreams, snapshotRef]);
 
   useEffect(() => {
     workspace.current?.updateToolbox(toolbox([...extensions, ...projectExtensions], board));

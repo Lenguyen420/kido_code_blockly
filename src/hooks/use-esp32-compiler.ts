@@ -14,6 +14,7 @@ type Operation = "connect" | "flash";
 const compilerPreference = "kido.esp32-compiler";
 const secondsFormat = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
 type BluetoothUpload = (firmware: FirmwareImage[], options: BleOtaOptions) => Promise<void>;
+type PrepareProvisioning = (signal: AbortSignal) => Promise<(port: SerialPort | undefined) => Promise<void>>;
 
 function initialCompiler(): Esp32Compiler {
   try {
@@ -142,7 +143,8 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
     }
   }
 
-  async function flash(program: () => Program, uploadBluetooth?: BluetoothUpload, releaseLiveUsb?: () => Promise<SerialPort>) {
+  async function flash(program: () => Program, uploadBluetooth?: BluetoothUpload, releaseLiveUsb?: () => Promise<SerialPort>,
+    prepareProvisioning?: PrepareProvisioning) {
     const session = device.current;
     if (active.current || isYolobit(board) || !session) return;
     const started = performance.now();
@@ -180,6 +182,7 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
         assertCurrentProgram();
         operation.signal.throwIfAborted();
         const signal = operation.signal;
+        const provision = await prepareProvisioning?.(signal);
         const firmware = await firmwareCompilerClient.build(request, signal, ({ text, level }) => log(text, level), (event) => {
           timing(event.stage, event.ms, event.cache === "hit" ? "dùng lại firmware" : event.cache === "miss" ? "chưa có firmware" : "");
           if (event.stage === "Cache Lookup" && event.cache !== "hit") logInfo(`Đang biên dịch bằng ${compilerLabels[compiler]}…`);
@@ -204,6 +207,7 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
             },
           });
           log("100% · ESP32 đã khởi động lại và xác nhận đang chạy firmware mới qua Bluetooth.", "Success");
+          await provision?.(undefined);
           return;
         }
         if (!selected) throw new Error("Chưa chọn cổng USB.");
@@ -232,6 +236,7 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
           timing,
         });
         log(written ? "100% · Đã nạp và xác minh firmware." : "Firmware trên bo đã khớp với chương trình hiện tại.", "Success");
+        await provision?.(selected);
       });
     } catch (error) {
       if (!operation.signal.aborted) {

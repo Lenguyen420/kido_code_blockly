@@ -12,7 +12,7 @@ import { StorageStatus } from "./storage-status";
 import { StudioTiles } from "./studio-tiles";
 import { ThemeToggle } from "./theme-toggle";
 
-const shortcutRoutes = ["home", "projects", "templates"] as const;
+const shortcutRoutes = ["home", "projects", "iot", "templates"] as const;
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -38,7 +38,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         onClick={(event) => { if (event.target === event.currentTarget) closeDrawer(); }}>
         <div className="space-y-4 p-4 sm:p-6">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-2xl font-black tracking-tight">Khám phá Kido Code</h2>
+            <h2 className="text-2xl font-black tracking-tight">Khám phá Ichi Coder</h2>
             <Button type="button" variant="ghost" size="icon" aria-label="Đóng điều hướng" onClick={closeDrawer}><X /></Button>
           </div>
           <nav aria-label="Điều hướng chính"><StudioTiles compact pathname={pathname} onNavigate={closeDrawer} /></nav>

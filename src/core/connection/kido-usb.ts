@@ -17,9 +17,9 @@ export class KidoUsbConnection {
     });
   }
 
-  async connect() {
+  async connect(port?: SerialPort) {
     try {
-      await this.serial.connect(115200);
+      await this.serial.connect(115200, port);
       if (!this.serial.connected) return false;
       await this.ping();
       this.serial.signal.throwIfAborted();
@@ -39,15 +39,15 @@ export class KidoUsbConnection {
 
   liveConnection(): LiveLink {
     const signal = this.serial.signal;
-    return { signal, exchange: (payload) => this.exchangeLive(payload, signal) };
+    return { signal, exchange: (payload, sensitive) => this.exchangeLive(payload, signal, sensitive) };
   }
 
-  private exchangeLive(payload: Uint8Array, lifetime: AbortSignal) {
+  private exchangeLive(payload: Uint8Array, lifetime: AbortSignal, sensitive = false) {
     lifetime.throwIfAborted();
     this.nextLiveId = this.nextLiveId % 65535 + 1;
     const id = this.nextLiveId.toString(16).padStart(4, "0");
     const hex = Array.from(payload, (byte) => byte.toString(16).padStart(2, "0")).join("");
-    const signal = AbortSignal.any([lifetime, AbortSignal.timeout(1400)]);
+    const signal = AbortSignal.any([lifetime, AbortSignal.timeout(sensitive ? 8_000 : 1400)]);
     return new Promise<Uint8Array>((resolve, reject) => {
       let input = "";
       const cleanup = () => {
@@ -71,7 +71,7 @@ export class KidoUsbConnection {
       };
       signal.addEventListener("abort", abort, { once: true });
       this.serial.addEventListener("data", receive);
-      void this.serial.write(`\nKIDO/1 LIVE ${id} ${hex}\n`).catch((error) => { cleanup(); reject(error); });
+      void this.serial.write(`\nKIDO/1 LIVE ${id} ${hex}\n`, !sensitive).catch((error) => { cleanup(); reject(error); });
     });
   }
 

@@ -10,6 +10,7 @@ import { extensionToolbox, managedBlockDefinitions } from "@/core/extensions/man
 import { HomebitPinField, homebitPinField } from "@/core/extensions/homebit-v3/pin-field";
 import { booleanShadow as truth, numberShadow as numeric, textShadow, sharedBlocks, toolboxBlock as block, toolboxCategory as category } from "./toolbox-items";
 import { RoverColorField } from "./rover-color-field";
+import { ichiIoTToolbox, registerIchiIoTBlocks } from "./ichi-iot-blocks";
 import { basicPeripheralItems, inputPeripheralItems, ledPeripheralItems, musicPeripheralItems, peripheralDefinitions } from "./peripheral-blocks";
 
 const pin = { type: "field_number", name: "PIN", value: 2, min: 0, max: 48, precision: 1 };
@@ -28,6 +29,7 @@ export function registerBlocks() {
   Blockly.setLocale(Object.fromEntries(Object.entries(vi).filter((entry): entry is [string, string] => typeof entry[1] === "string")));
   Blockly.fieldRegistry.register("kido_field_rover_color", RoverColorField);
   Blockly.fieldRegistry.register(homebitPinField, HomebitPinField);
+  registerIchiIoTBlocks();
   Blockly.common.defineBlocksWithJsonArray([
     ...managedBlockDefinitions,
     ...peripheralDefinitions,
@@ -157,6 +159,7 @@ export function toolbox(extensions: readonly ExtensionId[], board: BoardId): Blo
       block("kido_ble_gamepad"), block("kido_ble_disconnect"),
       ...(!yolo ? [block("kido_ble_start"), block("kido_ble_receive"), block("kido_ble_message")] : []),
     ]),
+    category("ICHI IOT", "ichiIot", ichiIoTToolbox),
     category("Vòng lặp", "loops", [
       block("kido_wait_until"), block("controls_repeat_ext", { TIMES: numeric(10) }), block("kido_while"),
       block("kido_count", { FROM: numeric(1), TO: numeric(10), STEP: numeric(1) }),

@@ -8,6 +8,6 @@ const Studio = dynamic(() => import("./editor-studio"), {
   loading: () => <LoadingState message="Đang mở trình lập trình…" />,
 });
 
-export function EditorRoute({ id }: { id: string }) {
-  return <Studio key={id} id={id} />;
+export function EditorRoute({ id, iotEnabled, mqttEndpoint }: { id: string; iotEnabled: boolean; mqttEndpoint?: string }) {
+  return <Studio key={id} id={id} iotEnabled={iotEnabled} mqttEndpoint={mqttEndpoint} />;
 }

@@ -1,0 +1,53 @@
+{
+  "format": "kido-project",
+  "version": 1,
+  "project": {
+    "id": "c5517ef4-966e-4fe2-8834-c3cdbede53bc",
+    "name": "ICHI IOT · Trạm DHT20",
+    "description": "ESP32 DevKit V1 đọc DHT20 qua SDA GPIO21 và SCL GPIO22, gửi nhiệt độ V0 và độ ẩm V1 lên Dashboard mỗi 2 giây khi kết nối.",
+    "boardId": "esp32-devkit-v1",
+    "language": "blocks",
+    "schemaVersion": 1,
+    "generatedCode": {},
+    "editedCode": {},
+    "components": [],
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "workspace": {
+      "blocks": {
+        "languageVersion": 0,
+        "blocks": [
+          { "type": "kido_homebit_esp_i2c", "x": 35, "y": 35, "fields": { "SDA": 21, "SCL": 22, "LCD": "27" } },
+          {
+            "type": "kido_start", "data": "ichi-dht20", "x": 35, "y": 115,
+            "inputs": { "BODY": { "block": { "type": "kido_ichi_iot_wifi", "next": { "block": { "type": "kido_ichi_iot_connect" } } } } }
+          },
+          {
+            "type": "kido_forever", "x": 35, "y": 260,
+            "inputs": { "BODY": { "block": {
+              "type": "kido_ichi_iot_update",
+              "next": { "block": {
+                "type": "kido_if",
+                "inputs": {
+                  "TEST": { "block": { "type": "kido_ichi_iot_is_connected" } },
+                  "THEN": { "block": {
+                    "type": "kido_homebit_dht_measure",
+                    "next": { "block": {
+                      "type": "kido_ichi_iot_send", "fields": { "PIN": "V0", "DATA_TYPE": "float" },
+                      "inputs": { "VALUE": { "block": { "type": "kido_homebit_dht_read", "fields": { "DATA": "temperature" } } } },
+                      "next": { "block": {
+                        "type": "kido_ichi_iot_send", "fields": { "PIN": "V1", "DATA_TYPE": "float" },
+                        "inputs": { "VALUE": { "block": { "type": "kido_homebit_dht_read", "fields": { "DATA": "humidity" } } } }
+                      } }
+                    } }
+                  } }
+                },
+                "next": { "block": { "type": "kido_delay", "inputs": { "MS": { "block": { "type": "kido_number", "fields": { "VALUE": 2000 } } } } } }
+              } }
+            } } }
+          }
+        ]
+      }
+    }
+  }
+}

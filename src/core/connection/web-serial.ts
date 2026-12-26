@@ -95,7 +95,7 @@ export class WebSerialConnection extends EventTarget {
     }
   }
 
-  async write(text: string) {
+  async write(text: string, logTraffic = true) {
     if (!this.connected || !this.writer) throw new Error("Cổng USB đã ngắt kết nối.");
     const signal = this.signal;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -107,7 +107,7 @@ export class WebSerialConnection extends EventTarget {
         }),
       ]);
       signal.throwIfAborted();
-      this.events.traffic("TX", text);
+      if (logTraffic) this.events.traffic("TX", text);
     } catch (error) {
       void this.disconnect(serialError(error)).catch(() => {});
       throw error;

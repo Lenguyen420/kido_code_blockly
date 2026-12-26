@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ArrowLeft, Bluetooth, Cable, Check, Download, Upload } from "lucide-react";
+import { ArrowLeft, Bluetooth, Cable, Check, Download, Settings2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Feedback, PageTitle, fieldClass, panelClass } from "@/components/ui/studio-ui";
 import { LoadingState } from "@/components/layout/loading-state";
@@ -14,6 +14,11 @@ import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { boardProfiles } from "@/core/boards/profiles";
 import { kidoBleProgram } from "@/core/connection/ble-protocol";
 import { live } from "@/core/connection/esp32-live";
+import { ichiEducationWarning, probeIchiStorage, type IchiStorageMode } from "@/core/connection/ichi-provisioning";
+import { KidoUsbConnection } from "@/core/connection/kido-usb";
+import { hasIchiIoTBlocks } from "@/core/blockly/translate";
+import { ichiIoTBlocks } from "@/core/blockly/ichi-iot-fields";
+import type { IchiWifi } from "@/core/blockly/ichi-wifi-field";
 import { compilerLabels } from "@/configs/compiler.config";
 import type { DeviceTransport } from "@/core/boards/connection";
 import { generateYolobitProgram } from "@/core/extensions/rover/generator";
@@ -23,17 +28,22 @@ import { useStudioPreferences } from "@/stores/studio-preferences";
 import { ProgramError } from "@/core/ir/program";
 import { textExtensions, textLanguageLabels } from "@/core/generators/generate";
 import { textLanguages } from "@/core/projects/schema";
-import { editorReturnHref } from "@/core/navigation/routes";
+import { editorReturnHref, studioRoutes } from "@/core/navigation/routes";
+import { iotProjectHref } from "@/core/iot/routes";
+import type { IchiBlockStream } from "@/core/blockly/ichi-iot-fields";
 import { useLocalQuery } from "@/hooks/use-local-query";
 import { useEsp32Compiler } from "@/hooks/use-esp32-compiler";
 import { useSimulator } from "@/hooks/use-simulator";
-import { exportWorkspaceFirmwareSource, generateWorkspaceCode, generateWorkspaceFromCpp, getWorkspaceCodePreview, workspaceToProgram } from "@/services/generator/code-generator.service";
+import { exportWorkspaceFirmwareSource, generateWorkspaceCode, generateWorkspaceFromCpp, getWorkspaceCodePreview, workspaceToFirmwareProgram, workspaceToProgram } from "@/services/generator/code-generator.service";
 import { exportProject, projectRepository, updateProject } from "@/services/project-repository";
+import { prepareIchiFlashProvisioning, waitForIchiOnline, type IchiFlashToken } from "@/services/device/ichi-flash-provisioning";
+import { onIchiSessionInvalidated } from "@/services/ichi-api";
 import { downloadText, safeName } from "@/utils/download";
 import { SimulationControls } from "@/components/simulator/simulator-panel";
 import { ActivityLog } from "./activity-log";
 import { BlocksWorkspace } from "./blocks-workspace";
 import { DeviceConnectionDialog } from "./device-connection-dialog";
+import { IchiProvisioningDialog } from "./ichi-provisioning-dialog";
 import { useDeviceConnection } from "./use-device-connection";
 import { useEsp32Live } from "./use-esp32-live";
 import type { JsonObject, Language, Project, TextLanguage } from "@/types/studio";
@@ -45,7 +55,7 @@ const MonacoSurface = dynamic(() => import("./monaco-surface"), {
 });
 const languageLabels = { blocks: "Khối lệnh", ...textLanguageLabels };
 
-export default function EditorStudio({ id }: { id: string }) {
+export default function EditorStudio({ id, iotEnabled, mqttEndpoint }: { id: string; iotEnabled: boolean; mqttEndpoint?: string }) {
   const returnHref = editorReturnHref(useSearchParams().get("from"));
   const load = useCallback(() => projectRepository.get(id).then((project) => project ?? null), [id]);
   const query = useLocalQuery(load);
@@ -55,13 +65,28 @@ export default function EditorStudio({ id }: { id: string }) {
     <PageTitle title="Trình lập trình" description="Không tìm thấy dự án."/>
     <Button asChild><Link href="/projects">Về danh sách dự án</Link></Button>
   </section>;
-  return <EditorWorkspace key={query.value.id} initial={query.value} returnHref={returnHref} />;
+  return <EditorWorkspace key={query.value.id} initial={query.value} returnHref={returnHref} iotEnabled={iotEnabled} mqttEndpoint={mqttEndpoint} />;
 }
 
-function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref: string }) {
+function EditorWorkspace({ initial, returnHref, iotEnabled, mqttEndpoint }: {
+  initial: Project; returnHref: string; iotEnabled: boolean; mqttEndpoint?: string;
+}) {
   const [project, setProject] = useState(initial);
   const latest = useRef(initial);
   const workspaceSnapshot = useRef<(() => JsonObject) | null>(null);
+  const ichiWifi = useRef<IchiWifi | undefined>(undefined);
+  const ichiFlashToken = useRef<IchiFlashToken | undefined>(undefined);
+  const onlineCheck = useRef<AbortController | undefined>(undefined);
+  useEffect(() => {
+    const stop = onIchiSessionInvalidated(() => {
+      ichiFlashToken.current = undefined;
+      onlineCheck.current?.abort();
+    });
+    return () => {
+      stop();
+      onlineCheck.current?.abort();
+    };
+  }, [project.id]);
   const connectionDialog = useRef<HTMLDialogElement>(null);
   const driverInput = useRef<HTMLInputElement>(null);
   const saveQueue = useRef(Promise.resolve());
@@ -119,14 +144,15 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
   const installedExtensions = useStudioPreferences((state) => state.extensions);
   const hasDrivers = roverBoard && yolobitKits.some(({ entry }) => extensionInstalled(entry.id, installedExtensions));
   const { language } = project;
+  const [ichiStreams, setIchiStreams] = useState<readonly IchiBlockStream[]>([]);
   const readOnlyCode = roverBoard && language !== "cpp";
   const draft = language === "blocks" || readOnlyCode ? undefined : project.editedCode[language];
   const code = useMemo<{ source: string; requiresAdapter?: boolean; error?: string }>(() => {
     if (language === "blocks") return { source: "" };
     if (draft !== undefined) return { source: draft };
-    try { return getWorkspaceCodePreview(project.workspace, language, project.boardId); }
+    try { return getWorkspaceCodePreview(project.workspace, language, project.boardId, ichiStreams); }
     catch (error) { return { source: "", error: error instanceof Error ? error.message : "Không thể tạo mã." }; }
-  }, [draft, language, project.boardId, project.workspace]);
+  }, [draft, ichiStreams, language, project.boardId, project.workspace]);
   const roverPreview = useMemo(() => {
     if (!roverBoard || !usbConnected) return;
     try {
@@ -165,7 +191,7 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
     if (draft !== undefined && !window.confirm("Thay bản nháp bằng mã mới từ khối lệnh?")) return;
     try {
       const workspace = currentWorkspace();
-      const source = generateWorkspaceCode(workspace, mode, project.boardId);
+      const source = generateWorkspaceCode(workspace, mode, project.boardId, ichiStreams);
       const editedCode = { ...latest.current.editedCode };
       delete editedCode[mode];
       persist({ workspace, generatedCode: { ...latest.current.generatedCode, [mode]: source }, editedCode });
@@ -184,7 +210,7 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
     }
     const previousWorkspace = currentWorkspace();
     try {
-      const generated = getWorkspaceCodePreview(previousWorkspace, "cpp", boardId);
+      const generated = getWorkspaceCodePreview(previousWorkspace, "cpp", boardId, ichiStreams);
       if (source === generated.source) {
         persist({ language: "blocks" });
         return;
@@ -205,11 +231,11 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
     }
   }
 
-  const blockProgram = () => workspaceToProgram(currentWorkspace());
+  const blockProgram = () => workspaceToFirmwareProgram(currentWorkspace(), ichiStreams);
 
   function exportSource() {
     try {
-      const source = exportWorkspaceFirmwareSource(currentWorkspace(), project.boardId);
+      const source = exportWorkspaceFirmwareSource(currentWorkspace(), project.boardId, ichiStreams);
       downloadText(safeName(project.name) + "." + esp32.compiler + ".cpp", source, "text/plain");
       log(`Đã xuất mã nguồn cho ${compilerLabels[esp32.compiler]}.`, "Success");
     } catch (error) {
@@ -240,6 +266,10 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
 
   function runBlocks() {
     const workspace = workspaceSnapshot.current?.() ?? latest.current.workspace;
+    if (liveConnected && hasIchiIoTBlocks(workspace)) {
+      log("Dự án ICHI IOT cần chạy trên firmware của ESP32. Chọn Nạp chương trình để nạp qua Bluetooth hoặc USB.", "Warning");
+      return;
+    }
     if (usbConnected) {
       if (simulation.running) simulation.stop();
       usb.run(workspace);
@@ -273,6 +303,7 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
   }
 
   function flashProgram() {
+    onlineCheck.current?.abort();
     setCollapsed(false);
     if (roverBoard) {
       if (simulation.running) simulation.stop();
@@ -281,15 +312,53 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
       else void device.uploadRover(workspace);
       return;
     }
+    const wifi = ichiWifi.current;
+    const prepare = wifi && hasIchiIoTBlocks(currentWorkspace(), ichiIoTBlocks.wifi) ? async (signal: AbortSignal) => {
+      const configure = await prepareIchiFlashProvisioning(project.id, wifi, mqttEndpoint, signal, ichiFlashToken, () =>
+        window.confirm("Bo chưa có token của thiết bị này. Đổi Device Token sẽ ngắt kết nối bo đang dùng token cũ. Tiếp tục?"));
+      if (connected && bluetooth) {
+        signal.throwIfAborted();
+        logInfo("Đang kiểm tra quyền cấu hình Ichi IoT qua Bluetooth trước khi nạp…");
+        await probeIchiStorage(device.liveConnection());
+      }
+      return async (port: SerialPort | undefined) => {
+        signal.throwIfAborted();
+        logInfo("Đang gửi cấu hình Ichi IoT vào bo…");
+        const reportMode = (mode: IchiStorageMode) => {
+          if (mode === "education") log(ichiEducationWarning, "Warning");
+          if (mode === "secure") logInfo("Secure Mode · Cấu hình Ichi IoT dùng NVS mã hóa.");
+        };
+        let deviceId: string;
+        if (port) {
+          const usbProvisioning = new KidoUsbConnection(project.boardId, { status() {}, traffic() {} });
+          try {
+            if (!await usbProvisioning.connect(port)) throw new Error("Không mở lại được cổng USB để cấu hình Ichi IoT.");
+            deviceId = await configure(usbProvisioning.liveConnection(), reportMode);
+          } finally { await usbProvisioning.disconnect(); }
+        } else deviceId = await configure(device.liveConnection(), reportMode);
+        log("Đã lưu cấu hình Ichi IoT. ESP32 sẽ khởi động lại.", "Success");
+        if (signal.aborted) return;
+        const check = new AbortController();
+        onlineCheck.current = check;
+        logInfo("Đang chờ ESP32 kết nối Ichi IoT…");
+        const onSlow = () => logInfo("ESP32 kết nối chậm. Đang tiếp tục kiểm tra Wi-Fi và MQTT trong tối đa 2 phút kể từ khi nạp.");
+        void waitForIchiOnline(deviceId, check.signal, onSlow).then(online => {
+          if (check.signal.aborted) return;
+          if (online === "paused") log("Kết nối MQTT đang bị chặn. Chọn Cho phép kết nối lại trên Dashboard.", "Warning");
+          else if (online) log("Ichi IoT · Thiết bị đã trực tuyến.", "Success");
+          else log("Chưa xác nhận được thiết bị trực tuyến. Kiểm tra Wi-Fi và kết nối MQTT.", "Warning");
+        });
+      };
+    } : undefined;
     if (connected && bluetooth) {
       const upload = device.firmwareUploader();
       if (!upload) {
         log("Bo chưa hỗ trợ Bluetooth OTA. Ngắt Bluetooth, nạp firmware mới qua USB một lần rồi kết nối lại.", "Warning");
         return;
       }
-      void esp32.flash(blockProgram, upload);
+      void esp32.flash(blockProgram, upload, undefined, prepare);
     } else {
-      void esp32.flash(blockProgram, undefined, liveConnected && kidoUsb ? device.releaseLiveUsb : undefined);
+      void esp32.flash(blockProgram, undefined, liveConnected && kidoUsb ? device.releaseLiveUsb : undefined, prepare);
     }
   }
 
@@ -331,6 +400,19 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
       <div className="ml-auto flex flex-wrap items-center gap-2">
         <ThemeToggle />
         <FullscreenButton />
+        {iotEnabled && !roverBoard && <IchiProvisioningDialog projectId={project.id} connected={liveConnected}
+          disabled={!!esp32.busy || connectionBusy || liveRuntime.busy || device.pinging || device.bleSending}
+          connection={device.liveConnection} chooseConnection={() => connectionDialog.current?.showModal()} />}
+        <Button asChild variant="outline" className="rounded-xl">
+          <Link href={iotEnabled ? iotProjectHref(project.id) : studioRoutes.iot.href} target="_blank" rel="noopener noreferrer" aria-label="Mở Ichi IoT Dashboard (tab mới)">
+            <studioRoutes.iot.icon aria-hidden /> Ichi IoT Dashboard
+          </Link>
+        </Button>
+        {iotEnabled && <Button asChild variant="outline" size="icon" className="rounded-xl">
+          <Link href={iotProjectHref(project.id, true)} target="_blank" rel="noopener noreferrer" aria-label="Thiết lập liên kết IoT (tab mới)" title="Thiết lập liên kết IoT">
+            <Settings2 aria-hidden />
+          </Link>
+        </Button>}
         {!roverBoard && <Button variant="outline" className="rounded-xl" onClick={exportSource}><Download /> Xuất mã nguồn</Button>}
         <Button variant="outline" className="rounded-xl" onClick={() => downloadText(safeName(project.name) + ".json", exportProject(latest.current))}><Download /> Xuất dự án</Button>
       </div>
@@ -454,7 +536,7 @@ function EditorWorkspace({ initial, returnHref }: { initial: Project; returnHref
         </div>}
         {hardwareError && <Feedback error message={hardwareError} />}
         {language === "blocks" && message && <div className="px-3 py-2"><Feedback message={message} /></div>}
-        <div className={language === "blocks" ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}><BlocksWorkspace key={workspaceVersion} initial={project.workspace} onChange={onBlocks} board={project.boardId} snapshotRef={workspaceSnapshot} blockError={usbConnected ? roverPreview?.blockId : liveConnected ? liveRuntime.blockError : simulation.blockError} tools={language === "blocks" ? languageSelect : null}/></div>
+        <div className={language === "blocks" ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}><BlocksWorkspace key={workspaceVersion} initial={project.workspace} onChange={onBlocks} board={project.boardId} iotProjectId={iotEnabled ? project.id : undefined} ichiWifi={iotEnabled ? ichiWifi : undefined} onIchiStreams={setIchiStreams} snapshotRef={workspaceSnapshot} blockError={usbConnected ? roverPreview?.blockId : liveConnected ? liveRuntime.blockError : simulation.blockError} tools={language === "blocks" ? languageSelect : null}/></div>
         {language !== "blocks" && <MonacoSurface key={language} language={language} value={code.source} readOnly={readOnlyCode || (language !== "cpp" && !!code.error)} onChange={(value) => {
           if (language === "cpp") setCppImportError("");
           persist({ editedCode: { ...latest.current.editedCode, [language]: value } });

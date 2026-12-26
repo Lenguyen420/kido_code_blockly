@@ -1,6 +1,6 @@
 import {
-  Blocks, Bot, CircuitBoard, CodeXml, FolderOpen, House, LayoutDashboard,
-  PanelsTopLeft, Radio, Settings, Workflow,
+  Blocks, Bot, CircuitBoard, CodeXml, FolderOpen, House,
+  PanelsTopLeft, Radio, Settings, Wifi, Workflow,
 } from "lucide-react";
 
 export const studioRoutes = {
@@ -11,7 +11,7 @@ export const studioRoutes = {
   editor: { href: "/editor", label: "Trình lập trình", icon: CodeXml, description: "Lập trình với khối lệnh, JavaScript, Python hoặc C++.", task: "T03" },
   simulator: { href: "/simulator", label: "Mô phỏng", icon: Workflow, description: "Chạy chương trình và kiểm tra tín hiệu trên bo mạch ảo.", task: "T04" },
   devices: { href: "/devices", label: "Thiết bị", icon: Radio, description: "Quản lý thiết bị mẫu, trạng thái kết nối và các kênh dữ liệu.", task: "T05" },
-  iot: { href: "/iot", label: "Bảng điều khiển IoT", icon: LayoutDashboard, description: "Thiết kế bảng điều khiển và theo dõi dữ liệu mô phỏng.", task: "T06" },
+  iot: { href: "/iot", label: "Ichi IoT Dashboard", icon: Wifi, description: "Thiết kế bảng điều khiển và theo dõi dữ liệu mô phỏng.", task: "T06" },
   robot: { href: "/robot-control", label: "Điều khiển robot", icon: Bot, description: "Thử điều hướng và thay đổi tốc độ của robot mô phỏng.", task: "T07" },
   extensions: { href: "/extensions", label: "Tiện ích mở rộng", icon: Blocks, description: "Bật các nhóm khối lệnh có sẵn trong Studio.", task: "T07" },
   settings: { href: "/settings", label: "Cài đặt", icon: Settings },

@@ -26,6 +26,17 @@ describe("local project repository", () => {
     await expect(importProject("[".repeat(90) + "0" + "]".repeat(90))).rejects.toThrow();
   });
 
+  it("assigns imports a fresh IoT project identity even when the original project is absent", async () => {
+    const original = await createProject("IoT project", "esp32-s3");
+    const file = exportProject({ ...original, deviceId: "private-binding" });
+    await projectRepository.remove(original.id);
+    const restored = await importProject(file);
+    expect(restored.id).not.toBe(original.id);
+    expect(restored.deviceId).toBeUndefined();
+    expect(JSON.parse(file).project).not.toHaveProperty("deviceId");
+    expect(restored.workspace).toEqual(original.workspace);
+  });
+
   it("keeps legacy Rover backups and new Yolo:Bit projects distinct", async () => {
     const legacy = await createProject("Rover cũ", "yolobit-rover");
     const restored = await importProject(exportProject(legacy));

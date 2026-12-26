@@ -1,4 +1,5 @@
-import { workspaceToCodePreview, workspaceToProgram } from "@/core/blockly/translate";
+import { hasIchiIoTBlocks, workspaceToCodePreview, workspaceToFirmwareProgram, workspaceToProgram } from "@/core/blockly/translate";
+import type { IchiBlockStream } from "@/core/blockly/ichi-iot-fields";
 import { importArduinoCpp } from "@/core/blockly/import-cpp";
 import { generateCode, generateCodePreview, generateEspIdfProgram } from "@/core/generators/generate";
 import { isYolobit } from "@/core/boards/yolobit";
@@ -6,13 +7,16 @@ import { emitYolobitProgram } from "@/core/extensions/rover/generator";
 import { ProgramError } from "@/core/ir/program";
 import type { BoardId, JsonObject, TextLanguage } from "@/types/studio";
 
-export { workspaceToProgram };
+export { workspaceToFirmwareProgram, workspaceToProgram };
 
-export function generateWorkspaceCode(workspace: JsonObject, language: TextLanguage, board: BoardId) {
-  return getWorkspaceCodePreview(workspace, language, board).source;
+export function generateWorkspaceCode(workspace: JsonObject, language: TextLanguage, board: BoardId, streams?: readonly IchiBlockStream[]) {
+  return getWorkspaceCodePreview(workspace, language, board, streams).source;
 }
 
-export function getWorkspaceCodePreview(workspace: JsonObject, language: TextLanguage, board: BoardId) {
+export function getWorkspaceCodePreview(workspace: JsonObject, language: TextLanguage, board: BoardId, streams?: readonly IchiBlockStream[]) {
+  if (language === "cpp" && hasIchiIoTBlocks(workspace)) {
+    return { source: exportWorkspaceFirmwareSource(workspace, board, streams), requiresAdapter: false };
+  }
   const yolo = isYolobit(board);
   const { program, detached } = workspaceToCodePreview(workspace, yolo);
   let nativeSource: string | undefined;
@@ -34,8 +38,8 @@ export function getWorkspaceCodePreview(workspace: JsonObject, language: TextLan
   return generateCodePreview(program, language, board, detached, nativeSource);
 }
 
-export function exportWorkspaceFirmwareSource(workspace: JsonObject, board: BoardId) {
-  return generateEspIdfProgram(workspaceToProgram(workspace), board);
+export function exportWorkspaceFirmwareSource(workspace: JsonObject, board: BoardId, streams?: readonly IchiBlockStream[]) {
+  return generateEspIdfProgram(workspaceToFirmwareProgram(workspace, streams), board);
 }
 
 export function generateWorkspaceFromCpp(source: string, board: BoardId) {
