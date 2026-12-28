@@ -1,11 +1,12 @@
 import {
-  Blocks, Bot, CircuitBoard, CodeXml, FolderOpen, House,
+  Blocks, Bot, Box, CircuitBoard, CodeXml, FolderOpen, House,
   PanelsTopLeft, Radio, Settings, Wifi, Workflow,
 } from "lucide-react";
 
 export const studioRoutes = {
   home: { href: "/", label: "Tổng quan", icon: House },
   projects: { href: "/projects", label: "Dự án", icon: FolderOpen, description: "Tạo và quản lý dự án lập trình lưu trên trình duyệt.", task: "T02" },
+  robolab: { href: "/robolab", label: "Phòng RoboLab 3D", icon: Box, description: "Thiết kế, lắp ráp và thực hành Robotics 3D." },
   templates: { href: "/templates", label: "Mẫu dự án", icon: PanelsTopLeft, description: "Khám phá các mẫu thực hành STEM, Robotics và IoT.", task: "T02" },
   boards: { href: "/boards", label: "Bo mạch", icon: CircuitBoard, description: "Khám phá cấu hình mô phỏng của ESP32 DevKit V1 và ESP32-S3.", task: "T02" },
   editor: { href: "/editor", label: "Trình lập trình", icon: CodeXml, description: "Lập trình với khối lệnh, JavaScript, Python hoặc C++.", task: "T03" },
