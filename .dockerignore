@@ -1,0 +1,11 @@
+**
+!package.json
+!package-lock.json
+!next.config.ts
+!tsconfig.json
+!postcss.config.*
+!src/
+!public/
+!scripts/copy-blockly-media.mjs
+public/blockly-media
+**/.env*

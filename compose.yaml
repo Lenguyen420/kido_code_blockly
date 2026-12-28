@@ -1,0 +1,19 @@
+name: ichi-coder-fe
+services:
+  frontend:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_KIDO_API_URL: ${NEXT_PUBLIC_KIDO_API_URL:?required}
+        NEXT_PUBLIC_KIDO_FIRMWARE_API_URL: ${NEXT_PUBLIC_KIDO_FIRMWARE_API_URL:?required}
+        NEXT_PUBLIC_KIDO_GUEST_MODE: ${NEXT_PUBLIC_KIDO_GUEST_MODE:?required}
+        ICHI_IOT_BACKEND_URL: ${ICHI_IOT_BACKEND_URL:?required}
+        ICHI_IOT_DEVICE_MQTT_ENDPOINT: ${ICHI_IOT_DEVICE_MQTT_ENDPOINT:?required}
+        ICHI_IOT_REALTIME_PATH: ${ICHI_IOT_REALTIME_PATH:?required}
+    environment:
+      ICHI_IOT_BACKEND_URL: ${ICHI_IOT_BACKEND_URL}
+      ICHI_IOT_DEVICE_MQTT_ENDPOINT: ${ICHI_IOT_DEVICE_MQTT_ENDPOINT}
+      ICHI_IOT_REALTIME_PATH: ${ICHI_IOT_REALTIME_PATH}
+    ports:
+      - "127.0.0.1:3100:3000"
+    restart: unless-stopped
