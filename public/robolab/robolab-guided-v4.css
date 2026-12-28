@@ -1,0 +1,30 @@
+/* Guided learning V4: scoped to active lessons in learning mode. */
+.ui-ready[data-ui-mode="learn"].guided-v4-active .workspace:not(.ui-no-library):not(.ui-no-inspector){grid-template-columns:minmax(0,170px) minmax(0,1fr) clamp(260px,27vw,360px)}
+.ui-ready[data-ui-mode="learn"].guided-v4-active .workspace.ui-no-library:not(.ui-no-inspector){grid-template-columns:0 minmax(0,1fr) clamp(260px,30vw,380px)}
+.ui-ready[data-ui-mode="learn"].guided-v4-active .lesson-guide{padding:14px;line-height:1.55}
+.ui-ready .guided-goal-v4{margin:8px 0;padding:8px;border:1px solid var(--line);border-radius:8px}
+.ui-ready .guided-goal-v4 summary{cursor:pointer;font-weight:600}.ui-ready .guided-goal-v4 p{white-space:pre-wrap;margin:8px 0 0}
+.ui-ready #guideSteps{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0}
+.ui-ready #guideSteps button{min-width:32px;min-height:32px;border:1px solid var(--line);border-radius:8px}
+.ui-ready #guideSteps button[data-done="true"]:not([aria-current="step"]){background:#225f4f;color:#dcffed;border-color:#4e9a7c}
+.ui-ready #guideSteps button:disabled{opacity:.65;cursor:not-allowed}
+.ui-ready #guideInstruction{white-space:pre-wrap;padding:12px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
+.ui-ready .guided-confirm-v4{display:none;width:100%;min-height:42px;margin:8px 0;white-space:normal}
+.ui-ready[data-ui-mode="learn"] .guided-confirm-v4{display:block}.ui-ready[data-ui-mode="learn"] .guide-check{display:none}
+.ui-ready .guide-nav button:disabled{opacity:.45;cursor:not-allowed}
+.ui-ready .guided-complete-v4{margin:12px 0;padding:12px;background:#194b40;color:#e2fff0;border:1px solid #51977e;border-radius:10px;overflow-wrap:anywhere}
+.ui-ready .guided-complete-v4 h3{font-size:17px;margin:0 0 8px}.ui-ready .guided-complete-v4 p{white-space:pre-wrap;margin:8px 0}.ui-ready .guided-complete-v4 button{padding:8px;border:1px solid #51977e;border-radius:6px}
+@media(max-width:900px) and (min-width:651px){.ui-ready[data-ui-mode="learn"].guided-v4-active .workspace:not(.ui-no-library):not(.ui-no-inspector){grid-template-columns:135px minmax(0,1fr) 240px}.ui-ready[data-ui-mode="learn"].guided-v4-active .workspace.ui-no-library:not(.ui-no-inspector){grid-template-columns:0 minmax(0,1fr) 240px}}
+@media(max-width:650px){.ui-ready[data-ui-mode="learn"].guided-v4-active .workspace:not(.ui-no-library):not(.ui-no-inspector),.ui-ready[data-ui-mode="learn"].guided-v4-active .workspace.ui-no-library:not(.ui-no-inspector){grid-template-columns:minmax(0,1fr)}}
+
+/* V4.1 centered completion dialog */
+.ui-ready dialog#guideCompleteV4{position:fixed;inset:0;margin:auto;width:min(460px,calc(100vw - 32px));max-width:calc(100vw - 32px);max-height:calc(100dvh - 32px);height:fit-content;overflow:auto;box-sizing:border-box;padding:28px;background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:16px;box-shadow:0 20px 70px #0009;text-align:center}
+.ui-ready dialog#guideCompleteV4:not([open]){display:none}
+.ui-ready dialog#guideCompleteV4::backdrop{background:rgba(4,12,24,.72)}
+#guideCompleteV4 .guided-modal-icon{display:grid;place-items:center;width:64px;height:64px;margin:0 auto 16px;border-radius:50%;background:#194b40;color:#a7ddc4;font-size:36px;font-weight:700}
+#guideCompleteV4 h2{font-size:24px;margin:0 0 12px;color:var(--txt)}
+#guideCompleteCountV41{display:block;color:var(--mint);font-size:28px;margin:10px 0}
+#guideCompleteV4 .guided-modal-outcome{text-align:left;background:var(--bg);border:1px solid var(--line);padding:12px;border-radius:8px;margin:16px 0}
+#guideCompleteV4 .guided-modal-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+#guideCompleteV4 .guided-modal-actions button{min-height:42px;flex:1;padding:10px 14px;white-space:normal}
+#guideCompleteOpenV41{width:100%;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:8px;color:var(--mint)}

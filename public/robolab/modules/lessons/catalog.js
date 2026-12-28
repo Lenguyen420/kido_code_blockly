@@ -1,3 +1,4 @@
+import {validateCaptureSteps} from './capture-v53.js';
 // Lesson catalog: stable IDs and explicit component requirements.
 export const LESSONS=Object.freeze([
  {id:'L01',title:'LED nhấp nháy',level:'basic',minutes:20,goal:'Lắp mạch LED có điện trở và lập trình bật/tắt theo chu kỳ.',parts:{uno:1,led:1,resistor:1},concepts:['GPIO OUTPUT','Điện trở hạn dòng','delay()'],steps:['Thêm Arduino, LED và điện trở.','Nối D13 qua điện trở tới anode LED, cathode về GND.','Viết setup và loop để LED bật/tắt mỗi 500 ms.','Chạy mô phỏng và quan sát ít nhất ba chu kỳ.'],outcome:'LED bật/tắt liên tục, có điện trở nối tiếp.'},
@@ -48,7 +49,7 @@ export function validateCustom(raw){
  if(!Array.isArray(hints)||hints.length!==steps.length)throw Error('Gợi ý phải tương ứng với từng bước.');
  if(!Array.isArray(raw.concepts)||raw.concepts.length>20)throw Error('Danh sách kiến thức không hợp lệ.');
  if(!['empty','obstacle','line'].includes(raw.arena))throw Error('Mẫu sân không hợp lệ.');
- return {id:raw.id,custom:true,title:str(raw.title,120),goal:str(raw.goal,3000),level:raw.level,minutes:raw.minutes,parts,concepts:raw.concepts.map(v=>str(v,200)),steps,hints:hints.map(v=>str(v,2000,false)),outcome:str(raw.outcome,3000),arena:raw.arena,...(raw.starter!=null?{starter:validateLessonProject(raw.starter)}:{})};
+ return {id:raw.id,custom:true,title:str(raw.title,120),goal:str(raw.goal,3000),level:raw.level,minutes:raw.minutes,parts,concepts:raw.concepts.map(v=>str(v,200)),steps,hints:hints.map(v=>str(v,2000,false)),outcome:str(raw.outcome,3000),arena:raw.arena,...(raw.criteria!==undefined?{criteria:validateCaptureSteps(raw.criteria,steps.length,CUSTOM_TYPES)}:{}),...(raw.starter!=null?{starter:validateLessonProject(raw.starter)}:{})};
 }
 export function setCustomLessons(items){if(!Array.isArray(items)||items.length>100)throw Error('Tối đa 100 bài giảng tự tạo.');const next=items.map(validateCustom);if(new Set(next.map(l=>l.id)).size!==next.length)throw Error('Trùng mã bài giảng.');customLessons=next;return next;}
 export function getCustomLessons(){return customLessons.slice();}
