@@ -1,0 +1,2 @@
+/* Read the same-origin parent theme; standalone RoboLab defaults to light. */
+(()=>{'use strict';const root=document.documentElement;root.classList.add('ichi-theme');document.body.classList.add('ichi-theme');let host=root;try{if(parent!==window)host=parent.document.documentElement;}catch{/* standalone or cross origin */}const sync=()=>{const dark=host.classList.contains('dark');root.dataset.ichiDark=String(dark);};sync();new MutationObserver(sync).observe(host,{attributes:true,attributeFilter:['class']});})();
