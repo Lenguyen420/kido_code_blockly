@@ -1,3 +1,4 @@
+import {createLessonWizard} from './modules/lessons/wizard.js';
 import {LESSONS,LEVELS,EMPTY_SKETCH,getLesson,validateLesson,filterLessons,inventory,guideChange,lessonHint,allLessons,activeLesson,validateCustom,setCustomLessons,getCustomLessons,parseLessonPack,CUSTOM_TYPES,validateLessonProject,studentLessonPack,teacherLessonPack} from './modules/lessons/catalog.js';
 import * as T from 'three';
 import {defaultArena,validateArena,lineArena,trackPoints,irSurface,mazePlan,mazeCommand,validateRobot,integrateRobot,sweepRobot,footprintBlocked,forwardClearance,stuckTime} from './modules/simulation/robot.js';
@@ -1290,6 +1291,7 @@ function changeGuide(action){
 
 const LESSON_STORAGE='robolab-lessons-v1';
 let authorId=null,authorStarter=null,teacherSolutions={};
+let authorSolution=null,authorSolutionDirty=false,authorDraftKey=null,lessonWizard;
 const SOLUTION_STORAGE='robolab-lesson-solutions-v1';
 function newLessonId(){return 'C-'+newStepId().slice(5);}
 function loadAuthorLessons(){try{const raw=JSON.parse(localStorage.getItem(SOLUTION_STORAGE)||'{}');if(raw&&typeof raw==='object'&&!Array.isArray(raw))for(const [id,p] of Object.entries(raw)){try{teacherSolutions[id]=validateLessonProject(p);}catch(e){console.warn(e);}}}catch(e){console.warn(e);}try{const raw=localStorage.getItem(LESSON_STORAGE);if(raw)setCustomLessons(JSON.parse(raw));}catch(e){console.warn(e);notify('Không đọc được thư viện bài giảng tự tạo.');}}
@@ -1306,19 +1308,23 @@ function authorStep(text='',hint=''){
  row.append(head,input,h);$('authorSteps').append(row);numberAuthorSteps();
 }
 function numberAuthorSteps(){[...$('authorSteps').children].forEach((r,i)=>r.querySelector('strong').textContent='Bước '+(i+1));}
-function openAuthor(source=null,duplicate=false){
+function openAuthor(source=null,duplicate=false,draft=null){
  authorId=source?.custom&&!duplicate?source.id:null;authorStarter=source?.starter||null;
+ authorSolution=authorId?teacherSolutions[authorId]||null:null;authorSolutionDirty=false;authorDraftKey=newLessonId();
+ if(draft){authorDraftKey=draft.draftKey;authorSolution=draft.solution;authorSolutionDirty=draft.solutionDirty===true;}
  $('authorHeading').textContent=authorId?'Chỉnh sửa bài giảng':duplicate?'Nhân bản bài giảng':'Tạo bài giảng';
  $('authorTitle').value=source?(source.title+(duplicate?' - bản sao':'' )).slice(0,120):'';
  $('authorGoal').value=source?.goal||'';$('authorLevel').value=source?.level||'basic';$('authorMinutes').value=source?.minutes||30;$('authorConcepts').value=source?.concepts.join('\n')||'';$('authorOutcome').value=source?.outcome||'';$('authorArena').value=source?.arena||'empty';
  const list=$('authorParts');list.replaceChildren();for(const type of CUSTOM_TYPES.filter(t=>Object.hasOwn(defs,t))){const label=lessonElement('label'),input=lessonElement('input');input.type='number';input.min=0;input.max=100;input.step=1;input.required=true;input.value=source?.parts[type]||0;input.dataset.type=type;label.append(lessonElement('span',defs[type].name),input);list.append(label);}
  $('authorSteps').replaceChildren();(source?.steps||['']).forEach((t,i)=>authorStep(t,source?.hints?.[i]|| (source&&!source.custom?lessonHint(source.id,i):'')));
- $('authorError').textContent='';$('lessonAuthor').showModal();
+ $('authorError').textContent='';lessonWizard.open(draft?.page||0);$('lessonAuthor').showModal();
 }
 function commitAuthor(){
  try{const parts={};for(const input of $('authorParts').querySelectorAll('input')){const n=Number(input.value);if(!Number.isInteger(n)||n<0||n>100)throw Error('Số lượng linh kiện từ 0 đến 100.');if(n)parts[input.dataset.type]=n;}
  const rows=[...$('authorSteps').children];const l=validateCustom({id:authorId||newLessonId(),title:$('authorTitle').value,goal:$('authorGoal').value,level:$('authorLevel').value,minutes:Number($('authorMinutes').value),parts,concepts:$('authorConcepts').value.split('\n').map(t=>t.trim()).filter(Boolean),steps:rows.map(r=>r.querySelector('.author-instruction').value),hints:rows.map(r=>r.querySelector('.author-hint').value),outcome:$('authorOutcome').value,arena:$('authorArena').value,starter:authorStarter});
- saveAuthorLessons([...getCustomLessons().filter(x=>x.id!==l.id),l]);selectedLessonId=l.id;$('lessonSource').value='custom';$('lessonSearch').value='';$('lessonLevel').value='all';$('lessonAuthor').close();renderLessonList();notify('Đã lưu bài giảng.');
+ const oldLessons=getCustomLessons();saveAuthorLessons([...oldLessons.filter(x=>x.id!==l.id),l]);
+ if(authorSolutionDirty){try{const next={...teacherSolutions};if(authorSolution)next[l.id]=cleanLessonModel(authorSolution);else delete next[l.id];saveSolutions(next);}catch(e){try{saveAuthorLessons(oldLessons);}catch(rollback){throw Error('Lỗi lưu lời giải và khôi phục bài giảng. Kiểm tra thư viện trước khi thử lại.');}throw e;}}
+ lessonWizard.saved();selectedLessonId=l.id;$('lessonSource').value='custom';$('lessonSearch').value='';$('lessonLevel').value='all';$('lessonAuthor').close();renderLessonList();notify('Đã lưu bài giảng.');
  }catch(e){$('authorError').textContent=e.message;}
 }
 function shareLesson(){const l=getLesson(selectedLessonId);if(!l)return;const copy=l.custom?l:validateCustom({...l,id:newLessonId(),arena:l.arena||'empty',hints:l.steps.map((_,i)=>lessonHint(l.id,i))});downloadBlob(new Blob([JSON.stringify(studentLessonPack(copy),null,2)],{type:'application/json'}),projectFilename(l.title));}
@@ -1362,7 +1368,26 @@ function bindLessonModels(){
  $('lessonTeacherShare').onclick=()=>{const l=getLesson(selectedLessonId);if(!l?.custom)return;if(!confirm('Gói giáo viên có thể chứa lời giải. Không gửi gói này cho học sinh. Tiếp tục?'))return;try{downloadBlob(new Blob([JSON.stringify(teacherLessonPack(l,teacherSolutions[l.id]),null,2)],{type:'application/json'}),projectFilename(l.title+' - giao vien'));}catch(e){notify(e.message);}};
 }
 
-function bindAuthor(){bindLessonModels();
+function readWizardDraft(){
+ const parts={};for(const n of $('authorParts').querySelectorAll('input'))parts[n.dataset.type]=n.value;
+ const rows=[...$('authorSteps').children];
+ return {draftKey:authorDraftKey,source:{id:authorId,custom:!!authorId,title:$('authorTitle').value,goal:$('authorGoal').value,level:$('authorLevel').value,minutes:$('authorMinutes').value,parts,concepts:$('authorConcepts').value.split('\n'),steps:rows.map(r=>r.querySelector('.author-instruction').value),hints:rows.map(r=>r.querySelector('.author-hint').value),outcome:$('authorOutcome').value,arena:$('authorArena').value,starter:authorStarter},solution:authorSolution,solutionDirty:authorSolutionDirty};
+}
+function resumeWizardDraft(d){
+ const s=d.source;const text=(v,n)=>typeof v==='string'&&v.length<=n;
+ if(!s||!/^C-[a-f0-9]{16,32}$/.test(d.draftKey)||!Number.isInteger(d.page)||d.page<0||d.page>7||!text(s.title,120)||!text(s.goal,3000)||!text(s.outcome,3000)||!['basic','intermediate','advanced'].includes(s.level)||!['empty','obstacle','line'].includes(s.arena)||!text(s.minutes,32)||!s.parts||typeof s.parts!=='object'||!Object.entries(s.parts).every(([k,v])=>CUSTOM_TYPES.includes(k)&&text(v,32))||!Array.isArray(s.concepts)||!s.concepts.every(v=>text(v,4200))||s.concepts.join('\n').length>4200||!Array.isArray(s.steps)||s.steps.length<1||s.steps.length>30||!s.steps.every(v=>text(v,2000))||!Array.isArray(s.hints)||s.hints.length!==s.steps.length||!s.hints.every(v=>text(v,2000)))throw Error('Bản nháp không hợp lệ.');
+ if(s.id&&!getLesson(s.id)?.custom)throw Error('Bài giảng gốc không còn tồn tại.');
+ const source={...s,custom:!!s.id,starter:s.starter?cleanLessonModel(s.starter):null};
+ openAuthor(source,false,{...d,solution:d.solution?cleanLessonModel(d.solution):null});
+}
+function bindWizard(){lessonWizard=createLessonWizard({
+ models:()=>({starter:authorStarter,solution:authorSolution}),
+ capture:kind=>{if(running)throw Error('Dừng mô phỏng trước khi chụp mô hình.');const p=cleanLessonModel(JSON.parse(snapshot()));if(kind==='starter')authorStarter=p;else{authorSolution=p;authorSolutionDirty=true;}},
+ remove:kind=>{if(kind==='starter')authorStarter=null;else{authorSolution=null;authorSolutionDirty=true;}},
+ readDraft:readWizardDraft,resume:resumeWizardDraft
+ });}
+
+function bindAuthor(){bindLessonModels();bindWizard();
  $('lessonCreate').onclick=()=>openAuthor();$('lessonEdit').onclick=()=>{const l=getLesson(selectedLessonId);if(l?.custom)openAuthor(l);};$('lessonDuplicate').onclick=()=>{const l=getLesson(selectedLessonId);if(l)openAuthor(l,true);};
  $('lessonDelete').onclick=()=>{const l=getLesson(selectedLessonId);if(!l?.custom)return;if(!confirm('Xóa bài giảng khỏi thư viện? Dự án đã bắt đầu vẫn giữ bản nội dung riêng.'))return;try{saveAuthorLessons(getCustomLessons().filter(x=>x.id!==l.id));const next={...teacherSolutions};delete next[l.id];try{saveSolutions(next);}catch(e){console.warn(e);}renderLessonList();notify('Đã xóa bài giảng.');}catch(e){notify(e.message);}};
  $('lessonShare').onclick=shareLesson;$('lessonImport').onclick=()=>$('lessonImportFile').click();$('lessonImportFile').onchange=e=>{if(e.target.files[0])importAuthor(e.target.files[0]);};
