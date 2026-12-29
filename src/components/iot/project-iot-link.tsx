@@ -26,7 +26,7 @@ export function ProjectIoTLink({ projectId, edit }: { projectId: string; edit: b
     <PageTitle title="Liên kết dự án Ichi IoT" description="Liên kết dự án sử dụng thiết bị và Dashboard trong chế độ IoT thật." />
     <Button variant="outline" asChild><Link href={iotDashboardsPath}>Xem Dashboard</Link></Button>
   </section>;
-  return <GuestProjectLink projectId={projectId} edit={edit} />;
+  return <GuestProjectLink key={projectId} projectId={projectId} edit={edit} />;
 }
 
 async function loadProposal(projectId: string) {
@@ -53,6 +53,7 @@ function GuestProjectLink({ projectId, edit }: { projectId: string; edit: boolea
   const query = useLocalQuery(load);
   const link = query.value?.link;
   const [manual, setManual] = useState(false);
+  const [selectedBoard, setSelectedBoard] = useState<IchiBoardType>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const pending = useRef(false);
@@ -66,8 +67,11 @@ function GuestProjectLink({ projectId, edit }: { projectId: string; edit: boolea
   if (query.value === undefined || (link && !edit && !showPlan)) return <LoadingState message="Đang mở liên kết IoT…" />;
   if (!query.value) return <Feedback message="Không tìm thấy dự án Blockly." error />;
   const { plan, name, boardType, deviceId, dashboardId, deviceName, dashboardName } = query.value;
+  const compatibleBoards = (Object.keys(ichiBoards) as IchiBoardType[]).filter(id => ichiBoards[id].boardId === query.value?.boardId);
+  const selected = selectedBoard && compatibleBoards.includes(selectedBoard) ? selectedBoard : boardType;
+  const unsupported = !deviceId && !compatibleBoards.length;
   async function confirmSetup() {
-    if (pending.current || plan.errors.length) return;
+    if (pending.current || plan.errors.length || unsupported) return;
     pending.current = true;
     setBusy(true);
     setError("");
@@ -84,7 +88,7 @@ function GuestProjectLink({ projectId, edit }: { projectId: string; edit: boolea
       }
       if (!deviceId || !dashboardId) {
         const created = await ichiProjectLinks.quickSetup(projectId, {
-          template: "workspace", name, source: deviceId ? { deviceId } : { boardType },
+          template: "workspace", name, source: deviceId ? { deviceId } : { boardType: selected },
           channels: plan.channels.map(({ channel }) => channel),
         });
         publishIoTChange();
@@ -106,16 +110,25 @@ function GuestProjectLink({ projectId, edit }: { projectId: string; edit: boolea
   }
   if (showPlan) return <section className={panelClass + " space-y-4"}>
     <PageTitle title={link ? "Đồng bộ Dashboard với Blockly" : "Đề xuất thiết lập Ichi IoT"} description={name} />
-    <p>{deviceId ? "Dùng thiết bị" : "Tạo thiết bị"} {deviceName} · {ichiBoards[boardType].label} · {dashboardId ? "Dùng Dashboard" : "Tạo Dashboard"} {dashboardName}</p>
+    <div className="grid gap-3 sm:grid-cols-2">
+      {deviceId ? <p>Thiết bị đã có <strong className="block break-words">{deviceName} · {ichiBoards[boardType].label}</strong></p> :
+        <label className={labelClass}>Bo mạch sử dụng
+          <select className={fieldClass} value={selected} disabled={busy || unsupported}
+            onChange={event => setSelectedBoard(event.target.value as IchiBoardType)}>
+            {compatibleBoards.map(id => <option key={id} value={id}>{ichiBoards[id].label}</option>)}
+          </select>
+        </label>}
+      <p>{dashboardId ? "Dashboard đã có" : "Dashboard mới"} <strong className="block break-words">{dashboardName}</strong></p>
+    </div>
     <ul className="space-y-2">
       {plan.changes.map(({ channel, create, widen, addWidget }) => <li key={channel.virtualPin} className="rounded-lg border p-3">
-        <b>{channel.virtualPin} · {channel.name}</b> · {channel.dataType} · {widen ? "bidirectional" : channel.direction}
+        <b>{channel.virtualPin}{channel.name !== channel.virtualPin && " – " + channel.name}</b> · {channel.dataType} · {widen ? "bidirectional" : channel.direction}
         {" · "}{create ? "Tạo kênh" : widen ? "Mở rộng hai chiều" : "Giữ kênh"}{addWidget && " · Thêm " + widgetLabels[channel.widget]}
       </li>)}
     </ul>
-    <Feedback error message={[...plan.errors, error].join(" ")} />
+    <Feedback error message={[...plan.errors, unsupported ? "Dự án chưa hỗ trợ thiết lập Ichi IoT tự động cho bo mạch này." : "", error].join(" ")} />
     <div className="flex flex-wrap gap-2">
-      <Button disabled={busy || !!plan.errors.length} onClick={() => void confirmSetup()}>
+      <Button disabled={busy || unsupported || !!plan.errors.length} onClick={() => void confirmSetup()}>
         {busy ? "Đang xử lý…" : link ? "Xác nhận đồng bộ" : deviceId ? "Xác nhận liên kết" : "Xác nhận tạo thiết bị và Dashboard"}
       </Button>
       <Button variant="outline" disabled={busy} onClick={() => setManual(true)}>

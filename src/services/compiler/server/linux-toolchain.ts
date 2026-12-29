@@ -95,6 +95,28 @@ export function linuxAdapters(config: CompilerEnvironment, run = toolRunner(conf
     const missing = ["esp_driver_ledc", "esp_driver_rmt", "esp_driver_i2c"]
       .map((id) => 'target_link_libraries(${COMPONENT_LIB} PRIVATE idf::' + id + ')')
       .filter((dependency) => !cmake.includes(dependency));
+    if (source.includes("kido_ichi_iot.hpp")) {
+      const manifest = join(project, "src", "idf_component.yml");
+      await writeFile(manifest, "dependencies:\n  espressif/mqtt: '^1.0.0'\n  espressif/cjson: '^1.7.19'\n", { flag: "wx" })
+        .catch((error: NodeJS.ErrnoException) => { if (error.code !== "EEXIST") throw error; });
+      if (!cmake.includes("kido_ichi_iot.cpp")) {
+        missing.push(
+          "if(CONFIG_MQTT_PROTOCOL_5)",
+          '    target_sources(${COMPONENT_LIB} PRIVATE "${KIDO_FIRMWARE}/kido_ichi_iot.cpp")',
+          "    target_link_libraries(${COMPONENT_LIB} PRIVATE idf::esp_wifi idf::esp_event idf::esp_netif)",
+          "endif()",
+        );
+      }
+      const sdk = join(project, `sdkconfig.${environment}`);
+      const current = await readFile(sdk, "utf8").catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+        return "";
+      });
+      if (current && !/^CONFIG_MQTT_PROTOCOL_5=y$/m.test(current)) {
+        const updated = current.replace(/^(?:# CONFIG_MQTT_PROTOCOL_5 is not set|CONFIG_MQTT_PROTOCOL_5=.*)\r?\n/m, "");
+        await writeChanged(sdk, updated.trimEnd() + "\nCONFIG_MQTT_PROTOCOL_5=y\n");
+      }
+    }
     if (missing.length) await writeChanged(component, [cmake.trimEnd(), ...missing, ""].join("\n"));
     await writeChanged(join(project, "kido-ota.csv"), await readFile(join(config.espIdfProject, "kido-ota.csv"), "utf8"));
     const override = join(project, ".pio", "kido-ota.ini");

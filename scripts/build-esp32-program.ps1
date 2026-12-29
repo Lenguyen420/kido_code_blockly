@@ -52,7 +52,9 @@ New-Item -ItemType Directory -Path $buildDirectory -Force | Out-Null
 $programSource = Join-Path $buildDirectory 'kido_program.cpp'
 if (-not (Test-Path -LiteralPath $programSource) -or
     (Get-FileHash -LiteralPath $program.FullName).Hash -ne (Get-FileHash -LiteralPath $programSource).Hash) {
-    Copy-Item -LiteralPath $program.FullName -Destination $programSource
+    # Copy-Item preserves the export timestamp. Ninja must see changed content
+    # even when switching back to an older saved program.
+    [IO.File]::WriteAllBytes($programSource, [IO.File]::ReadAllBytes($program.FullName))
 }
 $sdkConfig = Join-Path $buildDirectory 'sdkconfig'
 $defaults = Join-Path $projectDirectory 'sdkconfig.defaults'

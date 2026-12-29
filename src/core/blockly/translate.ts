@@ -15,13 +15,13 @@ const stockComparison = new Map([["NEQ", "NE"], ["LTE", "LE"], ["GTE", "GE"]]);
 function object(value: JsonValue | undefined): JsonObject | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : undefined;
 }
-function branch(block: JsonObject, name: string) {
+export function branch(block: JsonObject, name: string) {
   const connection = object(object(block.inputs)?.[name]);
   return object(connection?.block) ?? object(connection?.shadow);
 }
 const number = (value: number): Expr => ({ kind: "number", value });
 const blockId = (block: JsonObject) => typeof block.id === "string" ? block.id : undefined;
-const field = (block: JsonObject, key: string) => object(block.fields)?.[key];
+export const field = (block: JsonObject, key: string) => object(block.fields)?.[key];
 type IchiContext = { streams: readonly IchiBlockStream[] };
 
 function requireIchiFirmware(block: JsonObject, context: IchiContext | undefined) {
@@ -434,7 +434,7 @@ export function workspaceToFirmwareProgram(workspace: JsonObject, streams: reado
   return translateWorkspace(workspace, false, undefined, { streams });
 }
 
-export function* activeIchiBlocks(workspace: JsonObject) {
+export function* activeWorkspaceBlocks(workspace: JsonObject) {
   const root = object(workspace.blocks)?.blocks;
   const pending = Array.isArray(root) ? [...root] : [];
   while (pending.length) {
@@ -443,11 +443,17 @@ export function* activeIchiBlocks(workspace: JsonObject) {
     const next = object(block.next)?.block;
     if (next) pending.push(next);
     if (isDisabled(block)) continue;
-    if (typeof block.type === "string" && ichiIoTBlockTypes.has(block.type)) yield block;
+    yield block;
     for (const input of Object.values(object(block.inputs) ?? {})) {
       const child = object(input)?.block ?? object(input)?.shadow;
       if (child) pending.push(child);
     }
+  }
+}
+
+export function* activeIchiBlocks(workspace: JsonObject) {
+  for (const block of activeWorkspaceBlocks(workspace)) {
+    if (typeof block.type === "string" && ichiIoTBlockTypes.has(block.type)) yield block;
   }
 }
 

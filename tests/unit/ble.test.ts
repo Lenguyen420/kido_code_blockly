@@ -1,9 +1,95 @@
 import { expect, it, vi } from "vitest";
 import { createCipheriv, createHmac } from "node:crypto";
 import { BleResponse, encodeBleMessage, kidoBle, readBlePairingCodes, verifyBlePong } from "@/core/connection/ble-protocol";
-import { hasOtaCrc, otaCommand, otaSectorFrames, otaSectorSize } from "@/core/connection/ble-ota-protocol";
+import { compressOtaSector, hasOtaCrc, otaCommand, otaSectorFrames, otaSectorSize } from "@/core/connection/ble-ota-protocol";
+import { inflateRawSync } from "node:zlib";
 import { createOtaCipher, encryptOtaSector, signOtaBoot, signOtaImage } from "@/core/connection/ble-ota-authorization";
 import { writeBleFirmware } from "@/core/connection/ble-ota";
+import { WebBluetoothTransport } from "@/core/connection/web-bluetooth";
+
+it.each([false, true])("requires encrypted BOOT approval before provisioning (secured=%s)", async secured => {
+  const status = new Uint8Array(15);
+  status.set([2, 0xc0, 244]);
+  const readStatus = vi.fn(async () => {
+    status[12] = Number(secured && readStatus.mock.calls.length > 1);
+    return new DataView(otaCommand(status).buffer);
+  });
+  const writes: number[] = [];
+  const permission = {
+    writeValueWithResponse: async (frame: Uint8Array) => { writes.push(frame[0]); },
+    readValue: async () => new DataView(Uint8Array.from(writes.at(-1) === 3 ? [3] : [0, 0, 0]).buffer),
+  };
+  const transport = Object.create(WebBluetoothTransport.prototype) as WebBluetoothTransport;
+  Object.assign(transport, { session: {
+    ready: true, abort: new AbortController(), ota: { permission, status: { readValue: readStatus } },
+  } });
+  const link = transport.provisioningConnection(vi.fn());
+  const send = (op: number) => link.exchange(Uint8Array.of(op, 0, 0, 0, 0, 0, 0, 0, 0), true);
+  if (!secured) {
+    await expect(send(0x70)).rejects.toThrow("mã hóa");
+    expect(writes).toEqual([3]);
+    return;
+  }
+  await send(0x70);
+  await send(0x71);
+  await send(0x72);
+  await send(0x74);
+  expect(writes).toEqual([3, 0x70, 0x71, 0x72, 3, 0x74]);
+});
+
+it("compresses each sector independently and preserves the plaintext CRC", async () => {
+  const sector = new Uint8Array(4096).fill(42);
+  const compressed = await compressOtaSector(sector);
+  expect(compressed).toBeDefined();
+  const { frames, end } = otaSectorFrames(7, sector, 244, compressed);
+  const wire = Buffer.concat(frames.map(frame => frame.subarray(3)));
+  expect(inflateRawSync(wire)).toEqual(Buffer.from(sector));
+  expect(end.subarray(3, 5)).toEqual(otaCommand(sector).subarray(sector.length));
+  expect(new DataView(end.buffer).getUint16(5, true)).toBe(wire.length);
+  expect(await compressOtaSector(crypto.getRandomValues(new Uint8Array(4096)))).toBeUndefined();
+});
+
+it("resumes a lost batch at the last acknowledged sector without duplicating flash writes", async () => {
+  const image = Buffer.alloc(5 * otaSectorSize, 12);
+  image[0] = 0xe9;
+  image.writeUInt16LE(0, 12);
+  image.writeUInt32LE(0xabcd5432, 32);
+  image.write("v5.5.4", 144);
+  const committed: number[] = [];
+  let state = 0;
+  let lost = false;
+  const status = vi.fn(async () => {
+    const bytes = new Uint8Array(15);
+    bytes.set([2, state, 244]);
+    new DataView(bytes.buffer).setUint32(4, committed.length * otaSectorSize, true);
+    new DataView(bytes.buffer).setUint32(8, 0x1c0000, true);
+    bytes.set([1, 5, 1], 12);
+    return new DataView(otaCommand(bytes).buffer);
+  });
+  const write = async (frame: BufferSource) => {
+    const data = frame as Uint8Array;
+    if (data[2] !== 255) return;
+    const sector = new DataView(data.buffer).getUint16(0, true);
+    if (sector === 1 && !lost) { lost = true; return; }
+    if (sector !== committed.length) throw new Error("out of sequence");
+    committed.push(sector);
+  };
+  const noop = async () => {};
+  await writeBleFirmware({
+    control: { writeValueWithResponse: async (frame) => {
+      const opcode = (frame as Uint8Array)[0];
+      if (opcode === 1) state = 1;
+      if (opcode === 4) state = 2;
+    } },
+    data: { properties: { writeWithoutResponse: true }, writeValueWithResponse: write, writeValueWithoutResponse: write },
+    status: { readValue: status, writeValueWithResponse: noop },
+    permission: { readValue: async () => new DataView(Uint8Array.of(3).buffer), writeValueWithResponse: noop },
+    identity: { readValue: status },
+  }, [{ address: 0x10000, data: image.toString("base64"), md5: "0".repeat(32), otaApplication: true }], 1, {
+    signal: new AbortController().signal, progress: vi.fn(), timing: vi.fn(), log: vi.fn(),
+  }, operation => operation, vi.fn(), "esp32");
+  expect(committed).toEqual([0, 1, 2, 3, 4]);
+});
 
 it("requires USB migration before sending even a small application to a legacy OTA slot", async () => {
   const app = Buffer.alloc(288);

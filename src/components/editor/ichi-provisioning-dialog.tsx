@@ -1,14 +1,14 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Feedback, fieldClass, labelClass } from "@/components/ui/studio-ui";
-import { eraseIchiConfiguration, ichiEducationWarning, IchiProvisioningError, probeIchiStorage, provisionIchiDevice } from "@/core/connection/ichi-provisioning";
+import { eraseIchiConfiguration, ichiEducationWarning, probeIchiStorage, provisionIchiDevice } from "@/core/connection/ichi-provisioning";
 import type { LiveLink } from "@/core/connection/esp32-live";
 import { iotDeviceHref, iotProjectHref } from "@/core/iot/routes";
 import { ichiProjectLinks } from "@/services/ichi-repository";
 
 export function IchiProvisioningDialog({ projectId, connected, disabled, connection, chooseConnection }: {
   projectId: string; connected: boolean; disabled: boolean;
-  connection: () => LiveLink; chooseConnection: () => void;
+  connection: (log: (message: string) => void) => LiveLink; chooseConnection: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -44,7 +44,7 @@ export function IchiProvisioningDialog({ projectId, connected, disabled, connect
     setBusy(true);
     setFeedback({ message: "", error: false });
     try {
-      const link = connection();
+      const link = connection(message => setFeedback({ message, error: false }));
       const mode = event ? await probeIchiStorage(link) : undefined;
       const warning = mode === "education" ? " " + ichiEducationWarning : "";
       if (event) {
@@ -55,10 +55,10 @@ export function IchiProvisioningDialog({ projectId, connected, disabled, connect
         });
       }
       else await eraseIchiConfiguration(link);
-      setFeedback({ message: event ? "Đã lưu cấu hình. Bo sẽ khởi động lại." + warning : "Đã xóa cấu hình. Bo sẽ khởi động lại.", error: false });
+      setFeedback({ message: event ? "Bo đã xác nhận cấu hình." + warning : "Đã xóa cấu hình. Bo sẽ khởi động lại.", error: false });
     } catch (error) {
-      setFeedback({ error: true, message: error instanceof IchiProvisioningError ? error.message :
-        "Chưa nhận được xác nhận từ bo. Kiểm tra kết nối USB hoặc ghép đôi Bluetooth rồi thử lại." });
+      setFeedback({ error: true, message: error instanceof Error ? error.message :
+        "Chưa nhận được xác nhận từ bo. Kiểm tra kết nối và thử lại." });
     } finally {
       form.current?.reset();
       operation.current = false;

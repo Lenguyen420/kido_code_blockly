@@ -14,7 +14,7 @@ import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { boardProfiles } from "@/core/boards/profiles";
 import { kidoBleProgram } from "@/core/connection/ble-protocol";
 import { live } from "@/core/connection/esp32-live";
-import { ichiEducationWarning, probeIchiStorage, type IchiStorageMode } from "@/core/connection/ichi-provisioning";
+import { ichiEducationWarning, type IchiStorageMode } from "@/core/connection/ichi-provisioning";
 import { KidoUsbConnection } from "@/core/connection/kido-usb";
 import { hasIchiIoTBlocks } from "@/core/blockly/translate";
 import { ichiIoTBlocks } from "@/core/blockly/ichi-iot-fields";
@@ -316,11 +316,6 @@ function EditorWorkspace({ initial, returnHref, iotEnabled, mqttEndpoint }: {
     const prepare = wifi && hasIchiIoTBlocks(currentWorkspace(), ichiIoTBlocks.wifi) ? async (signal: AbortSignal) => {
       const configure = await prepareIchiFlashProvisioning(project.id, wifi, mqttEndpoint, signal, ichiFlashToken, () =>
         window.confirm("Bo chưa có token của thiết bị này. Đổi Device Token sẽ ngắt kết nối bo đang dùng token cũ. Tiếp tục?"));
-      if (connected && bluetooth) {
-        signal.throwIfAborted();
-        logInfo("Đang kiểm tra quyền cấu hình Ichi IoT qua Bluetooth trước khi nạp…");
-        await probeIchiStorage(device.liveConnection());
-      }
       return async (port: SerialPort | undefined) => {
         signal.throwIfAborted();
         logInfo("Đang gửi cấu hình Ichi IoT vào bo…");
@@ -335,8 +330,8 @@ function EditorWorkspace({ initial, returnHref, iotEnabled, mqttEndpoint }: {
             if (!await usbProvisioning.connect(port)) throw new Error("Không mở lại được cổng USB để cấu hình Ichi IoT.");
             deviceId = await configure(usbProvisioning.liveConnection(), reportMode);
           } finally { await usbProvisioning.disconnect(); }
-        } else deviceId = await configure(device.liveConnection(), reportMode);
-        log("Đã lưu cấu hình Ichi IoT. ESP32 sẽ khởi động lại.", "Success");
+        } else deviceId = await configure(device.provisioningConnection(logInfo), reportMode);
+        log("ESP32 đã xác nhận cấu hình Ichi IoT.", "Success");
         if (signal.aborted) return;
         const check = new AbortController();
         onlineCheck.current = check;
@@ -402,7 +397,7 @@ function EditorWorkspace({ initial, returnHref, iotEnabled, mqttEndpoint }: {
         <FullscreenButton />
         {iotEnabled && !roverBoard && <IchiProvisioningDialog projectId={project.id} connected={liveConnected}
           disabled={!!esp32.busy || connectionBusy || liveRuntime.busy || device.pinging || device.bleSending}
-          connection={device.liveConnection} chooseConnection={() => connectionDialog.current?.showModal()} />}
+          connection={device.provisioningConnection} chooseConnection={() => connectionDialog.current?.showModal()} />}
         <Button asChild variant="outline" className="rounded-xl">
           <Link href={iotEnabled ? iotProjectHref(project.id) : studioRoutes.iot.href} target="_blank" rel="noopener noreferrer" aria-label="Mở Ichi IoT Dashboard (tab mới)">
             <studioRoutes.iot.icon aria-hidden /> Ichi IoT Dashboard

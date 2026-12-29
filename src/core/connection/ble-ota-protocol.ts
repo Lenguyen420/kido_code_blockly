@@ -27,21 +27,29 @@ export function hasOtaCrc(frame: DataView) {
   return length >= 0 && crc16(new Uint8Array(frame.buffer, frame.byteOffset, length)) === frame.getUint16(length, true);
 }
 
-export function otaSectorFrames(sector: number, data: Uint8Array, maxPacket: number) {
+export async function compressOtaSector(data: Uint8Array<ArrayBuffer>) {
+  const stream = new Blob([data]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  return bytes.length + 2 < data.length ? bytes : undefined;
+}
+
+export function otaSectorFrames(sector: number, data: Uint8Array, maxPacket: number, compressed?: Uint8Array) {
   const capacity = maxPacket - otaHeaderSize;
   const frames: Uint8Array<ArrayBuffer>[] = [];
-  for (let offset = 0; offset < data.length; offset += capacity) {
-    const chunk = data.subarray(offset, offset + capacity);
+  const wire = compressed ?? data;
+  for (let offset = 0; offset < wire.length; offset += capacity) {
+    const chunk = wire.subarray(offset, offset + capacity);
     const frame = new Uint8Array(otaHeaderSize + chunk.length);
     new DataView(frame.buffer).setUint16(0, sector, true);
     frame[2] = frames.length;
     frame.set(chunk, otaHeaderSize);
     frames.push(frame);
   }
-  const end = new Uint8Array(otaHeaderSize + 2);
+  const end = new Uint8Array(otaHeaderSize + (compressed ? 4 : 2));
   const view = new DataView(end.buffer);
   view.setUint16(0, sector, true);
   end[2] = otaEndOfSector;
   view.setUint16(otaHeaderSize, crc16(data), true);
+  if (compressed) view.setUint16(otaHeaderSize + 2, compressed.length, true);
   return { frames, end };
 }

@@ -5,7 +5,7 @@ import { roverImport, roverStop } from "@/core/extensions/rover/adapter";
 import { wait } from "@/core/runtime/interpreter";
 import type { BoardId } from "@/types/studio";
 import { BleResponse, encodeBleMessage, kidoBle, kidoBleProgram, kidoBoardCodes, supportsBleBoard, verifyBlePong } from "./ble-protocol";
-import { kidoBleOta, readBleFirmwareIdentity, readBleOtaStatus, writeBleFirmware, type BleOtaLink, type BleOtaOptions } from "./ble-ota";
+import { kidoBleOta, readBleFirmwareIdentity, readBleOtaStatus, requestBlePermission, writeBleFirmware, type BleOtaLink, type BleOtaOptions } from "./ble-ota";
 import { signOtaBoot } from "./ble-ota-authorization";
 import type { FirmwareImage } from "@/types/compiler.types";
 import { checkYolobitDrivers } from "@/core/extensions/yolobit-kits";
@@ -337,7 +337,7 @@ export class WebBluetoothTransport {
     try {
       while (!reconnect.aborted) {
         this.clearGatt(session);
-        await wait(600, reconnect);
+        await wait(150, reconnect);
         try {
           await this.openGatt(session, device, AbortSignal.any([reconnect, AbortSignal.timeout(5_000)]));
           break;
@@ -351,11 +351,11 @@ export class WebBluetoothTransport {
       if (!link) throw new Error("Firmware sau khi khởi động thiếu dịch vụ OTA.");
       if (link.permission) {
         await untilAbort(link.permission.writeValueWithResponse(Uint8Array.of(2)), reconnect);
-        while (!readBleOtaStatus(await untilAbort(link.status.readValue(), reconnect)).secured) await wait(250, reconnect);
+        while (!readBleOtaStatus(await untilAbort(link.status.readValue(), reconnect)).secured) await wait(100, reconnect);
       }
       let image = readBleFirmwareIdentity(await untilAbort(link.identity.readValue(), reconnect));
       while (image.state === 1) {
-        await wait(300, reconnect);
+        await wait(150, reconnect);
         image = readBleFirmwareIdentity(await untilAbort(link.identity.readValue(), reconnect));
       }
       if (image.state !== 2 || image.slot !== expected.slot || !expected.hash.every((byte, i) => image.hash[i] === byte)) {
@@ -671,6 +671,49 @@ export class WebBluetoothTransport {
       }
       session.onFrame = undefined;
     }
+  }
+
+  provisioningConnection(log: (message: string) => void): LiveLink {
+    const session = this.session;
+    const permission = session?.ota?.permission;
+    if (!session?.ready || !permission) {
+      throw new Error("Firmware chưa hỗ trợ cấu hình Ichi bằng BOOT. Hãy cập nhật firmware qua Bluetooth OTA.");
+    }
+    const signal = session.abort.signal;
+    let authorized = false;
+    const execute = <T>(operation: () => Promise<T>, timeout = 8000) => {
+      signal.throwIfAborted();
+      return untilAbort(operation(), AbortSignal.any([signal, AbortSignal.timeout(timeout)]));
+    };
+    return { signal, exchange: async (payload) => {
+      if (session.otaWriting || session.programWriting || session.onFrame) throw new Error("BLE đang xử lý yêu cầu khác.");
+      const op = payload[0];
+      if (payload.length !== live.requestSize || op < 0x70 || op > 0x74) throw new Error("Lệnh cấu hình Ichi không hợp lệ.");
+      if (!authorized || op === 0x73) {
+        if (op !== 0x70 && op !== 0x74 && op !== 0x73) throw new Error("Cần xác nhận BOOT trước khi cấu hình.");
+        const status = readBleOtaStatus(await execute(() => session.ota!.status.readValue()));
+        if (!status.provisioning) throw new Error("Hãy cập nhật firmware qua Bluetooth OTA để cấu hình bằng BOOT.");
+        await requestBlePermission(permission, op === 0x73 ? 4 : 3, signal, log, execute);
+        if (!readBleOtaStatus(await execute(() => session.ota!.status.readValue())).secured) {
+          throw new Error("Kết nối Bluetooth chưa được mã hóa.");
+        }
+        authorized = true;
+      }
+      const frame = new Uint8Array(payload);
+      try {
+        await execute(() => permission.writeValueWithResponse(frame));
+        const reply = await execute(() => permission.readValue());
+        if (reply.byteLength !== live.responseSize) throw new Error("Phản hồi cấu hình BLE không hợp lệ.");
+        if (op === 0x72 || op === 0x73 || reply.getUint8(0)) authorized = false;
+        return new Uint8Array(reply.buffer, reply.byteOffset, reply.byteLength);
+      } catch (error) {
+        authorized = false;
+        await execute(() => permission.writeValueWithResponse(Uint8Array.of(0))).catch(() => {});
+        throw error;
+      } finally {
+        frame.fill(0);
+      }
+    } };
   }
 
   liveConnection(): LiveLink {

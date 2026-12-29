@@ -121,24 +121,35 @@ Result command(StorageMode mode, uint32_t source, const uint8_t* message) {
         if (!transfer.total || transfer.received != transfer.total) return invalid;
         kido_ichi_iot::Configuration configuration;
         const bool valid = decode(transfer.bytes.data(), transfer.total, configuration, true);
-        clear_memory(configuration.wifi_password.data(), configuration.wifi_password.size());
         const bool needs_token = configuration.device_token.empty();
-        clear_memory(configuration.device_token.data(), configuration.device_token.size());
         if (!valid || !initialize(mode, true)) {
+            clear_memory(configuration.wifi_password.data(), configuration.wifi_password.size());
+            clear_memory(configuration.device_token.data(), configuration.device_token.size());
             transfer.reset();
             return valid ? storage_error : invalid;
         }
-        if (needs_token) {
+        {
             kido_ichi_iot::Configuration saved;
             const auto read = read_saved(mode, saved);
             const bool reuse = read == ESP_OK && same_broker(configuration, saved);
-            if (reuse) {
+            const bool unchanged = reuse && configuration.ssid == saved.ssid &&
+                configuration.wifi_password == saved.wifi_password &&
+                (needs_token || configuration.device_token == saved.device_token);
+            clear_memory(configuration.wifi_password.data(), configuration.wifi_password.size());
+            clear_memory(configuration.device_token.data(), configuration.device_token.size());
+            if (unchanged) {
+                clear_memory(saved.wifi_password.data(), saved.wifi_password.size());
+                clear_memory(saved.device_token.data(), saved.device_token.size());
+                transfer.reset();
+                return ok;
+            }
+            if (needs_token && reuse) {
                 std::memcpy(transfer.bytes.data() + transfer.total, saved.device_token.data(), saved.device_token.size());
                 transfer.total += saved.device_token.size();
             }
             clear_memory(saved.wifi_password.data(), saved.wifi_password.size());
             clear_memory(saved.device_token.data(), saved.device_token.size());
-            if (!reuse) {
+            if (needs_token && !reuse) {
                 transfer.reset();
                 return read == ESP_OK || read == ESP_ERR_NVS_NOT_FOUND ? credential_required : storage_error;
             }
@@ -153,7 +164,7 @@ Result command(StorageMode mode, uint32_t source, const uint8_t* message) {
         transfer.reset();
     }
     if (result != ESP_OK) return storage_error;
-    restarting = esp_timer_start_once(restart_timer, 1'500'000) == ESP_OK;
+    restarting = esp_timer_start_once(restart_timer, 500'000) == ESP_OK;
     return ok;
 }
 }

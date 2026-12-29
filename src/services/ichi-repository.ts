@@ -13,10 +13,10 @@ type DeviceFilters = { search?: string; status?: Device["status"]; boardType?: I
 
 export const ichiBoards: Record<IchiBoardType, { boardId: BoardId; label: string }> = {
   "esp32-devkit-v1": { boardId: "esp32-devkit-v1", label: "ESP32 DevKit V1" },
-  esp32: { boardId: "esp32-devkit-v1", label: "ESP32" },
+  esp32: { boardId: "esp32-devkit-v1", label: "ESP32 (bo mạch khác)" },
   "esp32-s3": { boardId: "esp32-s3", label: "ESP32-S3" },
   "esp32-c3": { boardId: "esp32-c3", label: "ESP32-C3" },
-  "homebit-v3": { boardId: "esp32-s3", label: "HOME:BIT V3" },
+  "homebit-v3": { boardId: "esp32-s3", label: "HOME:BIT V3 (ESP32-S3)" },
 };
 const access = { input: "read", output: "write", bidirectional: "read-write" } as const;
 const direction = { read: "input", write: "output", "read-write": "bidirectional" } as const;
@@ -166,6 +166,7 @@ export type IchiQuickSetup = { name: string; source: { deviceId: string } | { bo
 );
 const projectLinkPath = (projectId: string) => "/project-links/" + encodeURIComponent(projectId);
 const quickSetupErrors: Record<string, string> = {
+  "Invalid request.": "API không chấp nhận cấu hình này. Hãy kiểm tra bo mạch và các kênh Virtual Pin trong dự án.",
   "Guest device quota reached.": "Phiên khách đã đạt giới hạn thiết bị. Bạn có thể dùng thiết bị có sẵn.",
   "Guest dashboard quota reached.": "Phiên khách đã đạt giới hạn Dashboard.",
   "Guest project link quota reached.": "Phiên khách đã đạt giới hạn liên kết dự án.",

@@ -1,5 +1,5 @@
 import { ichiDataTypes, ichiIoTBlocks, type IchiBlockStream } from "@/core/blockly/ichi-iot-fields";
-import { activeIchiBlocks } from "@/core/blockly/translate";
+import { activeWorkspaceBlocks, branch, field } from "@/core/blockly/translate";
 import type { Dashboard, JsonObject, Widget } from "@/types/studio";
 import { ichiSampleId } from "./sample-projects";
 import { isVirtualPin } from "./virtual-pins";
@@ -12,12 +12,44 @@ function widgetFor({ dataType, direction }: IchiBlockStream): Widget["type"] {
   return direction === "input" ? "line-chart" : "slider";
 }
 
+function channelHint(block: JsonObject): { name: string; unit?: string } | undefined {
+  const value = branch(block, "VALUE");
+  if (!value) return;
+  if (block.type === ichiIoTBlocks.send) {
+    if (value.type === "kido_homebit_dht_read") {
+      const data = field(value, "DATA");
+      if (data === "temperature") return { name: "Nhiệt độ", unit: "°C" };
+      if (data === "humidity") return { name: "Độ ẩm", unit: "%" };
+    }
+    if (value.type === "kido_sensor") return { name: "Ánh sáng", unit: "%" };
+    if (value.type === "kido_adc_read") return { name: `ADC GPIO${field(value, "PIN")}` };
+  }
+  if (value.type === ichiIoTBlocks.read) {
+    if (block.type === "kido_led") return { name: "Đèn LED" };
+    if (block.type === "kido_gpio_write") return { name: `Đầu ra GPIO${field(block, "PIN")}` };
+  }
+}
+
+function defaultName({ direction, dataType }: IchiBlockStream) {
+  if (direction === "input") return dataType === "boolean" ? "Trạng thái" : dataType === "string" ? "Tin nhắn" : "Giá trị đo";
+  return dataType === "boolean" ? "Công tắc" : dataType === "string" ? "Văn bản điều khiển" : "Giá trị điều khiển";
+}
+
 export function workspaceSetup(workspace: JsonObject, streams: readonly IchiBlockStream[] = [], dashboard?: Dashboard, deviceId?: string) {
   const sample = ichiSampleId(workspace);
   const errors = new Set<string>();
   const pins = new Map<string, IchiBlockStream>();
-  for (const block of activeIchiBlocks(workspace)) {
+  const hints = new Map<string, ReturnType<typeof channelHint>>();
+  for (const block of activeWorkspaceBlocks(workspace)) {
     const { type, fields } = block;
+    const hint = channelHint(block);
+    if (hint) {
+      const pin = field(type === ichiIoTBlocks.send ? block : branch(block, "VALUE")!, "PIN");
+      if (typeof pin === "string") {
+        if (!hints.has(pin)) hints.set(pin, hint);
+        else if (hints.get(pin)?.name !== hint.name) hints.set(pin, undefined);
+      }
+    }
     if (type !== ichiIoTBlocks.send && type !== ichiIoTBlocks.receive && type !== ichiIoTBlocks.read) continue;
     const { PIN: pin, DATA_TYPE: dataType } = (fields as JsonObject | undefined) ?? {};
     if (typeof pin !== "string" || !isVirtualPin(pin)) {
@@ -39,8 +71,9 @@ export function workspaceSetup(workspace: JsonObject, streams: readonly IchiBloc
     const current = streams.find(row => row.virtualPin === pin);
     if (current && current.dataType !== dataType) errors.add(`${pin} đang là ${current.dataType}, chương trình dùng ${dataType}.`);
     const widen = !!current && current.direction !== "bidirectional" && current.direction !== direction;
-    const channel: WorkspaceChannel = { ...stream, widget: widgetFor(stream) };
+    const channel: WorkspaceChannel = { ...stream, name: defaultName(stream), ...hints.get(pin), widget: widgetFor(stream) };
     if (current) {
+      delete channel.unit;
       channel.name = current.name;
       if (widen || current.direction === "bidirectional") channel.direction = "bidirectional";
     }

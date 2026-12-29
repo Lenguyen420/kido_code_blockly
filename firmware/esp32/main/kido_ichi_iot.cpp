@@ -207,6 +207,7 @@ class Runtime {
     Millis deadline = 0, drain_until = 0, previous_start = 0, wifi_retry = 0, sntp_retry = 0, mqtt_retry = 0, heartbeat = 0, telemetry = 0;
     Millis wifi_backoff = 1000, mqtt_backoff = 1000;
     bool sntp_started = false, try_fallback_ntp = false, clock_ready_logged = false;
+    bool wifi_paused = false;
 
     static void wifi_event(void* context, esp_event_base_t event, std::int32_t id, void*) {
         auto& runtime = *static_cast<Runtime*>(context);
@@ -445,6 +446,21 @@ class Runtime {
     }
 
     void tick(Millis now) {
+        if (ota_active) {
+            if (!wifi_paused) {
+                if (client) close(now);
+                wifi_paused = esp_wifi_stop() == ESP_OK;
+                ip_ready = false;
+                wifi_connecting = false;
+            }
+            return;
+        }
+        if (wifi_paused) {
+            if (esp_wifi_start() != ESP_OK) return;
+            wifi_paused = false;
+            wifi_retry = mqtt_retry = now;
+            esp_wifi_set_ps(WIFI_PS_NONE);
+        }
         if (!ip_ready) {
             if (client) close(now);
             // Recover if association succeeded but DHCP never supplied an address.

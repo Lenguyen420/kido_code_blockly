@@ -296,6 +296,11 @@ export function useDeviceConnection(board: BoardId, baud: number, log: LogActivi
   return {
     usb, transport, connect, disconnect, ping, pinging, roverPhase, runRover, stopRover, uploadRover,
     bleProgramAvailable, sendBleText, bleSending,
+    provisioningConnection: (log: (message: string) => void) => {
+      if (active.current === "usb-kido" && kidoUsb.current) return kidoUsb.current.liveConnection();
+      if (active.current === "bluetooth" && bluetooth.current) return bluetooth.current.provisioningConnection(log);
+      throw new Error("ESP32 chưa kết nối.");
+    },
     liveConnection: () => {
       if (active.current === "usb-kido" && kidoUsb.current) return kidoUsb.current.liveConnection();
       if (active.current === "bluetooth" && bluetooth.current) return bluetooth.current.liveConnection();

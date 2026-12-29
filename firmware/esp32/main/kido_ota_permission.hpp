@@ -20,6 +20,8 @@ constexpr auto boot_pin = GPIO_NUM_0;
 constexpr uint16_t no_peer = BLE_HS_CONN_HANDLE_NONE;
 constexpr char tag[] = "kido_ota_permission";
 enum State : uint8_t { idle, waiting, securing, granted, expired, unavailable };
+enum Purpose : uint8_t { ota = 1, provision = 3, erase = 4 };
+Purpose purpose = ota;
 ble_npl_callout timer{};
 uint16_t peer = no_peer;
 uint16_t securing_peer = no_peer;
@@ -106,8 +108,12 @@ void tick(ble_npl_event*) {
     ble_npl_callout_reset(&timer, ble_npl_time_ms_to_ticks32(100));
 }
 
-bool consume(uint16_t handle) {
-    if (handle != peer || state != granted || esp_timer_get_time() >= deadline || !secured(handle)) return false;
+bool allowed(uint16_t handle, Purpose expected) {
+    return handle == peer && purpose == expected && state == granted && esp_timer_get_time() < deadline && secured(handle);
+}
+
+bool consume(uint16_t handle, Purpose expected = ota) {
+    if (!allowed(handle, expected)) return false;
     reset();
     return true;
 }
@@ -127,9 +133,11 @@ int access(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
         if (handle == peer) reset();
         return 0;
     }
-    if (request != 1 || (peer != no_peer && handle != peer)) return BLE_ATT_ERR_UNLIKELY;
+    if ((request != ota && request != provision && request != erase) || (peer != no_peer && handle != peer))
+        return BLE_ATT_ERR_UNLIKELY;
     reset();
     peer = handle;
+    purpose = static_cast<Purpose>(request);
     if (!input_is_safe() || gpio_input_enable(boot_pin) != ESP_OK) {
         state = unavailable;
         return 0;

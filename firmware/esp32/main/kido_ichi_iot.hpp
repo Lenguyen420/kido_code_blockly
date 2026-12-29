@@ -1,11 +1,15 @@
 #pragma once
 
 #include <cstdint>
+#include <atomic>
 #include <string>
 #include <string_view>
 
 // Shared generator contract for the ESP-IDF project and its PlatformIO wrapper.
 namespace kido_ichi_iot {
+
+// NimBLE must never wait for Wi-Fi or MQTT teardown inside a GATT callback.
+inline std::atomic<bool> ota_active{false};
 
 enum class DataType { boolean, integer, floating, string };
 

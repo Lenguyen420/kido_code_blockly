@@ -34,6 +34,19 @@ it("combines active send and receive blocks, ignoring disabled blocks and duplic
   expect(plan.channels[0].channel).toMatchObject({ direction: "bidirectional", widget: "switch", virtualPin: "V255" });
 });
 
+it("names channels from the connected blocks in a custom workspace", () => {
+  const send = (pin: string, data: string) => ({
+    ...block(ichiIoTBlocks.send, pin, "float"),
+    inputs: { VALUE: { block: { type: "kido_homebit_dht_read", fields: { DATA: data } } } },
+  });
+  const led = { type: "kido_led", inputs: { VALUE: { block: block(ichiIoTBlocks.read, "V0") } } };
+  const program = workspace(led, send("V1", "temperature"), send("V2", "humidity"));
+  const plan = workspaceSetup(program);
+  expect(plan.channels.map(row => row.channel.name)).toEqual(["Đèn LED", "Nhiệt độ", "Độ ẩm"]);
+  const existing = { ...plan.channels[0].channel, name: "Đèn lớp học" };
+  expect(workspaceSetup(program, [existing]).channels[0].channel.name).toBe(existing.name);
+});
+
 it("retains DHT20 labels and rejects incompatible types in the program and on the device", () => {
   const dht = ichiSampleTemplates.find(row => row.id === "ichi-dht20")!;
   const plan = workspaceSetup(dht.workspace);
