@@ -5,7 +5,7 @@ import { Radio, Server } from "lucide-react";
 
 import { Feedback } from "@/components/ui/studio-ui";
 import { LoadingState } from "@/components/layout/loading-state";
-import { ichiHealth, onIchiSessionInvalidated, startIchiGuest } from "@/services/ichi-api";
+import { getIchiGuest, ichiHealth, IchiError, onIchiSessionInvalidated, startIchiGuest } from "@/services/ichi-api";
 import { startIchiRealtime } from "@/services/ichi-realtime";
 import { useIchiRealtime } from "@/hooks/use-ichi-realtime";
 import { IoTNavigation } from "./iot-navigation";
@@ -24,14 +24,6 @@ export function GuestIoT({ enabled, realtimePath, children }: { enabled: boolean
   const [error, setError] = useState("");
   const [api, setApi] = useState<"checking" | "online" | "unavailable">("checking");
   const { connection, subscriptionError } = useIchiRealtime(real);
-
-  useEffect(() => {
-    if (!real) return;
-    return onIchiSessionInvalidated(() => {
-      setGuestId("");
-      setError("Phiên kết nối đã thay đổi. Tải lại trang để tiếp tục.");
-    });
-  }, [real]);
 
   useEffect(() => {
     if (real && guestId) return startIchiRealtime(guestId, realtimePath);
@@ -56,11 +48,49 @@ export function GuestIoT({ enabled, realtimePath, children }: { enabled: boolean
   useEffect(() => {
     if (!real) return;
     let active = true;
-    startIchiGuest().then(
-      (session) => { if (active) setGuestId(session.guestId); },
-      (failure: unknown) => { if (active) setError(failure instanceof Error ? failure.message : "Không thể mở phiên IoT."); },
-    );
-    return () => { active = false; };
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let attempts = 0;
+    let stopped = false;
+    async function connect() {
+      if (!active || stopped) return;
+      clearTimeout(retry);
+      try {
+        const session = await startIchiGuest();
+        if (!active || stopped) return;
+        attempts = 0;
+        setError("");
+        setGuestId(session.guestId);
+      } catch (failure) {
+        if (!active || stopped) return;
+        if (failure instanceof IchiError && [0, 408, 429, 502, 503, 504].includes(failure.status)) {
+          setError("Đang kết nối lại Ichi IoT…");
+          const delay = failure.status === 429 ? 60_000 : Math.min(30_000, 1000 * 2 ** attempts++);
+          retry = setTimeout(connect, delay);
+        } else {
+          setError(failure instanceof Error ? failure.message : "Không thể mở phiên IoT.");
+        }
+      }
+    }
+    const unsubscribe = onIchiSessionInvalidated((resume) => {
+      clearTimeout(retry);
+      setGuestId("");
+      stopped = !resume;
+      setError(resume ? "" : "Phiên khách đã kết thúc.");
+      if (resume) void connect();
+    });
+    const wake = () => {
+      if (document.visibilityState === "visible" && !getIchiGuest()) void connect();
+    };
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("online", wake);
+    void connect();
+    return () => {
+      active = false;
+      clearTimeout(retry);
+      unsubscribe();
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("online", wake);
+    };
   }, [real]);
 
   return <RealIoT.Provider value={real}>

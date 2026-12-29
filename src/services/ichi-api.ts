@@ -10,7 +10,7 @@ export class IchiError extends Error {
 }
 
 const messages: Record<number, string> = {
-  401: "Phiên khách đã hết hạn. Tạo phiên mới hoặc dùng mã khôi phục.",
+  401: "Phiên khách đã hết hạn.",
   403: "Yêu cầu Ichi IoT bị từ chối.",
   404: "Không tìm thấy tài nguyên Ichi IoT.",
   429: "Đã đạt giới hạn yêu cầu. Vui lòng thử lại sau.",
@@ -20,16 +20,16 @@ const messages: Record<number, string> = {
 const changedSession = () => new IchiError(409, "Phiên khách đã thay đổi. Tải lại trang để tiếp tục.");
 let guest: IchiSession | undefined;
 let pending: Promise<IchiSession> | undefined;
-const invalidation = new Set<() => void>();
+const invalidation = new Set<(resume: boolean) => void>();
 export const getIchiGuest = () => guest;
-export function onIchiSessionInvalidated(listener: () => void) {
+export function onIchiSessionInvalidated(listener: (resume: boolean) => void) {
   invalidation.add(listener);
   return () => { invalidation.delete(listener); };
 }
 
-function invalidate() {
+function invalidate(resume = true) {
   guest = undefined;
-  for (const listener of invalidation) listener();
+  for (const listener of invalidation) listener(resume);
 }
 
 async function request<T>(path: string, method: Method, body?: unknown, owner?: string): Promise<T> {
@@ -66,6 +66,7 @@ async function serializeSession<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 function openSession(create: boolean, expected = guest?.guestId) {
+  let expired = false;
   return pending ??= serializeSession(async () => {
     try {
       const { data } = await request<{ data: IchiSession }>(create ? "/guest/session" : "/guest/session/refresh", "POST",
@@ -74,11 +75,13 @@ function openSession(create: boolean, expected = guest?.guestId) {
       guest = data;
       return data;
     } catch (failure) {
-      if (!create && failure instanceof IchiError && [401, 409].includes(failure.status) && guest?.guestId === expected)
-        invalidate();
+      expired = !create && failure instanceof IchiError && [401, 409].includes(failure.status) && guest?.guestId === expected;
       throw failure;
     }
-  }).finally(() => { pending = undefined; });
+  }).finally(() => {
+    pending = undefined;
+    if (expired) invalidate();
+  });
 }
 
 export const startIchiGuest = () => openSession(true);
@@ -94,13 +97,13 @@ export async function ensureIchiGuest(owner?: string, force = false) {
 export async function endIchiGuest() {
   await serializeSession(async () => {
     await request("/guest/session", "DELETE", undefined, guest?.guestId);
-    invalidate();
+    invalidate(false);
   });
 }
 export async function recoverIchiGuest(code: string) {
   return serializeSession(async () => {
     const { data } = await request<{ data: IchiSession }>("/guest/recover", "POST", { code });
-    invalidate();
+    invalidate(false);
     guest = data;
     return data;
   });

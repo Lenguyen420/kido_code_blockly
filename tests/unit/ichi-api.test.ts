@@ -12,6 +12,24 @@ async function client(fetch: typeof globalThis.fetch) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Ichi Guest REST client", () => {
+  it("reopens an expired session without replaying a write under a new owner", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(session(true))
+      .mockResolvedValueOnce(Response.json({}, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ data: { guestId: "guest:new", accessExpiresAt: Date.now() + 300_000 } }));
+    const api = await client(fetch);
+    await api.startIchiGuest();
+    let restarted: ReturnType<typeof api.startIchiGuest> | undefined;
+    api.onIchiSessionInvalidated((resume) => {
+      if (resume) restarted = api.startIchiGuest();
+    });
+    await expect(api.ichiData("/devices/id/commands", "POST", { value: true })).rejects.toMatchObject({ status: 401 });
+    await expect(restarted).resolves.toMatchObject({ guestId: "guest:new" });
+    expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+      "/api/ichi-iot/guest/session", "/api/ichi-iot/guest/session/refresh", "/api/ichi-iot/guest/session",
+    ]);
+  });
+
   it("coalesces a concurrent refresh before dispatching requests", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>()
       .mockResolvedValueOnce(session(true))
