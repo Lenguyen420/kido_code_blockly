@@ -1,3 +1,4 @@
+import {guidancePlan} from './modules/lessons/visual-v58.js';
 import {simLabels,validateSim,describeSim,makeEvidence,observe} from './modules/lessons/simulation-v57.js';
 import {validateCodeRule,runCodeRule,describeCode,codePinName} from './modules/lessons/code-v56.js';
 import {labels as smartLabels,inventorySmart,makeSmart,describeSmart,smartWarnings,checkSmartStep} from './modules/lessons/smart-v55.js';
@@ -748,7 +749,7 @@ function customCard(a){
  b.onclick=()=>addPart(a.id);b.ondragstart=e=>{e.dataTransfer.setData('text/plain',a.id);e.dataTransfer.effectAllowed='copy'};
  const menu=document.createElement('button');menu.type='button';menu.className='asset-menu';menu.textContent='⋮';menu.title='Quản lý linh kiện';menu.setAttribute('aria-label','Quản lý '+a.name);menu.onclick=()=>openLibraryDialog(null,a.id);wrap.append(b,menu);return wrap;
 }
-function renderCatalog(){const query=$('search').value.toLowerCase().trim();const list=CATALOG.filter(d=>(filter==='Tất cả'||d.cat===filter)&& (d.name+' '+d.short+' '+d.cat).toLowerCase().includes(query));const custom=[...customLibrary.values()].filter(a=>(filter==='Tất cả'||filter==='Thư viện của tôi')&&(a.name+' '+a.description+' Thư viện của tôi').toLowerCase().includes(query));$('catalogCount').textContent=list.length+custom.length;$('catalog').replaceChildren(...list.map(d=>{const b=document.createElement('button');b.className='part-card'+(stepAssets.has(d.id)?' imported-card':'');b.draggable=true;b.title='Thêm '+d.name;b.innerHTML='<span class="plus">+</span><div class="mini"><img alt="" src="'+thumbs[d.id]+'"></div><strong>'+d.name+'</strong><small>'+d.short+'</small>';b.addEventListener('click',()=>addPart(d.id));b.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',d.id);e.dataTransfer.effectAllowed='copy'});if(!stepAssets.has(d.id))return b;const wrap=document.createElement('div');wrap.className='imported-card-wrap';const menu=document.createElement('button');menu.type='button';menu.className='asset-menu';menu.textContent='⋮';menu.title='Quản lý mô hình';menu.setAttribute('aria-label','Quản lý mô hình '+stepAssets.get(d.id).name);menu.onclick=()=>openAssetManager(d.id);wrap.append(b,menu);return wrap}));$('catalog').append(...custom.map(customCard));if(!list.length&&!custom.length)$('catalog').textContent='Không tìm thấy linh kiện.'}
+function renderCatalog(){const query=$('search').value.toLowerCase().trim();const list=CATALOG.filter(d=>(filter==='Tất cả'||d.cat===filter)&& (d.name+' '+d.short+' '+d.cat).toLowerCase().includes(query));const custom=[...customLibrary.values()].filter(a=>(filter==='Tất cả'||filter==='Thư viện của tôi')&&(a.name+' '+a.description+' Thư viện của tôi').toLowerCase().includes(query));$('catalogCount').textContent=list.length+custom.length;$('catalog').replaceChildren(...list.map(d=>{const b=document.createElement('button');b.className='part-card'+(stepAssets.has(d.id)?' imported-card':'');b.dataset.v58Type=d.id;b.draggable=true;b.title='Thêm '+d.name;b.innerHTML='<span class="plus">+</span><div class="mini"><img alt="" src="'+thumbs[d.id]+'"></div><strong>'+d.name+'</strong><small>'+d.short+'</small>';b.addEventListener('click',()=>addPart(d.id));b.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',d.id);e.dataTransfer.effectAllowed='copy'});if(!stepAssets.has(d.id))return b;const wrap=document.createElement('div');wrap.className='imported-card-wrap';const menu=document.createElement('button');menu.type='button';menu.className='asset-menu';menu.textContent='⋮';menu.title='Quản lý mô hình';menu.setAttribute('aria-label','Quản lý mô hình '+stepAssets.get(d.id).name);menu.onclick=()=>openAssetManager(d.id);wrap.append(b,menu);return wrap}));$('catalog').append(...custom.map(customCard));if(!list.length&&!custom.length)$('catalog').textContent='Không tìm thấy linh kiện.';visualMarkCatalogV58();}
 function renderCategories(){const categories=['Tất cả','Vi điều khiển','Mạch điện','Cảm biến','Động cơ','Cơ khí','Mô hình nhập','Thiết kế 3D','Thư viện của tôi'];const select=document.createElement('select');select.id='componentCategoryV51';select.setAttribute('aria-label','Danh mục linh kiện');for(const name of categories){const option=document.createElement('option');option.value=name;option.textContent=name;select.append(option);}select.value=filter;select.onchange=()=>{filter=select.value;renderCatalog();};$('filters').replaceChildren(select);}
 let inspectorTab='basic',inspectorPart=null;
 const inspectorChoices=new Map();
@@ -1182,7 +1183,7 @@ function enterTest(){
 function exitTest(){if(mazeGoalMesh){scene.remove(mazeGoalMesh);mazeGoalMesh.geometry.dispose();mazeGoalMesh.material.dispose();mazeGoalMesh=null;}for(const o of trackObjects){scene.remove(o);o.geometry.dispose();o.material.dispose();}trackObjects=[];if(robotBeam){scene.remove(robotBeam);robotBeam.geometry.dispose();robotBeam.material.dispose();robotBeam=null;}activeRobot=null;resetRobotPose();const materials=new Set();for(const o of testObjects){scene.remove(o);if(o.geometry!==unitBox)o.geometry.dispose();materials.add(o.material);}for(const m of materials)m.dispose();testObjects=[];robotPosition.set(0,0,0);robotAngle=0;assembly.position.set(0,0,0);assembly.rotation.set(0,0,0);grid.visible=true;$('testPrompt').hidden=true;pressed.clear();resetCam('iso')}
 function frame(){requestAnimationFrame(frame);const dt=Math.min(clock.getDelta(),.05);if(running&&!paused){try{advanceMechanics(dt);}catch(e){log(e.message,'err');stop(false);notify(e.message);}}if(running&&!paused)for(const [id,d] of deviceStates){const rotor=modelMap.get(id)?.extras.rotor;if(rotor&&d.speed)rotor.rotation.x=(rotor.rotation.x+d.speed*dt*15)%(Math.PI*2);}if(mode==='test'&&running&&!paused&&activeRobot){try{advanceRobot(dt);}catch(e){log(e.message,'err');stop(false);notify(e.message);}}
  if(running&&!paused)sampleSimV57(dt);
- controls.update();selectionBox?.update();if(!renderer.isSoftware||performance.now()-renderer.lastRender>45){renderer.lastRender=performance.now();renderer.render(scene,camera)}}
+ controls.update();selectionBox?.update();try{paintVisualV58();}catch(e){console.warn('Visual guidance V5.8:',e);visualEnabledV58=false;clearVisualV58();}if(!renderer.isSoftware||performance.now()-renderer.lastRender>45){renderer.lastRender=performance.now();renderer.render(scene,camera)}}
 function projectFilename(name){
  let s=String(name||'').normalize('NFC').replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g,'-').replace(/\s+/g,' ').trim().replace(/\.json$/i,'').replace(/[. ]+$/g,'').slice(0,120).replace(/[. ]+$/g,'');
  if(!s||s==='Dự án chưa đặt tên')s='robolab-project';
@@ -1288,10 +1289,73 @@ function autoPreparation(lesson,s,missing,learning){
 function lessonWiringResult(lesson){if(!wiringRequired(lesson,1))return {ok:true,message:''};const net=circuit();return checkLedWiring(state.parts,net.root,pinMap.keys());}
 let codeGuideTimerV56;
 function scheduleCodeGuideV56(){clearTimeout(codeGuideTimerV56);codeGuideTimerV56=setTimeout(()=>{if(state.lesson)renderGuide();},350);}
+// VISUAL_GUIDANCE_V58: a read-only projected overlay, outside raycastable scene objects.
+let visualPlanV58=null,visualStepV58='',visualModeV58=null,visualPendingModeV58=null,visualPaintAtV58=0,visualSvgV58=null,visualPanelV58=null;
+let visualEnabledV58=true,visualAutoV58=true;
+try{visualEnabledV58=localStorage.getItem('robolab-visual-v58')!=='off';visualAutoV58=localStorage.getItem('robolab-visual-auto-v58')!=='off';}catch{}
+const visualBoundsV58=new WeakMap();
+function visualSaveV58(k,v){try{localStorage.setItem(k,v?'on':'off');}catch{}}
+function visualControlsV58(){
+ if(visualPanelV58)return;
+ const panel=lessonElement('div',undefined,'visual-v58-panel');panel.id='visualGuideV58';
+ const title=lessonElement('strong','Hướng dẫn trực quan');const options=lessonElement('div',undefined,'visual-v58-options');
+ function toggle(label,checked,fn){const l=lessonElement('label'),input=lessonElement('input');input.type='checkbox';input.checked=checked;input.onchange=()=>fn(input.checked);l.append(input,document.createTextNode(' '+label));return l;}
+ options.append(toggle('Hiện gợi ý 3D',visualEnabledV58,v=>{visualEnabledV58=v;visualSaveV58('robolab-visual-v58',v);visualStepV58='';renderGuide();}),toggle('Tự chuyển chế độ',visualAutoV58,v=>{visualAutoV58=v;visualSaveV58('robolab-visual-auto-v58',v);visualStepV58='';renderGuide();}));
+ const note=lessonElement('p');note.id='visualNoteV58';note.setAttribute('role','status');
+ const action=lessonElement('button','Hiện linh kiện cần thêm');action.id='visualLibraryV58';action.type='button';action.onclick=()=>{if(!visualPlanV58?.missing.length)return;const t=visualPlanV58.missing[0].type;filter='Tất cả';$('search').value=defs[t]?.name||t;const category=$('componentCategoryV51');if(category)category.value=filter;renderCatalog();visualMarkCatalogV58();$('catalog').querySelector('.visual-v58-needed')?.scrollIntoView({block:'nearest'});};
+ panel.append(title,options,note,action);$('guideInstruction').after(panel);visualPanelV58=panel;
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.id='visualOverlayV58';svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');$('stage').append(svg);visualSvgV58=svg;
+}
+function visualMarkCatalogV58(){const missing=new Set(visualEnabledV58?(visualPlanV58?.missing||[]).map(p=>p.type):[]);for(const b of $('catalog')?.querySelectorAll('[data-v58-type]')||[])b.classList.toggle('visual-v58-needed',missing.has(b.dataset.v58Type));}
+function clearVisualV58(){visualPlanV58=null;visualStepV58='';visualModeV58=null;visualPendingModeV58=null;if(visualPanelV58)visualPanelV58.hidden=true;if(visualSvgV58)visualSvgV58.replaceChildren();visualMarkCatalogV58();}
+function updateVisualV58(l,s){
+ if(!guidedLearning()){clearVisualV58();return;}
+ visualControlsV58();visualPanelV58.hidden=false;
+ const rule=l.criteria?.[s.step],key=s.id+':'+s.step;let plan=null;
+ if(visualEnabledV58&&!s.done.includes(s.step)){
+  let lesson=l;
+  if(!rule&&!l.custom){const required=componentRequired(l,s.step);if(Object.keys(required).length)lesson={criteria:{[s.step]:{kind:'parts',parts:required}}};}
+  plan=guidancePlan(lesson,s.step,state.parts,circuit(false).root,{names:defs,joints:joints(),anchors:anchors(),motionJoints:motionJoints(),drives:drives()});
+ }
+ visualPlanV58=plan;const note=$('visualNoteV58');note.textContent=!visualEnabledV58?'Đã tắt gợi ý trực quan.':s.done.includes(s.step)?'':plan?.notes.slice(0,3).join('\n')||'Thực hiện yêu cầu của bước.';note.hidden=!note.textContent;
+ $('visualLibraryV58').hidden=!plan?.missing.length;visualMarkCatalogV58();
+ if(!plan||!visualEnabledV58){visualSvgV58.replaceChildren();visualPendingModeV58=null;}
+ if(key!==visualStepV58||visualModeV58!==plan?.mode){visualStepV58=key;visualModeV58=plan?.mode;visualPendingModeV58=visualAutoV58&&plan?.mode?{key,mode:plan.mode}:null;}
+ // Do not interrupt a running simulation, a drag, or a student's explicit choice after entry.
+}
+function visualLocalBoundsV58(g){
+ if(visualBoundsV58.has(g))return visualBoundsV58.get(g);
+ g.updateWorldMatrix(true,true);const inv=g.matrixWorld.clone().invert(),box=new T.Box3();g.traverse(o=>{if(!o.isMesh||!o.geometry)return;if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();if(o.geometry.boundingBox)box.union(o.geometry.boundingBox.clone().applyMatrix4(new T.Matrix4().multiplyMatrices(inv,o.matrixWorld)));});if(box.isEmpty())box.set(new T.Vector3(-.5,-.5,-.5),new T.Vector3(.5,.5,.5));visualBoundsV58.set(g,box);return box;
+}
+function paintVisualV58(){
+ if(!visualSvgV58)return;
+ if(visualPendingModeV58&&!running&&!drag){const p=visualPendingModeV58;visualPendingModeV58=null;if(p.key===visualStepV58&&guidedLearning()&&visualAutoV58&&p.mode!==mode){setMode(p.mode);}}
+ if(!visualEnabledV58||!visualPlanV58||!guidedLearning()||![visualPlanV58.parts,visualPlanV58.links,visualPlanV58.anchors,visualPlanV58.ghosts].some(a=>a.length)){if(visualSvgV58.childNodes.length)visualSvgV58.replaceChildren();return;}
+ const now=performance.now();if(now-visualPaintAtV58<66)return;visualPaintAtV58=now;
+ const w=visualSvgV58.clientWidth,h=visualSvgV58.clientHeight;if(!w||!h)return;visualSvgV58.setAttribute('viewBox',`0 0 ${w} ${h}`);camera.updateMatrixWorld();
+ const nodes=[],ns='http://www.w3.org/2000/svg';
+ const add=(tag,attrs,text)=>{const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(text!==undefined)e.textContent=text;nodes.push(e);};
+ const project=v=>{if(!v)return null;const q=v.clone().project(camera);return Number.isFinite(q.x)&&Number.isFinite(q.y)&&q.z>=-1&&q.z<=1?{x:(q.x+1)*w/2,y:(1-q.y)*h/2}:null;};
+ const center=id=>{const g=modelMap.get(id)?.g;return g?g.localToWorld(visualLocalBoundsV58(g).getCenter(new T.Vector3())):null;};
+ const anchor=a=>{const g=modelMap.get(a.part)?.g;return g?g.localToWorld(new T.Vector3(a.x,a.y,a.z)):null;};
+ const line=(a,b,cls)=>{if(a&&b)add('line',{x1:a.x,y1:a.y,x2:b.x,y2:b.y,class:cls});};
+ const ring=(p,label,cls)=>{if(!p)return;add('circle',{cx:p.x,cy:p.y,r:9,class:cls});add('circle',{cx:p.x,cy:p.y,r:3,class:'visual-v58-dot'});if(label)add('text',{x:p.x+12,y:p.y-10,class:'visual-v58-label'},label);};
+ const box=(bounds,matrix,cls)=>{const vs=[];for(let n=0;n<8;n++)vs.push(project(new T.Vector3(n&1?bounds.max.x:bounds.min.x,n&2?bounds.max.y:bounds.min.y,n&4?bounds.max.z:bounds.min.z).applyMatrix4(matrix)));for(let n=0;n<8;n++)for(const bit of [1,2,4])if(!(n&bit))line(vs[n],vs[n|bit],cls);};
+ const p=visualPlanV58;
+ for(const id of p.parts.slice(0,12)){const g=modelMap.get(id)?.g;if(g){g.updateWorldMatrix(true,false);box(visualLocalBoundsV58(g),g.matrixWorld,'visual-v58-outline');}}
+ for(const t of p.ghosts.slice(0,6)){const g=modelMap.get(t.part)?.g;if(!g)continue;assembly.updateWorldMatrix(true,false);const q=new T.Quaternion().setFromEuler(new T.Euler(t.rx*Math.PI/180,t.r*Math.PI/180,t.rz*Math.PI/180));const m=new T.Matrix4().compose(new T.Vector3(t.x,t.y,t.z),q,new T.Vector3(1,1,1)).premultiply(assembly.matrixWorld);const b=visualLocalBoundsV58(g);box(b,m,'visual-v58-ghost');const v=project(b.getCenter(new T.Vector3()).applyMatrix4(m));if(v)add('text',{x:v.x,y:v.y-12,class:'visual-v58-label'},'Vị trí mẫu');}
+ for(const l of p.links.slice(0,12)){
+  const a=project(l.kind==='wire'?pinWorld(l.a):l.kind==='joint'?anchor(l.a):center(l.a)),b=project(l.kind==='wire'?pinWorld(l.b):l.kind==='joint'?anchor(l.b):center(l.b));
+  if(!a||!b)continue;if(l.kind==='wire'){add('path',{d:`M ${a.x} ${a.y} Q ${(a.x+b.x)/2} ${Math.min(a.y,b.y)-35} ${b.x} ${b.y}`,class:'visual-v58-wire'});ring(a,l.a.split(':')[1],'visual-v58-ring');ring(b,l.b.split(':')[1],'visual-v58-ring');}else line(a,b,'visual-v58-mech');
+ }
+ for(const a of p.anchors.slice(0,12))ring(project(anchor(a)),'Anchor','visual-v58-anchor');
+ visualSvgV58.replaceChildren(...nodes);
+}
+
 function renderGuide(){
  let s=validateLesson(state.lesson);const panel=$('lessonGuide');panel.hidden=!s;
  document.body.classList.toggle('guided-v4-active',!!s);
- if(!s){guideKey='';hintShown=false;$('guideCompleteOpenV41').hidden=true;if($('guideCompleteV4').open)$('guideCompleteV4').close();return;}
+ if(!s){clearVisualV58();guideKey='';hintShown=false;$('guideCompleteOpenV41').hidden=true;if($('guideCompleteV4').open)$('guideCompleteV4').close();return;}
  // COMPONENT_VALIDATION_V51
  const definition=activeLesson(s),total=definition.steps.length;
  const reconciled=reconcileComponents(definition,s,state.parts);
@@ -1356,6 +1420,7 @@ function renderGuide(){
  const inv=$('guideInventory');inv.replaceChildren();let missing=0;for(const r of inventory(l,state.parts)){const row=lessonElement('div');row.append(lessonElement('span',defs[r.type]?.name||r.type),lessonElement('strong',r.actual+'/'+r.required,r.ready?'lesson-ready':'guide-missing'));inv.append(row);missing+=Math.max(0,r.required-r.actual);}
  $('guideMissing').textContent=missing?'Còn thiếu '+missing+' linh kiện':'Đủ số lượng linh kiện yêu cầu';
  $('guideSummary').textContent=captured?'Tiến độ gồm kiểm tra dữ liệu mẫu và xác nhận lý thuyết; chưa kiểm tra hành vi mô phỏng.':s.done.length===l.steps.length?'Đã tự xác nhận tất cả bước. Chưa có kết quả chấm tự động.':'Tiến độ tự xác nhận, chưa phải kết quả chấm bài.';
+ updateVisualV58(l,s);
 }
 function changeGuide(action){
  let current=validateLesson(state.lesson);if(!current)return;
