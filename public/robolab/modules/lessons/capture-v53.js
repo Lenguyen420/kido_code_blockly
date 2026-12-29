@@ -1,6 +1,8 @@
+import {mechanicalKinds,validateMechanical,captureMechanical,checkMechanical} from './mechanical-v54b.js';
 import {validateAdvanced,captureAdvanced,checkAdvanced} from './advanced-v54a.js';
 export function validateCapture(raw,types){
  if(raw===null)return null;
+ if(raw&&mechanicalKinds.includes(raw.kind))return validateMechanical(raw,types);
  if(raw&&['assembly','geometry'].includes(raw.kind))return validateAdvanced(raw,types);
  if(!raw||typeof raw!=='object'||!['manual','parts','nets'].includes(raw.kind))throw Error('Tiêu chí không hợp lệ.');
  if(raw.kind==='manual')return {kind:'manual'};
@@ -16,6 +18,7 @@ export function validateCapture(raw,types){
 }
 export function validateCaptureSteps(raw,n,types){if(raw===undefined)return undefined;if(!Array.isArray(raw)||raw.length!==n)throw Error('Tiêu chí phải tương ứng từng bước.');return raw.map(r=>validateCapture(r,types));}
 export function captureFrom(kind,parts,root,pins,types,ctx){
+ if(mechanicalKinds.includes(kind))return captureMechanical(kind,parts,ctx,types);
  if(['assembly','geometry'].includes(kind))return captureAdvanced(kind,parts,ctx,types);
  if(kind==='parts'){const counts={};for(const p of parts){if(!types.includes(p.type))throw Error('Capture chưa hỗ trợ loại linh kiện '+p.type);counts[p.type]=(counts[p.type]||0)+1;}return validateCapture({kind,parts:counts},types);}
  if(kind!=='nets')throw Error('Chọn nhóm dữ liệu cần ghi nhận.');
@@ -28,6 +31,7 @@ export function captureFrom(kind,parts,root,pins,types,ctx){
  return validateCapture({kind,roles,nets:meaningful.map(g=>g.map(([id,pin])=>[ids.indexOf(id),pin]))},types);
 }
 export function checkCapture(rule,parts,root,ctx){
+ if(rule&&mechanicalKinds.includes(rule.kind))return checkMechanical(rule,parts,ctx);
  if(rule&&['assembly','geometry'].includes(rule.kind))return checkAdvanced(rule,parts,ctx);
  if(!rule)return {ok:false,message:'Bước chưa có tiêu chí. Người soạn cần cấu hình.'};
  if(rule.kind==='manual')return {ok:false,message:'Bước quan sát/lý thuyết: tự xác nhận.'};

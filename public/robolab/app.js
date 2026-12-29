@@ -1,3 +1,4 @@
+import {mechanicalKinds,mechanicalLabels,describeMechanical} from './modules/lessons/mechanical-v54b.js';
 import {describeAdvanced} from './modules/lessons/advanced-v54a.js';
 import {validateCapture,validateCaptureSteps,captureFrom,checkCapture,captureResult,captureProgress} from './modules/lessons/capture-v53.js';
 import {wiringRequired,checkLedWiring,reconcileWiring,advanceWiring} from './modules/lessons/wiring-v52.js';
@@ -1299,7 +1300,7 @@ function renderGuide(){
  if(wiringAdvanced!==s){s=wiringAdvanced;state.lesson=s;autoSave();notify('Đấu dây đúng! Tự động chuyển sang bước 3.');}
  const beforeCapture=s;const captured=Array.isArray(l.criteria)&&l.custom;
  const captureNet=captured?circuit(false):null;
- if(captured){s=captureProgress(l,s,state.parts,captureNet.root,guidedLearning(),{joints:joints()});if(s!==beforeCapture){state.lesson=s;autoSave();}}
+ if(captured){s=captureProgress(l,s,state.parts,captureNet.root,guidedLearning(),{joints:joints(),anchors:anchors(),motionJoints:motionJoints(),drives:drives()});if(s!==beforeCapture){state.lesson=s;autoSave();}}
  const key=s.id+':'+s.step;if(key!==guideKey){guideKey=key;hintShown=false;}
  $('guideTitle').textContent=l.title;
  $('guideCollapse').textContent=s.collapsed?'Mở rộng':'Thu gọn';$('guideCollapse').setAttribute('aria-expanded',String(!s.collapsed));$('guideBody').hidden=s.collapsed;
@@ -1322,7 +1323,7 @@ function renderGuide(){
  $('guideValidationV51').dataset.state=hasCriteria?(missingParts.length?'missing':'ready'):'manual';
  $('guideValidationV51').textContent=hasCriteria?(missingParts.length?(automatic?'Tự động chuyển bước khi đủ linh kiện. Còn thiếu: ':'Còn thiếu: ')+missingParts.map(r=>(defs[r.type]?.name||r.type)+' '+r.actual+'/'+r.required).join(' · '):(automatic?'Đã đủ linh kiện bắt buộc.':'Đủ linh kiện bắt buộc. Bấm kiểm tra để xác nhận bước.')):'Bước này chưa có tiêu chí tự động; cần tự xác nhận.';
  if(autoWire){$('guideValidationV51').dataset.state=wiringResult.ok?'ready':'missing';$('guideValidationV51').textContent=wiringResult.message+' Tự động chuyển bước khi đạt.';}
- if(captured){const result=captureResult(l,s.step,state.parts,captureNet.root,{joints:joints()})||{ok:false,message:'Bước quan sát/lý thuyết: tự xác nhận.'};$('guideValidationV51').dataset.state=captureRule?.kind==='manual'?'manual':result.ok?'ready':'missing';$('guideValidationV51').textContent=result.message+(captureAutomatic&&captureRule?' Tự động chuyển bước khi đạt.':'');}
+ if(captured){const result=captureResult(l,s.step,state.parts,captureNet.root,{joints:joints(),anchors:anchors(),motionJoints:motionJoints(),drives:drives()})||{ok:false,message:'Bước quan sát/lý thuyết: tự xác nhận.'};$('guideValidationV51').dataset.state=captureRule?.kind==='manual'?'manual':result.ok?'ready':'missing';$('guideValidationV51').textContent=result.message+(captureAutomatic&&captureRule?' Tự động chuyển bước khi đạt.':'');}
  $('guideConfirmV4').setAttribute('aria-pressed',String(s.done.includes(s.step)));
  $('guideGoalV4').textContent=l.goal;
  // GUIDED_MODAL_V41
@@ -1386,12 +1387,12 @@ function authorStep(text='',hint='',criterion=null){
 function bindCaptureRow(row,criterion){
  row.captureCriterion=validateCapture(criterion,CUSTOM_TYPES);
  const details=lessonElement('details',undefined,'capture-v53-editor');details.open=true;details.append(lessonElement('summary','Tiêu chí tự động / Capture Step'));
- const status=lessonElement('p'),select=lessonElement('select');select.setAttribute('aria-label','Nhóm dữ liệu ghi nhận');for(const [v,t] of [['parts','Số lượng linh kiện'],['nets','Mạng đấu dây'],['assembly','Liên kết cố định'],['geometry','Hình dạng và kích thước']]){const o=lessonElement('option',t);o.value=v;select.append(o);}
- const preview=lessonElement('pre');function refresh(){const r=row.captureCriterion;status.textContent=!r?'Chưa cấu hình — không tự mở khóa.':r.kind==='manual'?'Tự xác nhận (lý thuyết/quan sát).':'Đã ghi nhận '+(r.kind==='parts'?'linh kiện.':r.kind==='assembly'?'liên kết cố định.':r.kind==='geometry'?'kích thước.':'mạng đấu dây.');preview.textContent=!r||r.kind==='manual'?'':r.kind==='parts'?Object.entries(r.parts).map(([t,n])=>(defs[t]?.name||t)+' × '+n).join('\n'):['assembly','geometry'].includes(r.kind)?describeAdvanced(r,defs):r.nets.map(g=>g.map(([i,p])=>(defs[r.roles[i]]?.name||r.roles[i])+' #'+(i+1)+':'+p).join(' ↔ ')).join('\n');}
+ const status=lessonElement('p'),select=lessonElement('select');select.setAttribute('aria-label','Nhóm dữ liệu ghi nhận');for(const [v,t] of [['parts','Số lượng linh kiện'],['nets','Mạng đấu dây'],['assembly','Liên kết cố định'],['geometry','Hình dạng và kích thước'],...Object.entries(mechanicalLabels)]){const o=lessonElement('option',t);o.value=v;select.append(o);}
+ const preview=lessonElement('pre');function refresh(){const r=row.captureCriterion;status.textContent=!r?'Chưa cấu hình — không tự mở khóa.':r.kind==='manual'?'Tự xác nhận (lý thuyết/quan sát).':'Đã ghi nhận '+(r.kind==='parts'?'linh kiện.':r.kind==='assembly'?'liên kết cố định.':r.kind==='geometry'?'kích thước.':mechanicalLabels[r.kind]||'mạng đấu dây.');preview.textContent=!r||r.kind==='manual'?'':r.kind==='parts'?Object.entries(r.parts).map(([t,n])=>(defs[t]?.name||t)+' × '+n).join('\n'):mechanicalKinds.includes(r.kind)?describeMechanical(r,defs):['assembly','geometry'].includes(r.kind)?describeAdvanced(r,defs):r.nets.map(g=>g.map(([i,p])=>(defs[r.roles[i]]?.name||r.roles[i])+' #'+(i+1)+':'+p).join(' ↔ ')).join('\n');}
  function set(r){row.captureCriterion=r;refresh();row.dispatchEvent(new Event('input',{bubbles:true}));}
  const button=(label,fn)=>{const b=lessonElement('button',label);b.type='button';b.onclick=fn;return b;};
- const actions=lessonElement('div',undefined,'capture-v53-actions');actions.append(button('Capture bàn hiện tại',()=>{try{if(running)throw Error('Dừng mô phỏng trước khi Capture.');if(row.captureCriterion&&!confirm('Thay tiêu chí bước này?'))return;const net=circuit(false);set(captureFrom(select.value,state.parts,net.root,pinMap.keys(),CUSTOM_TYPES,{joints:joints()}));$('authorError').textContent='';}catch(e){$('authorError').textContent=e.message;}}),button('Bước lý thuyết / quan sát',()=>set({kind:'manual'})),button('Bỏ tiêu chí',()=>set(null)));
- details.append(lessonElement('p','Lưu nháp, đóng form, chỉnh bàn mẫu, rồi tiếp tục nháp để Capture. Chỉ lưu dữ liệu tiêu chí, không lưu ảnh.'),select,actions,status,preview);row.append(details);if(['parts','nets','assembly','geometry'].includes(row.captureCriterion?.kind))select.value=row.captureCriterion.kind;refresh();
+ const actions=lessonElement('div',undefined,'capture-v53-actions');actions.append(button('Capture bàn hiện tại',()=>{try{if(running)throw Error('Dừng mô phỏng trước khi Capture.');if(row.captureCriterion&&!confirm('Thay tiêu chí bước này?'))return;const net=circuit(false);set(captureFrom(select.value,state.parts,net.root,pinMap.keys(),CUSTOM_TYPES,{joints:joints(),anchors:anchors(),motionJoints:motionJoints(),drives:drives()}));$('authorError').textContent='';}catch(e){$('authorError').textContent=e.message;}}),button('Bước lý thuyết / quan sát',()=>set({kind:'manual'})),button('Bỏ tiêu chí',()=>set(null)));
+ details.append(lessonElement('p','Lưu nháp, đóng form, chỉnh bàn mẫu, rồi tiếp tục nháp để Capture. Chỉ lưu dữ liệu tiêu chí, không lưu ảnh.'),select,actions,status,preview);row.append(details);if(['parts','nets','assembly','geometry',...mechanicalKinds].includes(row.captureCriterion?.kind))select.value=row.captureCriterion.kind;refresh();
 }
 function numberAuthorSteps(){[...$('authorSteps').children].forEach((r,i)=>r.querySelector('strong').textContent='Bước '+(i+1));}
 function openAuthor(source=null,duplicate=false,draft=null){
@@ -1496,7 +1497,7 @@ function finishLessonV531(){
  const s=validateLesson(state.lesson),l=activeLesson(s);if(!s||!l||s.step!==l.steps.length-1)return;
  const captured=l.custom&&Array.isArray(l.criteria),net=captured?circuit(false):null;
  const result=finalAssessment(l,s,state.parts,i=>{
-  if(captured){const rule=l.criteria[i];if(rule?.kind==='manual')return null;return captureResult(l,i,state.parts,net.root,{joints:joints()});}
+  if(captured){const rule=l.criteria[i];if(rule?.kind==='manual')return null;return captureResult(l,i,state.parts,net.root,{joints:joints(),anchors:anchors(),motionJoints:motionJoints(),drives:drives()});}
   const missing=componentMissing(l,i,state.parts);if(missing.length)return {ok:false,message:'Còn thiếu linh kiện bắt buộc.'};
   if(wiringRequired(l,i))return lessonWiringResult(l);
   if(!l.custom&&i===0&&Object.keys(componentRequired(l,i)).length)return {ok:true};
