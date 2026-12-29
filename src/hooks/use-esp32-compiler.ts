@@ -183,6 +183,7 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
         operation.signal.throwIfAborted();
         const signal = operation.signal;
         const provision = await prepareProvisioning?.(signal);
+        logInfo("Đã gửi yêu cầu biên dịch. Đang chờ máy chủ xử lý trước khi nạp vào bo…");
         const firmware = await firmwareCompilerClient.build(request, signal, ({ text, level }) => log(text, level), (event) => {
           timing(event.stage, event.ms, event.cache === "hit" ? "dùng lại firmware" : event.cache === "miss" ? "chưa có firmware" : "");
           if (event.stage === "Cache Lookup" && event.cache !== "hit") logInfo(`Đang biên dịch bằng ${compilerLabels[compiler]}…`);
