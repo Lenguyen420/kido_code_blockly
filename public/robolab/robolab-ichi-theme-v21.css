@@ -45,3 +45,16 @@ body.ichi-theme :is(.toolbar button,.views button,.subtle){color:var(--muted)}
 body.ichi-theme :is(.toolbar button.active,.views button.active){background:var(--lime);color:var(--ichi-primary-text)}
 body.ichi-theme .wire-prompt{background:var(--panel2);color:var(--lime)}
 body.ichi-theme :is(button,input,select,textarea):focus-visible{outline-color:var(--lime)}
+
+
+/* ICHI_WIZARD_THEME_FIX_V211 */
+body.ichi-theme #lessonAuthor #authorForm label {color:var(--txt);}
+body.ichi-theme #lessonAuthor #authorForm :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]),textarea,select) {
+ background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:6px;
+}
+body.ichi-theme #lessonAuthor #authorForm :is(input,textarea)::placeholder {color:var(--muted);opacity:1;}
+body.ichi-theme #lessonAuthor #authorForm :is(input,textarea,select):focus-visible {outline:2px solid var(--lime);outline-offset:1px;border-color:var(--lime);}
+body.ichi-theme #lessonAuthor #authorForm select option {background:var(--panel);color:var(--txt);}
+body.ichi-theme #lessonAuthor #authorForm :is(input,textarea,select):disabled {background:var(--panel2);color:var(--muted);opacity:.75;}
+body.ichi-theme #lessonAuthor #authorForm :is(small,.custom-note) {color:var(--muted);}
+body.ichi-theme #lessonAuthor #authorForm #authorError {color:var(--ichi-error);}

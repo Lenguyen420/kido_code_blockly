@@ -10,7 +10,7 @@ export const LESSONS=Object.freeze([
 ]);
 export const LEVELS={basic:'Cơ bản',intermediate:'Trung bình',advanced:'Nâng cao'};
 export const EMPTY_SKETCH='void setup() {\n  // Viết cấu hình tại đây\n}\n\nvoid loop() {\n  // Viết chương trình tại đây\n}\n';
-export const CUSTOM_TYPES=Object.freeze(['uno','bread','led','resistor','battery','button','sensor','ir','servo','motor','driver','wheel','chassis','box','cylinder','sphere','cone']);
+export const CUSTOM_TYPES=Object.freeze(['uno','bread','led','resistor','battery','button','sensor','ir','servo','motor','driver','wheel','chassis','box','cylinder','sphere','cone','geo-box','geo-cylinder','geo-sphere','geo-cone']);
 let customLessons=[];
 export function allLessons(){return [...LESSONS,...customLessons];}
 export function getLesson(id){return allLessons().find(l=>l.id===id)||null;}

@@ -1,5 +1,7 @@
+import {validateAdvanced,captureAdvanced,checkAdvanced} from './advanced-v54a.js';
 export function validateCapture(raw,types){
  if(raw===null)return null;
+ if(raw&&['assembly','geometry'].includes(raw.kind))return validateAdvanced(raw,types);
  if(!raw||typeof raw!=='object'||!['manual','parts','nets'].includes(raw.kind))throw Error('Tiêu chí không hợp lệ.');
  if(raw.kind==='manual')return {kind:'manual'};
  if(raw.kind==='parts'){
@@ -13,7 +15,8 @@ export function validateCapture(raw,types){
  if(rolesUsed.size!==raw.roles.length)throw Error('Linh kiện mẫu không tham gia mạng.');return {kind:'nets',roles:raw.roles.slice(),nets};
 }
 export function validateCaptureSteps(raw,n,types){if(raw===undefined)return undefined;if(!Array.isArray(raw)||raw.length!==n)throw Error('Tiêu chí phải tương ứng từng bước.');return raw.map(r=>validateCapture(r,types));}
-export function captureFrom(kind,parts,root,pins,types){
+export function captureFrom(kind,parts,root,pins,types,ctx){
+ if(['assembly','geometry'].includes(kind))return captureAdvanced(kind,parts,ctx,types);
  if(kind==='parts'){const counts={};for(const p of parts){if(!types.includes(p.type))throw Error('Capture chưa hỗ trợ loại linh kiện '+p.type);counts[p.type]=(counts[p.type]||0)+1;}return validateCapture({kind,parts:counts},types);}
  if(kind!=='nets')throw Error('Chọn nhóm dữ liệu cần ghi nhận.');
  if(parts.some(p=>p.type==='button'&&p.closed))throw Error('Thả nút nhấn trước khi ghi nhận mạch.');
@@ -24,7 +27,8 @@ export function captureFrom(kind,parts,root,pins,types){
  const ids=[...new Set(meaningful.flat().map(e=>e[0]))],roles=ids.map(id=>byId.get(id).type);
  return validateCapture({kind,roles,nets:meaningful.map(g=>g.map(([id,pin])=>[ids.indexOf(id),pin]))},types);
 }
-export function checkCapture(rule,parts,root){
+export function checkCapture(rule,parts,root,ctx){
+ if(rule&&['assembly','geometry'].includes(rule.kind))return checkAdvanced(rule,parts,ctx);
  if(!rule)return {ok:false,message:'Bước chưa có tiêu chí. Người soạn cần cấu hình.'};
  if(rule.kind==='manual')return {ok:false,message:'Bước quan sát/lý thuyết: tự xác nhận.'};
  if(rule.kind==='parts'){const missing=Object.entries(rule.parts).filter(([t,n])=>parts.filter(p=>p.type===t).length<n);return {ok:!missing.length,message:missing.length?'Còn thiếu: '+missing.map(([t,n])=>t+' '+parts.filter(p=>p.type===t).length+'/'+n).join(' · '):'Đủ linh kiện mẫu.'};}
@@ -35,14 +39,14 @@ export function checkCapture(rule,parts,root){
  function search(depth){if(--budget<0){exhausted=true;return false;}if(depth===order.length)return true;const i=order[depth];for(const p of candidates[i]){if(used.has(p.id))continue;used.add(p.id);for(const flip of p.type==='resistor'?[false,true]:[false]){mapping[i]={id:p.id,flip};if(consistent()&&search(depth+1))return true;if(exhausted)break;}mapping[i]=null;used.delete(p.id);if(exhausted)break;}return false;}
  const ok=search(0);return {ok,message:ok?'Các mạng nối mẫu đều khớp.':exhausted?'Mạch quá phức tạp để kiểm tra tự động trong giới hạn hiện tại.':'Mạng đấu dây chưa khớp mẫu hoặc các mạng bị nối tắt.'};
 }
-export function captureResult(lesson,i,parts,root){
+export function captureResult(lesson,i,parts,root,ctx){
  const rule=lesson.criteria[i];
  if(i===lesson.criteria.length-1&&Object.entries(lesson.parts||{}).some(([t,n])=>parts.filter(p=>p.type===t).length<n))return {ok:false,message:'Bước cuối: còn thiếu linh kiện bắt buộc của bài học.'};
- return rule?.kind==='manual'?null:checkCapture(rule,parts,root);
+ return rule?.kind==='manual'?null:checkCapture(rule,parts,root,ctx);
 }
-export function captureProgress(lesson,s,parts,root,learning){
+export function captureProgress(lesson,s,parts,root,learning,ctx){
  if(!learning||!lesson.custom||!Array.isArray(lesson.criteria))return s;
- const rules=lesson.criteria,n=rules.length,results=rules.map((r,i)=>captureResult(lesson,i,parts,root));
+ const rules=lesson.criteria,n=rules.length,results=rules.map((r,i)=>captureResult(lesson,i,parts,root,ctx));
  let done=s.done.slice(),step=s.step;const invalid=done.find(i=>results[i]!==null&&!results[i]?.ok);if(invalid!==undefined){done=done.filter(i=>i<invalid);step=Math.min(step,invalid);}
  let frontier=0;while(frontier<n&&done.includes(frontier))frontier++;if(step>Math.min(frontier,n-1))step=Math.min(frontier,n-1);
  // Do not force a student reviewing completed steps to advance.
