@@ -1,0 +1,47 @@
+/* Ichi Coder palette, scoped to the RoboLab document only. */
+html.ichi-theme{color-scheme:light;background:#f3f8fc}
+html.ichi-theme[data-ichi-dark=true]{color-scheme:dark;background:#08182e}
+body.ui-ready.ichi-theme{--bg:#f3f8fc;--panel:#ffffff;--panel2:#e8f2fa;--line:#d4e4f0;--txt:#102342;--muted:#435c77;--lime:#0566a2;--mint:#087763;--ichi-primary-text:#fff;--ichi-hover:#dbeefd;--ichi-success-bg:#d8f7e9;--ichi-success:#075144;--ichi-warn-bg:#ffead7;--ichi-warn:#8a3d10;--ichi-error-bg:#ffe5dd;--ichi-error:#a02f25;--ichi-console:#06163a;--ichi-console-text:#e2f2ff;--ichi-orange:#ff9a59;background:var(--bg);color:var(--txt);font-family:"Segoe UI",system-ui,sans-serif}
+html[data-ichi-dark=true] body.ui-ready.ichi-theme{--bg:#08182e;--panel:#10253f;--panel2:#1a3553;--line:#2b4866;--txt:#edf7ff;--muted:#b5cde5;--lime:#91d0ff;--mint:#a7ddc4;--ichi-primary-text:#092344;--ichi-hover:#244e76;--ichi-success-bg:#194b40;--ichi-success:#a7ddc4;--ichi-warn-bg:#503323;--ichi-warn:#ffd19b;--ichi-error-bg:#542e2e;--ichi-error:#ffc2b9}
+body.ichi-theme :is(.top,.library,.inspector,.inspect-head,.inspector-tabs,.modebar,.ui-controls,.lesson-guide,.ui-guide-intro,.ui-project-menu>div,footer,.library-bottom,dialog,.custom-dialog){background:var(--panel);color:var(--txt);border-color:var(--line)}
+body.ichi-theme .top{box-shadow:inset 0 3px 0 var(--ichi-orange)}
+body.ichi-theme .main{background:var(--bg)}
+body.ichi-theme :is(.brand small,.section-heading p,.ui-note,.selected-description,.prop-label,.part-identity small,.input-wrap span,.inspect-head button,.inspector-foot,.outliner-row span:last-child,.lesson-card span,.lesson-card small,.lesson-meta,#guideCount,#guideSummary,#lessonCount,.step-import-copy small,.step-import-status,dialog p,.custom-note,#customMessage){color:var(--muted)}
+body.ichi-theme :is(.count,.project-icon,.part-card,.part-identity,.search,.input-wrap,.rot-row button,.filter button,.ui-extra summary,.ui-project-menu summary,.ui-controls button,.secondary,.inspector-tabs button,.rp13-tabs button,.rp13-reminder,.rp13-shortcut,.lesson-card,.lesson-models,.lesson-model-row,.lesson-inventory>div,.author-step,#authorParts label,.template-list button,.template-icon,.guided-goal-v4,#guideInstruction,#guideHint,.check-button,.assembly-actions button,.precision-axis button,.geometry-reset,.step-material-row button,.custom-library-tools button,.custom-dialog-actions button,.step-import-control,.asset-menu,#componentCategoryV51,.capture-v53-editor,.capture-v53-editor select,.lw-model-status){background:var(--panel2);color:var(--txt);border-color:var(--line)}
+body.ichi-theme .part-card .mini{background:radial-gradient(ellipse,var(--ichi-hover),transparent 72%)}
+body.ichi-theme :is(.modes button,.outliner-row,.lesson-guide button,.lesson-author-tools button,.lesson-author-dialog button:not(.close-dialog),.rp13-tabs button,.rp13-reminder,.guide-nav button){color:var(--txt);border-color:var(--line)}
+body.ichi-theme :is(.top,.library,.inspector,dialog,.modebar,.ui-controls) button:not(.wire-swatch):hover:not(:disabled){border-color:var(--lime)}
+body.ichi-theme :is(.ui-controls button[aria-pressed=true],.modes button.active,.inspector-tabs button.active,.rp13-tabs button[aria-pressed=true],.pin-list button.active,.filter button.active,#guideSteps button[aria-current=step],.primary,.geometry-apply,#customSave,#guideCompleteOpenV41,#selection .assembly-actions button:first-child:not(:disabled),.machining-properties .assembly-actions button:nth-child(2),#lessonAuthor .lw-nav button.active){background:var(--lime);color:var(--ichi-primary-text);border-color:var(--lime)}
+body.ichi-theme #run{background:var(--ichi-orange);color:#182843;border-color:#e38b51;font-weight:700}
+body.ichi-theme #run.running{background:var(--ichi-error-bg);color:var(--ichi-error);border-color:var(--ichi-error)}
+body.ichi-theme :is(#lessonOpen,#arenaOpen,#mazeStart,.lesson-active,#guideNext:not(:disabled),.pin-list button,.outliner-row.active,.lesson-card[aria-pressed=true]){background:var(--panel2);color:var(--lime);border-color:var(--line)}
+body.ichi-theme .pin-list button.active{background:var(--lime);color:var(--ichi-primary-text)}
+body.ichi-theme :is(#guideTitle,#guidePosition,#guideMissing,#lessonDetail h4,#authorForm h3,.assembly-properties h3,.geometry-properties h3,.precision-result,.machining-status,.lesson-models summary,.rp13-reminder strong,.rp13-shortcut,#assetMessage,#lessonAuthor .lw-pane h3){color:var(--lime)}
+body.ichi-theme :is(input:not([type=range]):not([type=checkbox]):not([type=color]),textarea,select){background-color:var(--panel);color:var(--txt);border-color:var(--line)}
+body.ichi-theme :is(input,progress){accent-color:var(--lime)}
+body.ichi-theme :is(#guideProgress,.motion-control input[type=range],.precision-tools input){accent-color:var(--lime)}
+body.ichi-theme :is(.check-pill,.check-item,#guideSteps button[data-done=true]:not([aria-current=step]),.guided-complete-v4){background:var(--ichi-success-bg);color:var(--ichi-success);border-color:var(--mint)}
+body.ichi-theme :is(.check-pill.warn,.check-item.warn){background:var(--ichi-warn-bg);color:var(--ichi-warn);border-color:var(--ichi-warn)}
+body.ichi-theme :is(.lesson-ready,#guideValidationV51[data-state=ready],#guideCompleteCountV41){color:var(--ichi-success)}
+body.ichi-theme :is(.guide-missing,#guideValidationV51[data-state=missing]){color:var(--ichi-warn)}
+body.ichi-theme #guideValidationV51[data-state=manual]{color:var(--muted)}
+body.ichi-theme :is(#authorError,#arenaError,#projectNameError,#customDelete,.asset-danger){color:var(--ichi-error)}
+body.ichi-theme #guideCompleteV4{background:var(--panel);color:var(--txt);border-color:var(--line)}
+body.ichi-theme #guideCompleteV4 .guided-modal-outcome{background:var(--panel2);border-color:var(--line)}
+body.ichi-theme #guideCompleteV4 .guided-modal-icon{background:var(--ichi-success-bg);color:var(--ichi-success)}
+body.ichi-theme #guideCompleteV4[data-result=fail] :is(.guided-modal-icon,#guideCompleteCountV41){color:var(--ichi-error)}
+body.ichi-theme #guideCompleteV4[data-result=fail] .guided-modal-icon{background:var(--ichi-error-bg)}
+body.ichi-theme :is(.v2-connection,.v2-connection[data-state=offline]){color:var(--ichi-warn);border-color:var(--line)}
+body.ichi-theme .v2-connection[data-state=ok]{color:var(--ichi-success)}
+/* Keep the code/serial dock navy, like the original Ichi Coder console. */
+body.ichi-theme :is(.console,.console-header,.sim-panel,.editor-head,#code,.console #consoleBody,.console #netPanel){background:var(--ichi-console);color:var(--ichi-console-text);border-color:#2b4866}
+body.ichi-theme .console :is(.console-tabs button,.editor-head span,.editor-head button,#clearConsole,#expandConsole,.sim-panel summary,.sim-panel small,#simPower,.sim-pin-mode){color:#b5cde5}
+body.ichi-theme .console :is(.net-row,.sim-pin-row,.sim-device-row,.robot-monitor-body,.sim-controls button,.sim-input button,.sim-input input,.sim-input select,.sim-device-row input){background:#10253f;color:#edf7ff;border-color:#2b4866}
+body.ichi-theme .console :is(.console-tabs button.active,.sim-pin-value,.sim-device-status,#robotDriveInfo){color:#91d0ff}
+body.ichi-theme .console .log-line.ok{color:#a7ddc4}body.ichi-theme .console .log-line.err{color:#ffc2b9}
+/* Canvas chrome only; the WebGL scene, materials and lights are untouched. */
+body.ichi-theme :is(.toolbar,.views,.scene-label,.controls-hint,#stats,.precision-tools label,.precision-tools #collisionStatus,.precision-tools select,#toast,#testPrompt.arena-hint){background:var(--panel);color:var(--txt);border-color:var(--line)}
+body.ichi-theme :is(.toolbar button,.views button,.subtle){color:var(--muted)}
+body.ichi-theme :is(.toolbar button.active,.views button.active){background:var(--lime);color:var(--ichi-primary-text)}
+body.ichi-theme .wire-prompt{background:var(--panel2);color:var(--lime)}
+body.ichi-theme :is(button,input,select,textarea):focus-visible{outline-color:var(--lime)}
