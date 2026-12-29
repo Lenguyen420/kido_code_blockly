@@ -1,4 +1,4 @@
-import {validateCaptureSteps} from './capture-v53.js';
+import {validateCaptureSteps} from './capture-v53.js?v=57';
 // Lesson catalog: stable IDs and explicit component requirements.
 export const LESSONS=Object.freeze([
  {id:'L01',title:'LED nhấp nháy',level:'basic',minutes:20,goal:'Lắp mạch LED có điện trở và lập trình bật/tắt theo chu kỳ.',parts:{uno:1,led:1,resistor:1},concepts:['GPIO OUTPUT','Điện trở hạn dòng','delay()'],steps:['Thêm Arduino, LED và điện trở.','Nối D13 qua điện trở tới anode LED, cathode về GND.','Viết setup và loop để LED bật/tắt mỗi 500 ms.','Chạy mô phỏng và quan sát ít nhất ba chu kỳ.'],outcome:'LED bật/tắt liên tục, có điện trở nối tiếp.'},

@@ -1,8 +1,12 @@
+import {validateSim,simResult} from './simulation-v57.js';
+import {validateCodeRule,checkCodeRule} from './code-v56.js';
 import {validateSmart,checkSmart,checkSmartStep,smartWarnings} from './smart-v55.js';
 import {mechanicalKinds,validateMechanical,captureMechanical,checkMechanical} from './mechanical-v54b.js';
 import {validateAdvanced,captureAdvanced,checkAdvanced} from './advanced-v54a.js';
 export function validateCapture(raw,types){
  if(raw===null)return null;
+ if(raw?.kind==='simulation')return validateSim(raw);
+ if(raw?.kind==='code')return validateCodeRule(raw);
  if(raw?.kind==='smart')return validateSmart(raw,types);
  if(raw&&mechanicalKinds.includes(raw.kind))return validateMechanical(raw,types);
  if(raw&&['assembly','geometry'].includes(raw.kind))return validateAdvanced(raw,types);
@@ -33,6 +37,8 @@ export function captureFrom(kind,parts,root,pins,types,ctx){
  return validateCapture({kind,roles,nets:meaningful.map(g=>g.map(([id,pin])=>[ids.indexOf(id),pin]))},types);
 }
 export function checkCapture(rule,parts,root,ctx){
+ if(rule?.kind==='simulation')return simResult(rule,ctx?.simulation?.evidence,ctx?.simulation?.key);
+ if(rule?.kind==='code')return checkCodeRule(rule,parts,ctx);
  if(rule?.kind==='smart')return checkSmart([rule],parts,root,ctx);
  if(rule&&mechanicalKinds.includes(rule.kind))return checkMechanical(rule,parts,ctx);
  if(rule&&['assembly','geometry'].includes(rule.kind))return checkAdvanced(rule,parts,ctx);
