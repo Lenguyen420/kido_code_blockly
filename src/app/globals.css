@@ -443,3 +443,9 @@ main:focus {
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
 }
+
+[data-tone="purple"] {
+  --tile-paper: #eee5fc;
+  --tile-ink: #6945a8;
+  --tile-depth: #493078;
+}

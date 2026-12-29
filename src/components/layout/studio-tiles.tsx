@@ -6,6 +6,7 @@ import { routeMatches } from "@/utils/route-matches";
 export const studioTiles = [
   { route: "projects", tone: "blue" },
   { route: "iot", tone: "coral" },
+  { route: "robolab", tone: "purple" },
   { route: "templates", tone: "orange" },
   { route: "boards", tone: "sky" },
   { route: "extensions", tone: "navy" },
@@ -18,7 +19,7 @@ export function StudioTiles({ compact = false, pathname, onNavigate }: {
   onNavigate?: () => void;
 }) {
   const tiles = compact ? [{ route: "home", tone: "coral" } as const, ...studioTiles] : studioTiles;
-  return <ul className={compact ? "grid grid-cols-2 gap-3 min-[380px]:grid-cols-3" : "grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-6"}>
+  return <ul className={compact ? "grid grid-cols-2 gap-3 min-[380px]:grid-cols-3" : "grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-7"}>
     {tiles.map(({ route, tone }) => {
       const { href, label, icon: Icon } = studioRoutes[route];
       return <li key={route} className="min-w-0">

@@ -1,0 +1,11 @@
+/* Ichi-inspired navy theme; scoped to RoboLab only. */
+body.ui-ready{--bg:#101e30;--panel:#172b40;--panel2:#20364c;--line:#3a536a;--txt:#eef5ff;--muted:#b0c4d8;--lime:#a9d9ff;--mint:#a7ddc4}
+.ui-ready .top,.ui-ready .main,.ui-ready footer{background:#13263a}
+.ui-ready .ui-controls,.ui-ready .modebar,.ui-ready .lesson-guide,.ui-ready .ui-guide-intro,.ui-ready .console,.ui-ready .console-header{background:#1c334a;border-color:#3a536a}
+.ui-ready .part-card,.ui-ready .filter button,.ui-ready .ui-project-menu>div{background:#233c55;border-color:#48627b}
+.ui-ready .ui-controls button[aria-pressed="true"],.ui-ready .modes button.active,.ui-ready #guideSteps button[aria-current="step"]{background:#a9d9ff;color:#132e47;border-color:#a9d9ff}
+.ui-ready .primary{background:#a9d9ff;color:#132e47;border-color:#c5e5ff}.ui-ready .primary:hover{background:#d0eaff}.ui-ready .primary.running{background:#f2b27e}
+.ui-ready .ui-controls button,.ui-ready .guide-nav button{min-height:36px}
+.ui-ready .lesson-guide{line-height:1.55}.ui-ready #guideInstruction{font-size:16px}.ui-ready .part-card strong{font-size:13px}
+.ui-ready .v2-connection{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:4px 8px;color:#d9e8f5;border:1px solid #48627b;border-radius:6px;white-space:normal}
+.ui-ready .v2-connection[data-state="ok"]{color:#a7ddc4}.ui-ready .v2-connection[data-state="offline"]{color:#ffd19b}

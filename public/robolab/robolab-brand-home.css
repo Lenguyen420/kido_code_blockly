@@ -1,0 +1,7 @@
+.top a.ichi-home-brand{display:flex;align-items:center;gap:9px;flex-shrink:0;text-decoration:none;color:var(--txt);white-space:nowrap;cursor:pointer}
+.top a.ichi-home-brand img{width:44px;height:44px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:10px;flex:none}
+.top a.ichi-home-brand strong{display:block;font-size:17px;font-weight:800;letter-spacing:-.35px;line-height:1.15;color:var(--txt)}
+.top a.ichi-home-brand small{display:block;font-size:11px;font-weight:600;letter-spacing:0;line-height:1.35;color:var(--muted);text-transform:none}
+.top a.ichi-home-brand:hover{opacity:.85}
+.top a.ichi-home-brand:focus-visible{outline:2px solid var(--lime);outline-offset:3px;border-radius:8px}
+@media(max-width:650px){.top a.ichi-home-brand img{width:34px;height:34px}.top a.ichi-home-brand strong{font-size:13px}.top a.ichi-home-brand small{font-size:9px}}

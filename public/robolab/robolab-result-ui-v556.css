@@ -1,0 +1,26 @@
+/* V5.5.6 — result card; validation and celebration JS untouched */
+html body.ui-ready.ichi-theme dialog#guideCompleteV4[data-result]{width:min(480px,calc(100vw - 32px));padding:30px 28px 24px;background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:24px;box-shadow:0 24px 90px #06163a55;isolation:isolate;text-align:center;overflow:auto;}
+html body.ui-ready.ichi-theme dialog#guideCompleteV4[data-result]::backdrop{background:#06163ab0;backdrop-filter:blur(4px)}
+#guideCompleteV4 .result-eyebrow-v556{display:none}
+#guideCompleteV4[data-result=pass] .result-eyebrow-v556{display:block;color:var(--ichi-success);font-size:11px;font-weight:800;letter-spacing:.18em;margin:0 0 9px;text-transform:uppercase}
+html body.ichi-theme #guideCompleteV4[data-result=pass] .guided-modal-icon{width:78px;height:78px;margin:5px auto 18px;background:var(--ichi-success-bg);color:var(--ichi-success);border:3px solid var(--panel);outline:1px solid var(--mint);box-shadow:0 0 0 8px var(--ichi-success-bg);font-size:40px;line-height:1}
+html body.ichi-theme #guideCompleteV4[data-result] h2{font-size:clamp(21px,4vw,27px);line-height:1.2;letter-spacing:-.035em;margin:0 0 8px;color:var(--txt)}
+#guideCompleteV4 #guideCompleteTitleV41{font-size:14px;color:var(--muted);margin:0 0 20px;overflow-wrap:anywhere}
+html body.ichi-theme #guideCompleteV4[data-result=pass] #guideCompleteCountV41{display:block;font-size:32px;font-weight:800;letter-spacing:-.04em;color:var(--ichi-success);line-height:1.2;margin:0}
+#guideCompleteV4 .result-progress-v556{display:none}
+#guideCompleteV4[data-result=pass] .result-progress-v556{display:block;height:7px;max-width:230px;border-radius:99px;background:var(--mint);margin:12px auto 16px;transform-origin:left}
+#guideCompleteV4[data-result=pass].celebrate-v555 .result-progress-v556{animation:result-fill-v556 .65s ease-out both}
+@keyframes result-fill-v556{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+html body.ichi-theme #guideCompleteV4[data-result=pass] #guideFinalMessageV531{text-align:center;font-size:12px;line-height:1.55;color:var(--muted);margin:0 auto 18px;max-width:350px}
+html body.ichi-theme #guideCompleteV4[data-result] .guided-modal-outcome:not([hidden]){background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:15px 17px;text-align:left;margin:16px 0 22px}
+#guideCompleteV4 .guided-modal-outcome strong{font-size:12px;color:var(--lime);font-weight:750}
+#guideCompleteV4 .guided-modal-outcome p{font-size:14px;line-height:1.55;color:var(--txt);margin:6px 0 0;overflow-wrap:anywhere}
+html body.ichi-theme #guideCompleteV4 .guided-modal-actions{gap:10px}
+html body.ichi-theme #guideCompleteV4 .guided-modal-actions button{min-height:46px;border-radius:11px;font-size:13px;font-weight:700;transition:background .15s,border-color .15s}
+html body.ichi-theme #guideCompleteV4 #guideReviewV4{background:var(--panel);color:var(--txt);border:1px solid var(--line)}
+html body.ichi-theme #guideCompleteV4 #guideCloseV41{background:var(--lime);color:var(--ichi-primary-text);border:1px solid var(--lime)}
+html body.ichi-theme #guideCompleteV4 #guideReviewV4:hover{background:var(--panel2);border-color:var(--lime)}
+#guideCompleteV4 #guideCloseV41:hover{filter:brightness(.95)}
+#guideCompleteV4 [hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){#guideCompleteV4 .result-progress-v556{animation:none!important}#guideCompleteV4 button{transition:none!important}}
+@media(max-width:380px){html body.ui-ready.ichi-theme dialog#guideCompleteV4[data-result]{padding:22px 16px}#guideCompleteV4 .guided-modal-actions{flex-direction:column}}

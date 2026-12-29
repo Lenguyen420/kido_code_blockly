@@ -1,0 +1,36 @@
+
+/* RoboLab UI V1: additive, no engine changes. */
+body.ui-ready{display:flex;flex-direction:column}
+body.ui-ready .top{height:auto;min-height:58px;flex-shrink:0;flex-wrap:wrap;gap:8px;padding:8px 12px;z-index:30}
+body.ui-ready .brand{min-width:0;flex:none}.ui-ready .brand strong{font-size:21px}.ui-ready .brand small{letter-spacing:2px}
+.ui-ready .project-top{flex:1;min-width:120px;padding-left:8px}.ui-ready .top-actions{gap:6px;flex-wrap:wrap;min-width:0}.ui-ready .save-state{display:none}
+.ui-ready .top-actions .secondary,.ui-ready .top-actions .primary{padding:8px 10px;font-size:13px}
+.ui-ready .workspace{height:auto;flex:1;min-height:0;grid-template-columns:minmax(0,230px) minmax(0,1fr) minmax(0,300px)}
+.ui-ready .main{min-height:0}.ui-ready .modebar{height:auto;min-height:48px;flex-shrink:0;flex-wrap:wrap;padding:5px 8px;gap:4px}
+.ui-ready .modes{flex-wrap:wrap}.ui-ready .mode-right{display:flex;flex-wrap:wrap}.ui-ready .beta{display:none}
+.ui-ready .stage{min-height:0}.ui-ready footer{flex-shrink:0}
+.ui-ready .ui-controls{display:flex;flex-wrap:wrap;gap:5px;align-items:center;flex-shrink:0;padding:6px 10px;background:#20343b;border-bottom:1px solid #40545a}
+.ui-ready .ui-controls button,.ui-ready .ui-extra summary,.ui-ready .ui-project-menu summary{border:1px solid #52676b;border-radius:6px;padding:7px 9px;font-size:13px;cursor:pointer;color:#e6eceb}
+.ui-ready .ui-controls button[aria-pressed="true"]{background:#c5ed88;color:#192a21;border-color:#c5ed88;font-weight:700}
+.ui-ready .ui-controls .ui-note{margin-left:auto;font-size:12px;color:#b8cec6;white-space:normal}
+.ui-ready .ui-extra{margin:0 10px 8px;flex-shrink:0}.ui-ready .ui-extra[open]>summary{margin-bottom:8px}.ui-ready .ui-extra .step-import-panel{margin:0 0 6px}.ui-ready .ui-extra .custom-library-tools{padding:6px 0}
+.ui-ready .ui-project-menu{position:relative;flex:none}.ui-ready .ui-project-menu>div{position:absolute;right:0;top:100%;z-index:20;min-width:160px;display:grid;gap:5px;padding:8px;background:#20343b;border:1px solid #52676b;border-radius:8px;box-shadow:0 8px 24px #0008}.ui-ready .ui-project-menu:not([open])>div{display:none}.ui-ready .ui-project-menu .secondary{display:block;width:100%;text-align:left}
+.ui-ready .ui-guide-intro{padding:16px;line-height:1.5;background:#20343b;border-bottom:1px solid #40545a}.ui-ready .ui-guide-intro h3{font-size:16px;margin-bottom:8px}.ui-ready .ui-guide-intro p{color:#b8cec6;margin-bottom:12px}.ui-ready .ui-guide-intro button{white-space:normal}
+.ui-ready .lesson-guide{font-size:14px;padding:14px}.ui-ready .lesson-guide header strong{font-size:15px}.ui-ready #guideInstruction{font-size:15px;line-height:1.6}.ui-ready .guide-nav button{padding:10px 6px}.ui-ready #guideCount,.ui-ready #guideSummary{font-size:12px}
+.ui-ready .ui-inspector-tools{min-width:0;flex-shrink:0}.ui-ready .ui-inspector-tools>summary{margin:8px 12px}.ui-ready .ui-inspector-tools .inspector-tabs{position:static}.ui-ready .ui-inspector-tools .inspect-head{position:static}
+.ui-ready .console.ui-console-closed{height:43px;min-height:43px}.ui-ready .console.ui-console-closed>:not(.console-header){display:none!important}
+.ui-ready .console:not(.ui-console-closed){height:clamp(130px,30vh,280px)}.ui-ready .console.console-expanded:not(.ui-console-closed){height:min(420px,48vh)}
+.ui-ready[data-ui-mode="learn"] .workspace{grid-template-columns:minmax(0,210px) minmax(0,1fr) minmax(0,320px)}
+.ui-ready[data-ui-mode="learn"] .precision-tools,.ui-ready[data-ui-mode="learn"] .mode-right #mazeStart,.ui-ready[data-ui-mode="learn"] .mode-right #arenaOpen,.ui-ready[data-ui-mode="learn"] .lesson-active,.ui-ready[data-ui-mode="learn"] .library-bottom{display:none!important}
+.ui-ready[data-ui-mode="learn"] .lesson-author-tools,.ui-ready[data-ui-mode="learn"] #lessonModels{display:none!important}
+.ui-ready .workspace.ui-no-library{grid-template-columns:0 minmax(0,1fr) minmax(0,300px)}
+.ui-ready[data-ui-mode="learn"] .workspace.ui-no-library{grid-template-columns:0 minmax(0,1fr) minmax(0,320px)}
+.ui-ready .workspace.ui-no-inspector{grid-template-columns:230px minmax(0,1fr) 0}
+.ui-ready[data-ui-mode="learn"] .workspace.ui-no-inspector{grid-template-columns:210px minmax(0,1fr) 0}
+.ui-ready .workspace.ui-no-library.ui-no-inspector{grid-template-columns:0 minmax(0,1fr) 0}
+.ui-ready .workspace.ui-no-library .library,.ui-ready .workspace.ui-no-inspector .inspector{visibility:hidden;overflow:hidden}
+.ui-ready .workspace .inspector,.ui-ready .workspace:has(.lesson-guide:not([hidden])) .inspector,.ui-ready .workspace:has(.lesson-guide:not([hidden])) .inspector:has(#guideBody[hidden]){display:flex;position:static;inset:auto;width:auto;max-height:none;box-shadow:none;min-width:0;overflow:auto}.ui-ready .workspace:has(.lesson-guide:not([hidden])) .inspector:has(#guideBody[hidden]) .inspect-head{display:flex}
+.ui-ready .workspace{position:relative}.ui-ready .library{min-width:0}
+.ui-ready [hidden]{display:none!important}
+@media(max-width:900px){.ui-ready .workspace,.ui-ready[data-ui-mode="learn"] .workspace{grid-template-columns:minmax(0,155px) minmax(0,1fr) minmax(0,240px)}.ui-ready .workspace.ui-no-library,.ui-ready[data-ui-mode="learn"] .workspace.ui-no-library{grid-template-columns:0 minmax(0,1fr) 240px}.ui-ready .workspace.ui-no-inspector,.ui-ready[data-ui-mode="learn"] .workspace.ui-no-inspector{grid-template-columns:155px minmax(0,1fr) 0}.ui-ready .workspace.ui-no-library.ui-no-inspector{grid-template-columns:0 minmax(0,1fr) 0}.ui-ready .ui-note{display:none}.ui-ready .mode-right #resetCamera{display:block}}
+@media(max-width:650px){.ui-ready .workspace,.ui-ready[data-ui-mode="learn"] .workspace,.ui-ready .workspace.ui-no-library,.ui-ready[data-ui-mode="learn"] .workspace.ui-no-library,.ui-ready .workspace.ui-no-inspector,.ui-ready[data-ui-mode="learn"] .workspace.ui-no-inspector,.ui-ready .workspace.ui-no-library.ui-no-inspector{grid-template-columns:minmax(0,1fr)}.ui-ready .workspace .main{grid-column:1;grid-row:1}.ui-ready .workspace .library,.ui-ready .workspace .inspector,.ui-ready .workspace:has(.lesson-guide:not([hidden])) .inspector,.ui-ready .workspace:has(.lesson-guide:not([hidden])) .inspector:has(#guideBody[hidden]){position:absolute;top:0;bottom:0;width:min(280px,78vw);z-index:9;background:var(--panel);box-shadow:0 0 18px #0008}.ui-ready .workspace .library{left:0}.ui-ready .workspace .inspector{right:0}.ui-ready .brand{display:none}.ui-ready .top-actions{gap:4px}.ui-ready .project-top{border:0}.ui-ready .modes button span{display:inline}.ui-ready .modes button{font-size:11px}.ui-ready .ui-controls button{font-size:11px;padding:6px}.ui-ready .console-header{height:43px}.ui-ready .console-tabs button{font-size:10px}}

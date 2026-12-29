@@ -1,0 +1,16 @@
+/* RoboLab stage layout V5.5.7 */
+#stage .stage-hud-v557{position:absolute;inset:12px 12px auto;z-index:4;display:grid;gap:8px;pointer-events:none;min-width:0}
+#stage .stage-hud-v557 .stage-top{position:static;inset:auto;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;min-width:0}
+#stage .stage-hud-v557 .scene-label{min-width:0;max-width:100%;box-shadow:none}
+#stage .stage-hud-v557 .views{flex:none;box-shadow:none;pointer-events:auto}
+#stage .stage-hud-body-v557{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:start;gap:8px;min-width:0}
+#stage .stage-hud-v557 .toolbar{position:static;inset:auto;align-self:start;pointer-events:auto;box-shadow:0 2px 8px #0002}
+#stage .stage-hud-controls-v557{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0;pointer-events:none}
+#stage .stage-hud-v557 #lessonActive{position:static;inset:auto;max-width:100%;min-width:0;pointer-events:auto;text-align:left;padding:7px 10px;box-shadow:none}
+#stage .stage-hud-v557 #lessonActive[hidden]{display:none}
+#stage .stage-hud-v557 .precision-tools{position:static;inset:auto;display:flex;flex-wrap:wrap;align-items:center;gap:5px;max-width:100%;min-width:0;font-size:11px;pointer-events:none}
+#stage .stage-hud-v557 .precision-tools label,#stage .stage-hud-v557 #collisionStatus{max-width:100%;min-width:0;box-sizing:border-box;pointer-events:auto;padding:5px 8px;white-space:normal;box-shadow:none;line-height:1.4}
+#stage .stage-hud-v557 .precision-tools label{flex-wrap:wrap}
+#stage .stage-hud-v557 .precision-tools select{max-width:100%;min-width:0}
+body.ichi-theme #stage .stage-hud-v557 #collisionStatus.collision-warning{color:var(--ichi-error);border-color:var(--ichi-error)}
+@media(max-width:850px){#stage .stage-hud-v557{inset:8px 7px auto;gap:6px}#stage .stage-hud-body-v557{gap:6px}}

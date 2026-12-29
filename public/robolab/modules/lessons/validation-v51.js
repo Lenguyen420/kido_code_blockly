@@ -1,0 +1,3 @@
+export function requiredAt(lesson,index){if(!lesson||!Number.isInteger(index))return {};if(index===lesson.steps.length-1)return lesson.parts||{};if(!lesson.custom&&index===0){if(lesson.id==='L02')return {uno:1,led:1,resistor:1};return lesson.parts||{};}return {};}
+export function missingAt(lesson,index,parts){return Object.entries(requiredAt(lesson,index)).map(([type,required])=>({type,required,actual:parts.filter(p=>p.type===type).length})).filter(r=>r.actual<r.required);}
+export function reconcile(lesson,progress,parts){const failed=progress.done.find(i=>missingAt(lesson,i,parts).length);if(failed===undefined)return progress;return {...progress,done:progress.done.filter(i=>i<failed),step:Math.min(progress.step,failed)};}

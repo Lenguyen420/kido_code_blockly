@@ -1,0 +1,9 @@
+/* ROBOLAB_CELEBRATION_V555 */
+body.ichi-theme #guideCompleteV4[data-result="pass"]{background:var(--panel);color:var(--txt);border:1px solid var(--line);box-shadow:0 18px 65px #06163a40;isolation:isolate;}
+body.ichi-theme #guideCompleteV4[data-result="pass"] .guided-modal-icon{background:var(--ichi-success-bg);color:var(--ichi-success);border:2px solid var(--mint);border-radius:50%;}
+#guideCompleteV4 .confetti-v555{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:10;}
+#guideCompleteV4.celebrate-v555 .guided-modal-icon{animation:robo-win-v555 .55s cubic-bezier(.2,.8,.3,1.35) both;}
+#guideCompleteV4.celebrate-v555 #guideCompleteHeadingV41{animation:robo-rise-v555 .5s ease-out both;}
+@keyframes robo-win-v555{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes robo-rise-v555{from{transform:translateY(8px);opacity:0}to{transform:translateY(0);opacity:1}}
+@media(prefers-reduced-motion:reduce){#guideCompleteV4.celebrate-v555 :is(.guided-modal-icon,#guideCompleteHeadingV41){animation:none}}

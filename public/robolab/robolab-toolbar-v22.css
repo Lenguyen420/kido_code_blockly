@@ -1,0 +1,28 @@
+/* Ichi toolbar V2.2. Layout only, scoped to RoboLab. */
+body.ui-ready.rt22 .top{display:flex;align-items:center;gap:14px;padding:7px 14px;min-height:56px;background:var(--panel);border-color:var(--line);z-index:35;flex-wrap:wrap}
+body.ui-ready.rt22 .brand{flex:none;min-width:0}.rt22 .brand strong{font-size:21px}.rt22 .brand small{font-size:9px;letter-spacing:1.8px}
+body.ui-ready.rt22 .project-top{min-width:0;flex:1;display:flex;align-items:center;padding:0 0 0 12px;overflow:hidden;border-color:var(--line)}
+.rt22 .project-button{min-width:0;max-width:100%;padding:4px 6px}.rt22 .project-button>span:nth-child(2){min-width:0}.rt22 #projectTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:clamp(90px,22vw,330px)}
+body.ui-ready.rt22 .top-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex:none}
+body.ui-ready.rt22 .top-actions :is(#lessonOpen,#save){background:transparent;color:var(--lime);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:36px;font-weight:600}
+body.ui-ready.rt22 #run{background:var(--ichi-orange,#ff9a59);color:#102342;border:1px solid #d7824b;border-radius:8px;padding:8px 14px;min-height:36px;font-weight:750}
+body.ui-ready.rt22 #run.running{background:var(--ichi-error-bg,#ffe5dd);color:var(--ichi-error,#a02f25);border-color:var(--ichi-error,#a02f25)}
+body.ui-ready.rt22 .ui-controls{display:flex;align-items:center;gap:10px;padding:5px 14px;min-height:44px;background:var(--panel);border-color:var(--line);position:relative;z-index:34;flex-wrap:wrap}
+.rt22-modes{display:flex;align-items:center;gap:2px;padding:3px;border-radius:9px;background:var(--panel2);border:1px solid var(--line);flex:none}
+body.ui-ready.rt22 .ui-controls .rt22-modes button{border:0;background:transparent;color:var(--muted);font-weight:600;min-height:30px;padding:6px 13px;border-radius:6px}
+body.ui-ready.rt22 .ui-controls .rt22-modes button[aria-pressed=true]{background:var(--panel);color:var(--lime);box-shadow:0 1px 3px #0002;font-weight:750}
+body.ui-ready.rt22 .ui-controls .rt22-note{margin-left:0;color:var(--muted);font-size:11px;flex:1;min-width:0}
+.rt22-menu{position:relative;flex:none}.rt22-menu summary{list-style:none;cursor:pointer}.rt22-menu summary::-webkit-details-marker{display:none}
+body.ui-ready.rt22 .rt22-menu>summary{display:flex;align-items:center;gap:5px;min-height:34px;padding:7px 11px;background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:8px;font-size:12px;font-weight:600;white-space:nowrap}
+body.ui-ready.rt22 .rt22-menu[open]>summary{border-color:var(--lime);color:var(--lime)}
+body.ui-ready.rt22 .rt22-menu>.rt22-pop{position:absolute;top:calc(100% + 6px);left:0;right:auto;z-index:40;display:grid;gap:4px;min-width:200px;padding:7px;background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #06163a26}
+body.ui-ready.rt22 .rt22-menu:not([open])>.rt22-pop{display:none}
+body.ui-ready.rt22 :is(.ui-project-menu,.rt22-connection)>.rt22-pop{left:auto;right:0}
+body.ui-ready.rt22 .rt22-pop button{display:block;width:100%;text-align:left;white-space:normal;border:1px solid transparent;background:transparent;color:var(--txt);border-radius:6px;padding:8px 10px;min-height:34px;font-weight:500}
+body.ui-ready.rt22 .rt22-pop button:hover{background:var(--panel2);border-color:var(--line)}
+body.ui-ready.rt22 .rt22-pop button[aria-pressed=true]{background:var(--panel2);color:var(--lime);border-color:var(--line)}
+.rt22-view button[aria-pressed=true]::before{content:'✓ ';font-weight:700}.rt22-view button[aria-pressed=false]::before{content:'○ ';font-weight:700}
+.rt22-connection{margin-left:auto}.rt22-connection[data-state=ok]>summary{color:var(--ichi-success,#087763)!important}.rt22-connection[data-state=offline]>summary{color:var(--ichi-warn,#8a3d10)!important}
+body.ui-ready.rt22 .rt22-connection .v2-connection{font-size:12px;line-height:1.5;white-space:normal;padding:8px;border:0}
+@media(max-width:900px){body.ui-ready.rt22 .ui-controls .rt22-note{display:none}body.ui-ready.rt22 .top{gap:8px;padding:6px 9px}body.ui-ready.rt22 .ui-controls{padding:5px 9px;gap:6px}}
+@media(max-width:650px){body.ui-ready.rt22 .brand{display:none}body.ui-ready.rt22 .top-actions{gap:4px;flex-wrap:wrap}body.ui-ready.rt22 .top-actions :is(#lessonOpen,#save,#run){font-size:11px;padding:7px 8px;display:block}body.ui-ready.rt22 .project-top{padding:0;border:0}body.ui-ready.rt22 .ui-controls .rt22-modes button{font-size:11px;padding:5px 8px}.rt22-connection{margin-left:0}body.ui-ready.rt22 .rt22-menu>summary{font-size:11px;padding:6px 8px}body.ui-ready.rt22 .rt22-menu>.rt22-pop{min-width:160px;max-width:calc(100vw - 24px)}}

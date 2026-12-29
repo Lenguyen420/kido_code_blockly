@@ -1,0 +1,21 @@
+/* Visual learning guidance: no interaction layer, no 3D scene modifications. */
+#visualOverlayV58{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;overflow:hidden;}
+#visualOverlayV58 *{pointer-events:none;vector-effect:non-scaling-stroke;}
+.visual-v58-outline{stroke:#64d7ff;stroke-width:2;fill:none;stroke-opacity:.95;}
+.visual-v58-ghost{stroke:#71f2c3;stroke-width:2;stroke-dasharray:5 4;fill:none;}
+.visual-v58-wire{stroke:#ffcf57;stroke-width:3;stroke-dasharray:7 5;fill:none;}
+.visual-v58-mech{stroke:#71f2c3;stroke-width:2.5;stroke-dasharray:5 4;fill:none;}
+.visual-v58-ring,.visual-v58-anchor{fill:#ffcf5730;stroke:#ffcf57;stroke-width:2;}
+.visual-v58-anchor{fill:#71f2c330;stroke:#71f2c3;}
+.visual-v58-dot{fill:#fff7d1;stroke:#17283a;stroke-width:1;}
+.visual-v58-label{fill:#fff;font:600 12px 'Segoe UI',sans-serif;paint-order:stroke;stroke:#142a3a;stroke-width:4;stroke-linejoin:round;}
+body.ichi-theme .visual-v58-panel,.visual-v58-panel{display:grid;gap:7px;margin:8px 0;padding:9px;border:1px solid var(--line,#49616a);border-radius:8px;background:var(--panel2,#1a3553);color:var(--txt,#edf7ff);font-size:12px;}
+.visual-v58-panel[hidden],.visual-v58-panel [hidden]{display:none!important;}
+.visual-v58-panel strong{color:var(--txt);font-size:12px;}
+.visual-v58-options{display:flex;gap:8px;flex-wrap:wrap;}
+.visual-v58-options label{display:flex;align-items:center;gap:3px;cursor:pointer;}
+.visual-v58-options input{accent-color:var(--lime);}
+#visualNoteV58{white-space:pre-line;overflow-wrap:anywhere;margin:0;color:var(--muted);line-height:1.5;}
+#visualLibraryV58{padding:7px;border:1px solid var(--line);border-radius:6px;color:var(--txt);background:var(--panel);}
+body.ichi-theme #catalog .part-card.visual-v58-needed,#catalog .part-card.visual-v58-needed{position:relative;outline:2px solid #e69d24;outline-offset:-2px;box-shadow:inset 0 0 0 2px #ffcf5766;}
+#catalog .part-card.visual-v58-needed::after{content:'Cần thêm';position:absolute;top:4px;right:4px;background:#ffe6a3;color:#573c00;padding:2px 5px;border-radius:4px;font-size:10px;font-weight:700;pointer-events:none;}

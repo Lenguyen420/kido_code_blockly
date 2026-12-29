@@ -1,0 +1,22 @@
+/* V1.3 replaces V1.2: only one visible scroll region. */
+body.ui-ready .workspace .inspector.rp13,body.ui-ready .workspace:has(.lesson-guide:not([hidden])) .inspector.rp13,body.ui-ready .workspace:has(.lesson-guide:not([hidden])) .inspector.rp13:has(#guideBody[hidden]){display:flex;flex-direction:column;min-height:0;max-height:none;overflow:hidden;}
+.rp13>.inspect-head{position:static!important;flex:none;}
+.rp13 .rp13-tabs{display:flex;gap:4px;padding:6px 10px;border-bottom:1px solid var(--line);flex:none;}
+.rp13-tabs button{flex:1;padding:10px 4px;border:1px solid var(--line);border-radius:7px;font-weight:600;}
+.rp13-tabs button[aria-pressed=true]{background:var(--lime);color:var(--bg);}
+.rp13 .rp13-lesson-scroll,.rp13 .rp13-tools-scroll{flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;}
+body.ui-ready .inspector.rp13 #lessonGuide{max-height:none;overflow:visible;margin:0;padding:12px;}
+.rp13 #guideBody{overflow:visible;}
+.rp13 #guideCollapse{display:none!important;}
+.rp13 #guideInstruction{padding:10px;line-height:1.5;}
+.rp13 .rp13-shortcut{display:block;width:100%;margin:8px 0;padding:9px;white-space:normal;background:var(--panel2);color:var(--lime);}
+body.ui-ready .inspector.rp13 .ui-inspector-tools[open]{display:flex;flex-direction:column;flex:1 1 0;min-height:0;overflow:hidden;}
+.rp13 .ui-inspector-tools>summary{display:none!important;}
+.rp13 .rp13-reminder{display:grid;gap:4px;flex:none;text-align:left;white-space:normal;padding:9px 12px;margin:6px 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);}
+.rp13-reminder strong{color:var(--lime);font-size:12px;}.rp13-reminder span{font-size:12px;line-height:1.4;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow-wrap:anywhere;}
+body.ui-ready .inspector.rp13 .inspector-tabs{position:static;flex:none;}
+.rp13 .inspector-tabs button.active{background:var(--lime);color:var(--bg);border-color:var(--lime);}
+.rp13[data-rp13-mode=wire] #selection [data-inspector-pane=basic] .properties{display:flex;flex-direction:column;gap:5px;}
+.rp13[data-rp13-mode=wire] .rp13-pins-label{order:-4;}.rp13[data-rp13-mode=wire] .rp13-pins{order:-3;}.rp13[data-rp13-mode=wire] .rp13-colors-label{order:-2;}.rp13[data-rp13-mode=wire] .rp13-colors{order:-1;}
+.rp13[data-rp13-mode=wire] #selection .selected-description{font-size:11px;}
+.rp13 .rp13-empty{padding:14px;}.rp13-empty button{width:100%;white-space:normal;}

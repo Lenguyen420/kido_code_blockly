@@ -18,8 +18,21 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const drawer = useRef<HTMLDialogElement>(null);
   const editor = routeMatches(pathname, studioRoutes.editor.href);
+  const robolab = routeMatches(pathname, studioRoutes.robolab.href);
   const skipLink = <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-card focus:p-3">Đến nội dung chính</a>;
 
+  if (robolab) return (
+  <div className="stem-shell flex h-dvh min-w-0 flex-col overflow-hidden bg-background text-foreground">
+    {skipLink}
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="flex min-h-0 w-full min-w-0 flex-1 flex-col"
+    >
+      {children}
+    </main>
+  </div>
+  );
   if (editor) return (
     <div className="stem-shell flex min-h-dvh flex-col bg-background text-foreground lg:h-dvh">
       {skipLink}
