@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   devIndicators: false,
   agentRules: false,
   ...(process.env.KIDO_PLAYWRIGHT_ISOLATED === "1" && { distDir: ".next/playwright" }),

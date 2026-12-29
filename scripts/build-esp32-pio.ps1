@@ -47,6 +47,21 @@ $sdkConfig = Join-Path $project "sdkconfig.$environment"
 $partitions = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../firmware/esp32/kido-ota.csv'))
 Update-KidoBuildFile (Join-Path $project 'kido-ota.csv') $partitions
 Set-KidoOtaConfig $sdkConfig
+$usesIchi = Select-String -LiteralPath $destination -SimpleMatch 'kido_ichi_iot.hpp' -Quiet
+if ($usesIchi) {
+    # ESP-IDF 6 ships MQTT and cJSON as managed components.
+    $manifest = Join-Path $project 'src/idf_component.yml'
+    if (-not (Test-Path -LiteralPath $manifest)) {
+        Update-KidoBuildFile $manifest "dependencies:`n  espressif/mqtt: '^1.0.0'`n  espressif/cjson: '^1.7.19'`n"
+    }
+    if (Test-Path -LiteralPath $sdkConfig) {
+        $config = [IO.File]::ReadAllText($sdkConfig)
+        if ($config -notmatch '(?m)^CONFIG_MQTT_PROTOCOL_5=y\r?$') {
+            $config = $config -replace '(?m)^(?:# CONFIG_MQTT_PROTOCOL_5 is not set|CONFIG_MQTT_PROTOCOL_5=.*)\r?\n', ''
+            Update-KidoBuildFile $sdkConfig ($config.TrimEnd() + "`nCONFIG_MQTT_PROTOCOL_5=y`n")
+        }
+    }
+}
 # The companion PlatformIO project builds the same firmware through its src component.
 $component = Join-Path $project 'src/CMakeLists.txt'
 $componentBuild = [IO.File]::ReadAllText($component)
@@ -68,6 +83,13 @@ if (-not $componentBuild.Contains($matrixDependency)) {
 $homebitDependency = 'target_link_libraries(${COMPONENT_LIB} PRIVATE idf::esp_driver_i2c)'
 if (-not $componentBuild.Contains($homebitDependency)) {
     $componentBuild = $componentBuild.TrimEnd() + "`n" + $homebitDependency + "`n"
+}
+$ichiSources = 'if(CONFIG_MQTT_PROTOCOL_5)
+    target_sources(${COMPONENT_LIB} PRIVATE "${KIDO_FIRMWARE}/kido_ichi_iot.cpp")
+    target_link_libraries(${COMPONENT_LIB} PRIVATE idf::esp_wifi idf::esp_event idf::esp_netif)
+endif()'
+if ($usesIchi -and -not $componentBuild.Contains('kido_ichi_iot.cpp')) {
+    $componentBuild = $componentBuild.TrimEnd() + "`n" + $ichiSources + "`n"
 }
 Update-KidoBuildFile $component $componentBuild
 if ($newProgram -and (Test-Path -LiteralPath $sdkConfig -PathType Leaf)) {
