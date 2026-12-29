@@ -3,7 +3,7 @@ import {mechanicalLabels} from './mechanical-v54b.js';
 export function createLessonWizard({models,capture,remove,readDraft,resume}) {
  const $=id=>document.getElementById(id), dialog=$('lessonAuthor'), form=$('authorForm');
  const key='robolab-lesson-wizard-draft-v3';
- const names=['Thông tin','Mục tiêu','Linh kiện','Starter','Solution','Hướng dẫn','Kết quả','Xem trước'];
+ const names=['Thông tin','Mục tiêu','Linh kiện','Mô hình khởi đầu','Mô hình lời giải','Các bước thực hành','Kết quả','Xem trước'];
  const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
  const button=(text,fn)=>{const b=el('button',text);b.type='button';b.addEventListener('click',fn);return b;};
  const error=$('authorError'), save=form.querySelector('button[type=submit]');
@@ -21,12 +21,12 @@ export function createLessonWizard({models,capture,remove,readDraft,resume}) {
  move(1,'authorGoal');move(1,'authorConcepts');
  sections[2].append(el('p','Nhập số lượng linh kiện. Để 0 nếu không cần.'),$('authorParts'));
  const modelStatus={};
- for(const [i,kind,label] of [[3,'starter','mô hình khởi đầu'],[4,'solution','lời giải']]){
-  const s=sections[i];s.append(el('p',`Tùy chọn: chụp bàn thực hành hiện tại làm ${label}. Muốn chỉnh bàn trước, hãy lưu nháp, đóng form và quay lại sau.`));
+ for(const [i,kind,label] of [[3,'starter','mô hình khởi đầu'],[4,'solution','mô hình lời giải']]){
+  const s=sections[i];s.append(el('p',`Lưu bản sao bàn thực hành hiện tại làm ${label}. Mục 04 là bàn học sinh bắt đầu; mục 05 là đáp án mẫu để chọn tiêu chí ở mục 06.`));
   const status=el('p',undefined,'lw-model-status');modelStatus[kind]=status;
-  const actions=el('div',undefined,'lw-actions');actions.append(button('Dùng bàn hiện tại',()=>{try{capture(kind);dirty=true;refreshModels();error.textContent='';}catch(e){error.textContent=e.message;}}),button('Bỏ mô hình',()=>{remove(kind);dirty=true;refreshModels();error.textContent='';}));s.append(status,actions);
+  const actions=el('div',undefined,'lw-actions');actions.append(button(kind==='starter'?'Lưu mô hình khởi đầu':'Lưu mô hình lời giải',()=>{try{capture(kind);dirty=true;refreshModels();error.textContent='';}catch(e){error.textContent=e.message;}}),button('Bỏ mô hình',()=>{remove(kind);dirty=true;refreshModels();error.textContent='';}));s.append(status,actions);
  }
- sections[5].append(el('p','Gợi ý trình tự: chuẩn bị → lắp ráp → đấu dây → lập trình → chạy thử. Có thể thay đổi theo bài.'),$('authorSteps'),$('authorAddStep'));
+ sections[5].append(el('p','Nhập yêu cầu từng bước, mở Chọn tiêu chí từ mô hình hoàn chỉnh, chọn nguồn mẫu, phân tích mô hình, tích chọn rồi áp dụng. Không cần tháo mô hình mẫu.'),$('authorSteps'),$('authorAddStep'));
  move(6,'authorArena');move(6,'authorOutcome');sections[6].append(el('small','Kết quả mong đợi là tiêu chí mô tả; chưa phải kiểm tra tự động.'));
  sections[7].append(preview);
  const prev=button('← Trước',()=>go(page-1)), next=button('Tiếp theo →',()=>go(page+1));
@@ -42,8 +42,8 @@ export function createLessonWizard({models,capture,remove,readDraft,resume}) {
  function renderPreview(){const d=readDraft(),s=d.source;preview.replaceChildren();const add=(label,value)=>{const p=el('p');p.append(el('strong',label+': '),document.createTextNode(value));preview.append(p);};
   add('Tên',s.title);add('Mức độ / thời lượng',$('authorLevel').selectedOptions[0].textContent+' · '+s.minutes+' phút');add('Mục tiêu',s.goal);add('Kiến thức',s.concepts.join(' · ')||'Không');
   add('Linh kiện',[...$('authorParts').querySelectorAll('input')].filter(n=>Number(n.value)>0).map(n=>n.parentElement.querySelector('span').textContent+' × '+n.value).join(' · ')||'Không yêu cầu');
-  add('Starter',modelStatus.starter.textContent);add('Solution',modelStatus.solution.textContent);add('Sân thử',$('authorArena').selectedOptions[0].textContent);add('Kết quả',s.outcome);
-  const list=el('ol');s.steps.forEach((t,i)=>{const li=el('li',t);if(s.hints[i])li.append(el('small','Gợi ý: '+s.hints[i]));const r=s.criteria?.[i];li.append(el('small','Tiêu chí: '+(!r?'Chưa cấu hình':r.kind==='manual'?'Tự xác nhận':r.kind==='parts'?'Linh kiện mẫu':r.kind==='geometry'?'Kích thước mẫu':r.kind==='assembly'?'Liên kết cố định mẫu':mechanicalLabels[r.kind]||'Mạng đấu dây mẫu')));list.append(li);});preview.append(el('h4','Trình tự thực hành'),list);
+  add('Mô hình khởi đầu',modelStatus.starter.textContent);add('Mô hình lời giải',modelStatus.solution.textContent);add('Sân thử',$('authorArena').selectedOptions[0].textContent);add('Kết quả',s.outcome);
+  const list=el('ol');s.steps.forEach((t,i)=>{const li=el('li',t);if(s.hints[i])li.append(el('small','Gợi ý: '+s.hints[i]));const r=s.criteria?.[i];li.append(el('small','Tiêu chí: '+(!r?'Chưa cấu hình':r.kind==='manual'?'Tự xác nhận':r.kind==='smart'?r.items.length+' tiêu chí chọn lọc'+(r.transient?' (tạm thời)':''):r.kind==='parts'?'Linh kiện mẫu':r.kind==='geometry'?'Kích thước mẫu':r.kind==='assembly'?'Liên kết cố định mẫu':mechanicalLabels[r.kind]||'Mạng đấu dây mẫu')));list.append(li);});preview.append(el('h4','Trình tự thực hành'),list);
  }
  function show(i){page=Math.max(0,Math.min(7,i));sections.forEach((s,j)=>s.hidden=j!==page);navButtons.forEach((b,j)=>{b.classList.toggle('active',j===page);if(j===page)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');});progress.textContent=`Giai đoạn ${page+1}/8 · ${names[page]}`;prev.disabled=page===0;next.hidden=page===7;save.hidden=page!==7;refreshModels();if(page===7)renderPreview();pane.scrollTop=0;}
  function go(i){if(i<0||i>7)return;error.textContent='';if(i>page){for(let j=0;j<i;j++)if(!check(j))return;}show(i);}

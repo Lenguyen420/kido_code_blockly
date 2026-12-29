@@ -58,3 +58,38 @@ body.ichi-theme #lessonAuthor #authorForm select option {background:var(--panel)
 body.ichi-theme #lessonAuthor #authorForm :is(input,textarea,select):disabled {background:var(--panel2);color:var(--muted);opacity:.75;}
 body.ichi-theme #lessonAuthor #authorForm :is(small,.custom-note) {color:var(--muted);}
 body.ichi-theme #lessonAuthor #authorForm #authorError {color:var(--ichi-error);}
+
+/* ROBOLAB_CONTRAST_V552 */
+/* Use the active Ichi palette rather than legacy pale text. */
+body.ichi-theme #templateDialog .template-list button small,
+body.ichi-theme .library-bottom p {
+  color: var(--muted); opacity: 1;
+}
+body.ichi-theme #templateDialog .template-list button b,
+body.ichi-theme .library-bottom strong,
+body.ichi-theme .library-bottom #help:not(:disabled) {
+  color: var(--txt); opacity: 1;
+}
+body.ichi-theme .library-bottom #help:not(:disabled) {
+  background: var(--panel2); border-color: var(--line);
+}
+body.ichi-theme .library-bottom #help:hover:not(:disabled) {
+  background: var(--ichi-hover); border-color: var(--lime);
+}
+body.ichi-theme :is(.library, .inspector, dialog) :is(input,textarea)::placeholder {
+  color: var(--muted); opacity: 1;
+}
+
+/* ROBOLAB_GUIDE_PROGRESS_V554 */
+body.ichi-theme #guideSteps button[data-done="true"],
+body.ichi-theme #guideSteps button[data-done="true"][aria-current="step"] {
+ background:#08734b;color:#fff;border-color:#08734b;font-weight:700;opacity:1;
+}
+html[data-ichi-dark="true"] body.ichi-theme #guideSteps button[data-done="true"] {
+ background:#216a4b;color:#fff;border-color:#a7ddc4;
+}
+body.ichi-theme #guideSteps button[data-done="true"][aria-current="step"] {
+ outline:2px solid var(--lime);outline-offset:2px;
+}
+body.ichi-theme #guideSteps button[data-done="false"][aria-current="step"] {font-weight:700;}
+body.ichi-theme #guideValidationV51[hidden] {display:none!important;}

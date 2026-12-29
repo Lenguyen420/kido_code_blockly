@@ -1,7 +1,9 @@
+import {validateSmart,checkSmart,checkSmartStep,smartWarnings} from './smart-v55.js';
 import {mechanicalKinds,validateMechanical,captureMechanical,checkMechanical} from './mechanical-v54b.js';
 import {validateAdvanced,captureAdvanced,checkAdvanced} from './advanced-v54a.js';
 export function validateCapture(raw,types){
  if(raw===null)return null;
+ if(raw?.kind==='smart')return validateSmart(raw,types);
  if(raw&&mechanicalKinds.includes(raw.kind))return validateMechanical(raw,types);
  if(raw&&['assembly','geometry'].includes(raw.kind))return validateAdvanced(raw,types);
  if(!raw||typeof raw!=='object'||!['manual','parts','nets'].includes(raw.kind))throw Error('Tiêu chí không hợp lệ.');
@@ -16,7 +18,7 @@ export function validateCapture(raw,types){
  const nets=raw.nets.map(group=>{if(!Array.isArray(group)||group.length<2)throw Error('Mạng mẫu thiếu chân.');return group.map(e=>{if(!Array.isArray(e)||e.length!==2||!Number.isInteger(e[0])||e[0]<0||e[0]>=raw.roles.length||typeof e[1]!=='string'||!/^[-+\w.]{1,24}$/.test(e[1]))throw Error('Chân mẫu không hợp lệ.');const k=e.join(':');if(used.has(k)||++total>256)throw Error('Mạng mẫu trùng hoặc quá lớn.');used.add(k);rolesUsed.add(e[0]);return [e[0],e[1]];});});
  if(rolesUsed.size!==raw.roles.length)throw Error('Linh kiện mẫu không tham gia mạng.');return {kind:'nets',roles:raw.roles.slice(),nets};
 }
-export function validateCaptureSteps(raw,n,types){if(raw===undefined)return undefined;if(!Array.isArray(raw)||raw.length!==n)throw Error('Tiêu chí phải tương ứng từng bước.');return raw.map(r=>validateCapture(r,types));}
+export function validateCaptureSteps(raw,n,types){if(raw===undefined)return undefined;if(!Array.isArray(raw)||raw.length!==n)throw Error('Tiêu chí phải tương ứng từng bước.');const rules=raw.map(r=>validateCapture(r,types));const warnings=smartWarnings(rules);if(warnings.length)throw Error(warnings.join(' · '));return rules;}
 export function captureFrom(kind,parts,root,pins,types,ctx){
  if(mechanicalKinds.includes(kind))return captureMechanical(kind,parts,ctx,types);
  if(['assembly','geometry'].includes(kind))return captureAdvanced(kind,parts,ctx,types);
@@ -31,6 +33,7 @@ export function captureFrom(kind,parts,root,pins,types,ctx){
  return validateCapture({kind,roles,nets:meaningful.map(g=>g.map(([id,pin])=>[ids.indexOf(id),pin]))},types);
 }
 export function checkCapture(rule,parts,root,ctx){
+ if(rule?.kind==='smart')return checkSmart([rule],parts,root,ctx);
  if(rule&&mechanicalKinds.includes(rule.kind))return checkMechanical(rule,parts,ctx);
  if(rule&&['assembly','geometry'].includes(rule.kind))return checkAdvanced(rule,parts,ctx);
  if(!rule)return {ok:false,message:'Bước chưa có tiêu chí. Người soạn cần cấu hình.'};
@@ -46,12 +49,12 @@ export function checkCapture(rule,parts,root,ctx){
 export function captureResult(lesson,i,parts,root,ctx){
  const rule=lesson.criteria[i];
  if(i===lesson.criteria.length-1&&Object.entries(lesson.parts||{}).some(([t,n])=>parts.filter(p=>p.type===t).length<n))return {ok:false,message:'Bước cuối: còn thiếu linh kiện bắt buộc của bài học.'};
- return rule?.kind==='manual'?null:checkCapture(rule,parts,root,ctx);
+ return rule?.kind==='smart'?checkSmartStep(lesson,i,parts,root,ctx):rule?.kind==='manual'?null:checkCapture(rule,parts,root,ctx);
 }
 export function captureProgress(lesson,s,parts,root,learning,ctx){
  if(!learning||!lesson.custom||!Array.isArray(lesson.criteria))return s;
- const rules=lesson.criteria,n=rules.length,results=rules.map((r,i)=>captureResult(lesson,i,parts,root,ctx));
- let done=s.done.slice(),step=s.step;const invalid=done.find(i=>results[i]!==null&&!results[i]?.ok);if(invalid!==undefined){done=done.filter(i=>i<invalid);step=Math.min(step,invalid);}
+ const rules=lesson.criteria,n=rules.length,results=rules.map((r,i)=>r?.kind==='smart'&&r.transient&&i<n-1&&s.done.includes(i)?{ok:true}:captureResult(lesson,i,parts,root,ctx));
+ let done=s.done.slice(),step=s.step;const invalid=done.find(i=>results[i]!==null&&!results[i]?.ok);if(invalid!==undefined){done=done.filter(i=>i<invalid);step=Math.min(step,invalid);for(let i=invalid;i<n;i++)if(rules[i]?.kind==="smart"&&rules[i].transient&&s.done.includes(i))results[i]=captureResult(lesson,i,parts,root,ctx);}
  let frontier=0;while(frontier<n&&done.includes(frontier))frontier++;if(step>Math.min(frontier,n-1))step=Math.min(frontier,n-1);
  // Do not force a student reviewing completed steps to advance.
  if(step===frontier)while(step<n&&!done.includes(step)&&results[step]?.ok){done.push(step);if(step===n-1)break;step++;}
