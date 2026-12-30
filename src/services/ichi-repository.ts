@@ -35,8 +35,8 @@ export const ichiDeviceToken = {
 export const ichiDatastreams = {
   create: (id: string, { name, virtualPin, dataType, direction, unit }: Pick<IchiDatastream, "name" | "virtualPin" | "dataType" | "direction" | "unit">) =>
     ichiData<IchiDatastream>(streamPath(id), "POST", { name, virtualPin, dataType, direction, unit }),
-  widen: (id: string, pin: string) =>
-    ichiData<IchiDatastream>(streamPath(id) + "/" + encodeURIComponent(pin), "PATCH", { direction: "bidirectional" }),
+  updateMetadata: (id: string, pin: string, changes: { name?: string; unit?: string; direction?: "bidirectional" }) =>
+    ichiData<IchiDatastream>(streamPath(id) + "/" + encodeURIComponent(pin), "PATCH", changes),
   list: (id: string) => ichiList<IchiDatastream>(streamPath(id)),
   get: (id: string, pin: string) => ichiData<IchiDatastream>(streamPath(id) + "/" + encodeURIComponent(pin)),
 };

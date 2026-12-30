@@ -14,3 +14,10 @@ export function acceptsDatastreamValue(channel: Channel, value: ChannelValue) {
     Number.isFinite(value) && (!channel.integer || Number.isSafeInteger(value)) &&
     value >= (channel.min ?? -Infinity) && value <= (channel.max ?? Infinity));
 }
+
+export function sensorUnit(name: string) {
+  switch (name.trim().normalize().toLowerCase()) {
+    case "nhiệt độ": return "°C";
+    case "độ ẩm": return "%";
+  }
+}
