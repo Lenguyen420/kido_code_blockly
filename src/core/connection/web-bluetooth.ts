@@ -174,7 +174,7 @@ export class WebBluetoothTransport {
     }
   }
 
-  private async openGatt(session: Session, device: BluetoothDevice, signal: AbortSignal) {
+  private async openGatt(session: Session, device: BluetoothDevice, signal: AbortSignal, timing?: BleOtaOptions["timing"]) {
     const gatt = device.gatt;
     if (!gatt) throw new Error("Thiết bị không cung cấp GATT.");
     const lost = () => {
@@ -187,7 +187,10 @@ export class WebBluetoothTransport {
     void connecting.then(() => {
       if (session.abort.signal.aborted && this.session?.device !== device) gatt.disconnect();
     }).catch(() => {});
+    const started = performance.now();
     const server = await untilAbort(connecting, signal);
+    const connected = performance.now();
+    timing?.("BLE reconnect", connected - started);
     const profile = this.rover ? roverUart : kidoBle;
     const service = await untilAbort(server.getPrimaryService(profile.service), signal);
     if (!this.rover) {
@@ -232,6 +235,7 @@ export class WebBluetoothTransport {
     }
     signal.throwIfAborted();
     if (!server.connected) throw new Error(this.lostConnectionMessage());
+    timing?.("GATT", performance.now() - connected);
   }
 
   async ping() {
@@ -310,12 +314,13 @@ export class WebBluetoothTransport {
       session.otaWriting = true;
       const signal = AbortSignal.any([options.signal, session.abort.signal]);
       try {
-        const { expectedImage, activationError, activationStarted } = await writeBleFirmware(link, firmware, board, { ...options, signal }, untilAbort, () => {
+        const result = await writeBleFirmware(link, firmware, board, { ...options, signal }, untilAbort, () => {
           session.otaRestart = true;
           this.events.status("connecting");
           options.log("Đã xác minh ảnh OTA. Đang chờ ESP32 khởi động lại…");
         }, device.id);
-        await this.confirmOtaBoot(session, device, expectedImage, signal, options, activationStarted, activationError);
+        if (!result) return "unchanged" as const;
+        await this.confirmOtaBoot(session, device, result.expectedImage, signal, options, result.activationStarted, result.activationError);
         options.progress(100);
       } finally {
         session.otaRestart = false;
@@ -327,35 +332,49 @@ export class WebBluetoothTransport {
   private async confirmOtaBoot(session: Session, device: BluetoothDevice, expected: { hash: Uint8Array; slot: number; signingKey?: CryptoKey },
     signal: AbortSignal, options: BleOtaOptions, started: number, activationError: unknown) {
     const gatt = device.gatt!;
-    // Windows can report the GATT disconnect several seconds after the ESP32 has rebooted.
-    while (gatt.connected && performance.now() - started < 12_000) await wait(100, signal);
+    // An acknowledged activation has already selected the boot slot. On Windows
+    // a remote disconnect can otherwise take the entire supervision timeout.
+    if (!activationError && gatt.connected) gatt.disconnect();
     if (gatt.connected) {
-      this.events.status("connected");
-      throw new Error("Trình duyệt chưa nhận được tín hiệu ngắt Bluetooth sau lệnh khởi động lại.", { cause: activationError });
+      const disconnected = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
+      const event = new Promise<void>(resolve => {
+        device.addEventListener("gattserverdisconnected", () => resolve(), { once: true, signal: disconnected });
+      });
+      try {
+        await untilAbort(event, disconnected);
+      } catch (error) {
+        signal.throwIfAborted();
+        this.events.status("connected");
+        throw new Error("Trình duyệt chưa nhận được tín hiệu ngắt Bluetooth sau lệnh khởi động lại.", { cause: activationError ?? error });
+      }
     }
+    options.timing("BLE disconnect", performance.now() - started);
     const reconnect = AbortSignal.any([signal, AbortSignal.timeout(35_000)]);
     try {
+      if (!activationError && performance.now() - started < 900)
+        await wait(900 - (performance.now() - started), reconnect);
       while (!reconnect.aborted) {
         this.clearGatt(session);
-        await wait(150, reconnect);
         try {
-          await this.openGatt(session, device, AbortSignal.any([reconnect, AbortSignal.timeout(5_000)]));
+          await this.openGatt(session, device, AbortSignal.any([reconnect, AbortSignal.timeout(5_000)]), options.timing);
           break;
         } catch {
           this.clearGatt(session);
           gatt.disconnect();
+          await wait(150, reconnect);
         }
       }
       reconnect.throwIfAborted();
       const link = session.ota;
+      const identityStarted = performance.now();
       if (!link) throw new Error("Firmware sau khi khởi động thiếu dịch vụ OTA.");
       if (link.permission) {
         await untilAbort(link.permission.writeValueWithResponse(Uint8Array.of(2)), reconnect);
-        while (!readBleOtaStatus(await untilAbort(link.status.readValue(), reconnect)).secured) await wait(100, reconnect);
+        while (!readBleOtaStatus(await untilAbort(link.status.readValue(), reconnect)).secured) await wait(40, reconnect);
       }
       let image = readBleFirmwareIdentity(await untilAbort(link.identity.readValue(), reconnect));
       while (image.state === 1) {
-        await wait(150, reconnect);
+        await wait(60, reconnect);
         image = readBleFirmwareIdentity(await untilAbort(link.identity.readValue(), reconnect));
       }
       if (image.state !== 2 || image.slot !== expected.slot || !expected.hash.every((byte, i) => image.hash[i] === byte)) {
@@ -371,6 +390,7 @@ export class WebBluetoothTransport {
           throw new Error("Không xác thực được firmware trên bo sau khi khởi động lại.");
         }
       }
+      options.timing("BLE identity", performance.now() - identityStarted);
       options.timing("BLE OTA Restart", performance.now() - started, "bo đã xác nhận firmware đang chạy");
     } finally {
       if (this.session === session && gatt.connected && session.receive && !signal.aborted) {
@@ -685,18 +705,22 @@ export class WebBluetoothTransport {
       signal.throwIfAborted();
       return untilAbort(operation(), AbortSignal.any([signal, AbortSignal.timeout(timeout)]));
     };
-    return { signal, exchange: async (payload) => {
+    const connection: LiveLink = { signal, exchange: async (payload) => {
       if (session.otaWriting || session.programWriting || session.onFrame) throw new Error("BLE đang xử lý yêu cầu khác.");
       const op = payload[0];
-      if (payload.length !== live.requestSize || op < 0x70 || op > 0x74) throw new Error("Lệnh cấu hình Ichi không hợp lệ.");
+      const maximum = op === 0x71 ? 3 + (connection.provisionChunk ?? 6) : live.requestSize;
+      if (payload.length < live.requestSize || payload.length > maximum || op < 0x70 || op > 0x74)
+        throw new Error("Lệnh cấu hình Ichi không hợp lệ.");
       if (!authorized || op === 0x73) {
         if (op !== 0x70 && op !== 0x74 && op !== 0x73) throw new Error("Cần xác nhận BOOT trước khi cấu hình.");
         const status = readBleOtaStatus(await execute(() => session.ota!.status.readValue()));
         if (!status.provisioning) throw new Error("Hãy cập nhật firmware qua Bluetooth OTA để cấu hình bằng BOOT.");
         await requestBlePermission(permission, op === 0x73 ? 4 : 3, signal, log, execute);
-        if (!readBleOtaStatus(await execute(() => session.ota!.status.readValue())).secured) {
+        const secured = readBleOtaStatus(await execute(() => session.ota!.status.readValue()));
+        if (!secured.secured) {
           throw new Error("Kết nối Bluetooth chưa được mã hóa.");
         }
+        connection.provisionChunk = secured.provisionChunk;
         authorized = true;
       }
       const frame = new Uint8Array(payload);
@@ -714,6 +738,7 @@ export class WebBluetoothTransport {
         frame.fill(0);
       }
     } };
+    return connection;
   }
 
   liveConnection(): LiveLink {

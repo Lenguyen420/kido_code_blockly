@@ -5,6 +5,20 @@ import { compressOtaSector, hasOtaCrc, otaCommand, otaSectorFrames, otaSectorSiz
 import { inflateRawSync } from "node:zlib";
 import { createOtaCipher, encryptOtaSector, signOtaBoot, signOtaImage } from "@/core/connection/ble-ota-authorization";
 import { writeBleFirmware } from "@/core/connection/ble-ota";
+import { copyFrame, planDelta } from "@/core/connection/ble-ota-delta";
+
+it("copies relocated sectors, splits bounded runs and sends the final partial sector", async () => {
+  const base = new Uint8Array(36 * otaSectorSize);
+  for (let i = 0; i < 36; i++) base.fill(i, i * otaSectorSize, (i + 1) * otaSectorSize);
+  const image = base.slice(otaSectorSize, -1);
+  const { copies } = await planDelta(base, image, 244, false, new AbortController().signal);
+  expect([...copies!]).toEqual([[0, { source: 1, count: 32 }], [32, { source: 33, count: 2 }]]);
+  const frame = copyFrame(32, 33, 2);
+  expect([...frame.slice(0, 7)]).toEqual([32, 0, 254, 33, 0, 2, 0]);
+  expect(hasOtaCrc(new DataView(frame.buffer))).toBe(true);
+  image.fill(99);
+  expect((await planDelta(base, image, 244, false, new AbortController().signal)).copies).toBeUndefined();
+});
 import { WebBluetoothTransport } from "@/core/connection/web-bluetooth";
 
 it.each([false, true])("requires encrypted BOOT approval before provisioning (secured=%s)", async secured => {

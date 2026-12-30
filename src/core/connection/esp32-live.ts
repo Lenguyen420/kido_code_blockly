@@ -4,7 +4,11 @@ export const live = {
   request: 3, response: 4, probe: 5, capabilities: 6, bleMarker: 0xff, requestSize: 9, responseSize: 3,
 } as const;
 
-export type LiveLink = { signal: AbortSignal; exchange(payload: Uint8Array, sensitive?: boolean): Promise<Uint8Array> };
+export type LiveLink = {
+  signal: AbortSignal;
+  provisionChunk?: number;
+  exchange(payload: Uint8Array, sensitive?: boolean): Promise<Uint8Array>;
+};
 
 const errors = [
   "", "Lệnh Live Runtime không hợp lệ.", "Bo đang được điều khiển bởi một phiên Live Runtime khác.",

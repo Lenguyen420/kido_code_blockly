@@ -105,7 +105,7 @@ void tick(ble_npl_event*) {
         state = granted;
         deadline = now + 15'000'000;
     }
-    ble_npl_callout_reset(&timer, ble_npl_time_ms_to_ticks32(100));
+    ble_npl_callout_reset(&timer, ble_npl_time_ms_to_ticks32(state == granted ? 100 : 40));
 }
 
 bool allowed(uint16_t handle, Purpose expected) {
@@ -146,7 +146,7 @@ int access(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
     pressed_since = 0;
     state = waiting;
     deadline = esp_timer_get_time() + 45'000'000;
-    ble_npl_callout_reset(&timer, ble_npl_time_ms_to_ticks32(100));
+    ble_npl_callout_reset(&timer, ble_npl_time_ms_to_ticks32(40));
     return 0;
 }
 

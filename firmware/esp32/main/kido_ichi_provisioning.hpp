@@ -82,7 +82,7 @@ void disconnected(uint32_t source) {
 
 bool matches(uint8_t op) { return op >= begin && op <= probe; }
 
-Result command(StorageMode mode, uint32_t source, const uint8_t* message) {
+Result command(StorageMode mode, uint32_t source, const uint8_t* message, size_t length = 9) {
     std::lock_guard guard(lock);
     transfer.expire(esp_timer_get_time());
     if (restarting) return busy;
@@ -96,7 +96,7 @@ Result command(StorageMode mode, uint32_t source, const uint8_t* message) {
     }
     const auto now = esp_timer_get_time();
     if (message[0] == begin) return transfer.start(source, u16(message + 1), now);
-    if (message[0] == chunk) return transfer.append(source, u16(message + 1), message + 3, now);
+    if (message[0] == chunk) return transfer.append(source, u16(message + 1), message + 3, now, length - 3);
     if (transfer.total && transfer.owner != source) return busy;
 
     if (!restart_timer) {

@@ -2,6 +2,7 @@ import type { FirmwareImage } from "@/types/compiler.types";
 import { wait } from "@/core/runtime/interpreter";
 import { createOtaCipher, encryptOtaSector, loadOtaKey, signOtaImage } from "./ble-ota-authorization";
 import { compressOtaSector, hasOtaCrc, otaCommand, otaSectorFrames, otaSectorSize, otaVersion } from "./ble-ota-protocol";
+import { copyFrame, loadOtaBase, planDelta, rememberOtaImage } from "./ble-ota-delta";
 
 export const kidoBleOta = {
   service: "7da10021-4db8-4662-b149-2f6bec462f7e",
@@ -37,7 +38,7 @@ export type BleOtaOptions = {
 };
 
 export function readBleOtaStatus(frame: DataView) {
-  if (frame.byteLength !== 17 || frame.getUint8(0) !== otaVersion) {
+  if ((frame.byteLength !== 17 && frame.byteLength !== 49) || frame.getUint8(0) !== otaVersion) {
     throw new Error("Phiên bản Bluetooth OTA của bo không tương thích. Hãy nạp firmware nền mới qua USB.");
   }
   if (!hasOtaCrc(frame)) throw new Error("CRC16 của ACK Bluetooth OTA không hợp lệ.");
@@ -50,9 +51,11 @@ export function readBleOtaStatus(frame: DataView) {
     packet,
     written: frame.getUint32(4, true),
     capacity: frame.getUint32(8, true),
-    secured: frame.getUint8(12) === 1,
+    secured: (frame.getUint8(12) & 1) !== 0,
+    provisionChunk: frame.getUint8(12) & 0x80 ? packet - 3 : 6,
     bootloaderMajor: frame.getUint8(13),
     slot: frame.getUint8(14),
+    base: frame.byteLength === 49 ? new Uint8Array(frame.buffer, frame.byteOffset + 15, 32).slice() : undefined,
   };
 }
 
@@ -89,7 +92,7 @@ export async function requestBlePermission(permission: NonNullable<BleOtaLink["p
       consentHint = true;
       log("Bo đã nhận BOOT. Nếu hệ điều hành hỏi xác nhận Bluetooth, hãy đồng ý.");
     }
-    await wait(220, signal);
+    await wait(state === permissionState.securing ? 40 : 100, signal);
   }
   if (!granted) throw new Error("Hết thời gian xác nhận. Thử lại và giữ BOOT trên bo.");
 }
@@ -126,6 +129,20 @@ export async function writeBleFirmware(link: BleOtaLink, images: FirmwareImage[]
   }
   if (firmware.length > status.capacity) throw new Error("Application vượt dung lượng phân vùng OTA trên bo.");
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", firmware));
+  const baseHash = link.permission && status.state === 0 ? status.base : undefined;
+  if (baseHash?.every((byte, i) => byte === digest[i])) {
+    options.log("SHA-256 trùng khớp. Bỏ qua nạp Bluetooth.");
+    options.progress(100);
+    await rememberOtaImage(firmware, digest).catch(() => {});
+    return;
+  }
+  const prepare = async () => {
+    const base = baseHash && await loadOtaBase(baseHash, status.capacity).catch(() => undefined);
+    return base && await planDelta(base, firmware, status.packet,
+      status.compression && typeof CompressionStream !== "undefined", signal);
+  };
+  let plan: Awaited<ReturnType<typeof prepare>>;
+  let copies: NonNullable<typeof plan>["copies"];
   const pairLegacy = async () => {
     const canReadCode = await options.openPairingLog?.(signal);
     options.log(canReadCode
@@ -152,8 +169,31 @@ export async function writeBleFirmware(link: BleOtaLink, images: FirmwareImage[]
   try {
     const { permission, challenge } = link;
     if (permission) {
-      await requestBlePermission(permission, 1, signal, options.log, execute);
-      await control(begin);
+      options.timing("BLE OTA Identity", performance.now() - started);
+      const consent = performance.now();
+      const [prepared] = await Promise.all([
+        prepare(),
+        requestBlePermission(permission, 1, signal, options.log, execute)
+          .then(() => options.timing("BOOT", performance.now() - consent)),
+      ]);
+      plan = prepared;
+      copies = plan?.copies;
+      const beginStarted = performance.now();
+      if (copies && baseHash) {
+        try {
+          await control(Uint8Array.of(10, ...baseHash.subarray(0, 16)));
+          await control(Uint8Array.of(11, ...baseHash.subarray(16)));
+          await control(Uint8Array.of(12, ...begin.subarray(1)));
+        } catch (error) {
+          signal.throwIfAborted();
+          if ((await read()).state !== 0 || (await execute(() => permission.readValue())).getUint8(0) !== permissionState.granted)
+            throw error;
+          copies = undefined;
+          options.log("Bo từ chối Delta. Chuyển sang Full OTA.");
+        }
+      }
+      if (!copies) await control(begin);
+      options.timing("BLE OTA Begin", performance.now() - beginStarted);
       options.log("Bo đã cấp quyền cho phiên nạp Bluetooth.");
     } else if (challenge && !status.secured) {
       const authenticate = async (key: CryptoKey) => {
@@ -191,27 +231,32 @@ export async function writeBleFirmware(link: BleOtaLink, images: FirmwareImage[]
     if (status.state !== 1 || status.written !== 0) throw new Error("OTA session was not started");
     options.timing("BLE OTA Connect", performance.now() - started, `${status.packet} byte/gói`);
     const flashStarted = performance.now();
+    const mode = copies ? "Delta OTA" : "Full OTA";
+    options.log(mode);
     phase = "truyền firmware";
     options.log(`Đang nạp ${Math.ceil(firmware.length / 1024)} KiB qua Bluetooth…`);
     let fast = link.data.properties?.writeWithoutResponse === true;
     let percent = 0;
     let wireBytes = 0;
     let window = fast && !sectorKey ? (compressed ? 8 : 4) : 1;
-    const burst = compressed ? 32 : 16;
+    let burst = compressed ? 32 : 16;
     let failures = 0;
     let offset = 0;
     let sent = 0;
     while (offset < firmware.length) {
-      const end = Math.min(offset + otaSectorSize, firmware.length);
       const sector = offset / otaSectorSize;
+      const copy = copies?.get(sector);
+      const end = Math.min(offset + (copy?.count ?? 1) * otaSectorSize, firmware.length);
       const plaintext = firmware.subarray(offset, end);
       const data = sectorKey ? await encryptOtaSector(sectorKey, sector, plaintext) : plaintext;
-      const packed = compressed ? await compressOtaSector(plaintext).catch(() => undefined) : undefined;
-      const packets = otaSectorFrames(sector, data, status.packet, packed);
-      const boundary = end === firmware.length || (sector + 1) % window === 0;
+      const packed = compressed && !copy ? plan ? plan.packed.get(sector) :
+        await compressOtaSector(plaintext).catch(() => undefined) : undefined;
+      const packets = copy ? { frames: [], end: copyFrame(sector, copy.source, copy.count) } :
+        otaSectorFrames(sector, data, status.packet, packed);
+      const boundary = !!copy || end === firmware.length || (sector + 1) % window === 0;
       try {
         for (const frame of [...packets.frames, packets.end]) {
-          const noResponse = fast && ++sent % burst !== 0 && (compressed || !boundary || frame !== packets.end);
+          const noResponse = !copy && fast && ++sent % burst !== 0 && (compressed || !boundary || frame !== packets.end);
           await execute(() => noResponse ? link.data.writeValueWithoutResponse(frame) : link.data.writeValueWithResponse(frame), 3_000);
           wireBytes += frame.length;
         }
@@ -220,6 +265,12 @@ export async function writeBleFirmware(link: BleOtaLink, images: FirmwareImage[]
         const ack = await read();
         if (ack.state !== 1 || ack.written !== end) throw new Error("ACK Bluetooth OTA không khớp sector.");
         status = ack;
+        // A retry uses acknowledged writes for one sector only. Keeping that
+        // mode for the rest of a large image can exhaust the board deadline.
+        if (failures && link.data.properties?.writeWithoutResponse) {
+          fast = true;
+          burst = 8;
+        }
         failures = 0;
       } catch (error) {
         signal.throwIfAborted();
@@ -240,7 +291,7 @@ export async function writeBleFirmware(link: BleOtaLink, images: FirmwareImage[]
       const next = Math.floor(end * 99 / firmware.length);
       if (next !== percent) options.progress(percent = next);
     }
-    options.timing("Flash BLE", performance.now() - flashStarted, `${Math.ceil(wireBytes / 1024)} KiB truyền`);
+    options.timing("Flash BLE", performance.now() - flashStarted, `${mode} · ${wireBytes} byte truyền`);
     const verifyStarted = performance.now();
     phase = "xác minh firmware";
     await control(Uint8Array.of(2, ...digest.subarray(0, 16)));
@@ -254,6 +305,7 @@ export async function writeBleFirmware(link: BleOtaLink, images: FirmwareImage[]
     activating();
     // The board may disconnect before the ATT response arrives. Verify the booted image over GATT.
     const activationError = await control(Uint8Array.of(5)).catch((error: unknown) => error);
+    void rememberOtaImage(firmware, digest).catch(() => {});
     signal.throwIfAborted();
     return { expectedImage: { hash: appHash.subarray(0, 16), slot: status.slot, signingKey }, activationError, activationStarted };
   } catch (error) {

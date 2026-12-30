@@ -314,6 +314,7 @@ function EditorWorkspace({ initial, returnHref, iotEnabled, mqttEndpoint }: {
           if (mode === "education") log(ichiEducationWarning, "Warning");
           if (mode === "secure") logInfo("Secure Mode · Cấu hình Ichi IoT dùng NVS mã hóa.");
         };
+        const provisioningStarted = Date.now();
         let deviceId: string;
         if (port) {
           const usbProvisioning = new KidoUsbConnection(project.boardId, { status() {}, traffic() {} });
@@ -328,7 +329,7 @@ function EditorWorkspace({ initial, returnHref, iotEnabled, mqttEndpoint }: {
         onlineCheck.current = check;
         logInfo("Đang chờ ESP32 kết nối Ichi IoT…");
         const onSlow = () => logInfo("ESP32 kết nối chậm. Đang tiếp tục kiểm tra Wi-Fi và MQTT trong tối đa 2 phút kể từ khi gửi cấu hình.");
-        void waitForIchiOnline(deviceId, check.signal, onSlow).then(online => {
+        void waitForIchiOnline(deviceId, check.signal, onSlow, provisioningStarted).then(online => {
           if (check.signal.aborted) return;
           if (online === "paused") log("Kết nối MQTT đang bị chặn. Chọn Cho phép kết nối lại trên Dashboard.", "Warning");
           else if (online) log("Ichi IoT · Thiết bị đã trực tuyến.", "Success");

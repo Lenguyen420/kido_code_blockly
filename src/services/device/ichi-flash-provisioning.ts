@@ -21,7 +21,7 @@ export async function prepareIchiFlashProvisioning(projectId: string, wifi: Ichi
   return async (transport: LiveLink, reportMode?: (mode: IchiStorageMode) => void) => {
     const combined = AbortSignal.any([signal, transport.signal]);
     combined.throwIfAborted();
-    const live = { ...transport, signal: combined };
+    const live = { ...transport, signal: combined, get provisionChunk() { return transport.provisionChunk; } };
     const assertBinding = async () => {
       combined.throwIfAborted();
       if (getIchiGuest()?.guestId !== guestId || (await ichiProjectLinks.get(projectId))?.deviceId !== deviceId) {
@@ -50,7 +50,7 @@ export async function prepareIchiFlashProvisioning(projectId: string, wifi: Ichi
   };
 }
 
-export async function waitForIchiOnline(deviceId: string, signal: AbortSignal, onSlow?: () => void) {
+export async function waitForIchiOnline(deviceId: string, signal: AbortSignal, onSlow?: () => void, since = Date.now()) {
   const started = Date.now();
   const guestId = getIchiGuest()?.guestId;
   let slow = false;
@@ -59,7 +59,7 @@ export async function waitForIchiOnline(deviceId: string, signal: AbortSignal, o
       const status = await ichiDevices.status(deviceId);
       if (signal.aborted || getIchiGuest()?.guestId !== guestId) return false;
       if (status.deviceId === deviceId && status.mqttPaused) return "paused";
-      if (status.deviceId === deviceId && status.status === "online" && status.lastSeen && Date.parse(status.lastSeen) >= started) {
+      if (status.deviceId === deviceId && status.status === "online" && status.lastSeen && Date.parse(status.lastSeen) >= since) {
         publishIoTChange();
         return true;
       }

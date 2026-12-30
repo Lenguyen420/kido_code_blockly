@@ -9,6 +9,7 @@
 #include <new>
 #include "miniz.h"
 #include "esp_app_format.h"
+#include "esp_image_format.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
@@ -31,7 +32,9 @@ constexpr uint16_t packet_limit = 244;
 constexpr uint16_t sector_size = 4096;
 constexpr uint8_t end_of_sector = 0xff;
 constexpr uint16_t no_owner = BLE_HS_CONN_HANDLE_NONE;
-enum Command : uint8_t { begin = 1, hash_first, hash_second, verify, activate, cancel };
+enum Command : uint8_t { begin = 1, hash_first, hash_second, verify, activate, cancel,
+                         base_first = 10, base_second, begin_delta };
+constexpr uint8_t copy_run = 0xfe;
 enum State : uint8_t { idle, receiving, verified, scheduled };
 
 // All transfer state is owned by the NimBLE host task.
@@ -42,6 +45,11 @@ const esp_partition_t* destination = nullptr;
 esp_ota_handle_t writer = 0;
 psa_hash_operation_t sha = PSA_HASH_OPERATION_INIT;
 std::array<uint8_t, 32> expected{};
+std::array<uint8_t, 32> running_hash{}, requested_base{};
+uint32_t running_size = 0;
+uint8_t base_parts = 0;
+uint16_t base_owner = no_owner;
+bool delta = false;
 uint16_t owner = no_owner;
 uint8_t target = 0;
 uint8_t bootloader_major = 0;
@@ -131,6 +139,9 @@ void reset() {
     inflate.reset();
     declared_size = written = hash_parts = 0;
     sequence = sector_bytes = 0;
+    base_parts = 0;
+    base_owner = no_owner;
+    delta = false;
     ble_npl_callout_stop(&timeout);
 }
 
@@ -154,6 +165,33 @@ void check_timeout(ble_npl_event*) {
     ble_npl_callout_reset(&timeout, ble_npl_time_ms_to_ticks32(1000));
 }
 
+// The running partition is immutable until reboot. Hash the complete application,
+// including the appended IDF digest, once per boot and exclude erased padding.
+bool identify_base() {
+    if (running_size) return true;
+    const auto* running = esp_ota_get_running_partition();
+    if (!running) return false;
+    const esp_partition_pos_t position{running->address, running->size};
+    esp_image_metadata_t metadata{};
+    if (esp_image_get_metadata(&position, &metadata) != ESP_OK ||
+        !metadata.image_len || metadata.image_len > running->size) return false;
+    psa_hash_operation_t hash = PSA_HASH_OPERATION_INIT;
+    if (psa_crypto_init() != PSA_SUCCESS || psa_hash_setup(&hash, PSA_ALG_SHA_256) != PSA_SUCCESS) return false;
+    for (uint32_t offset = 0; offset < metadata.image_len; offset += sector_size) {
+        const auto size = std::min<uint32_t>(sector_size, metadata.image_len - offset);
+        if (esp_partition_read(running, offset, sector_buffer.data(), size) != ESP_OK ||
+            psa_hash_update(&hash, sector_buffer.data(), size) != PSA_SUCCESS) {
+            psa_hash_abort(&hash);
+            return false;
+        }
+    }
+    size_t length = 0;
+    if (psa_hash_finish(&hash, running_hash.data(), running_hash.size(), &length) != PSA_SUCCESS ||
+        length != running_hash.size()) return false;
+    running_size = metadata.image_len;
+    return true;
+}
+
 int status(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
     const auto* slot = update_slot();
     const uint16_t mtu = ble_att_mtu(handle);
@@ -161,16 +199,19 @@ int status(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
     // New clients read this capability bit before begin. Legacy clients only
     // inspect the state after begin, where the original values are preserved.
     const uint8_t flags = state == idle ? 0xc0 : state;
-    uint8_t response[17]{version, flags, static_cast<uint8_t>(packet), static_cast<uint8_t>(packet >> 8)};
+    uint8_t response[49]{version, flags, static_cast<uint8_t>(packet), static_cast<uint8_t>(packet >> 8)};
     write_u32(response + 4, written);
     write_u32(response + 8, slot ? slot->size : 0);
-    response[12] = kido_ota_permission::secured(handle);
+    response[12] = kido_ota_permission::secured(handle) | (state == idle ? 0x80 : 0);
     response[13] = bootloader_major;
     response[14] = slot_index(destination ? destination : slot);
-    const auto checksum = crc16(response, 15);
-    response[15] = checksum;
-    response[16] = checksum >> 8;
-    return os_mbuf_append(context->om, response, sizeof(response)) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+    const bool extended = state == idle && mtu >= 52 && identify_base();
+    const size_t payload = extended ? 47 : 15;
+    if (extended) std::memcpy(response + 15, running_hash.data(), running_hash.size());
+    const auto checksum = crc16(response, payload);
+    response[payload] = checksum;
+    response[payload + 1] = checksum >> 8;
+    return os_mbuf_append(context->om, response, payload + 2) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
 }
 
 int control(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
@@ -181,14 +222,37 @@ int control(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
     const auto length = frame_length - 2;
     if (crc16(frame.data(), length) != read_u16(frame.data() + length)) return BLE_ATT_ERR_UNLIKELY;
 
-    if (frame[0] == begin) {
+    if (frame[0] == base_first || frame[0] == base_second) {
+        if (state != idle || length != 17 || !kido_ota_permission::allowed(handle, kido_ota_permission::ota))
+            return BLE_ATT_ERR_UNLIKELY;
+        if (frame[0] == base_first) {
+            base_owner = handle;
+            base_parts = 1;
+            std::memcpy(requested_base.data(), frame.data() + 1, 16);
+        } else {
+            if (base_owner != handle || base_parts != 1) return BLE_ATT_ERR_UNLIKELY;
+            std::memcpy(requested_base.data() + 16, frame.data() + 1, 16);
+            base_parts = 3;
+        }
+        return 0;
+    }
+    if (frame[0] == begin || frame[0] == begin_delta) {
         if (length != 6 || frame[5] != target || state == scheduled ||
             state != idle) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
         const auto* slot = update_slot();
         const auto size = read_u32(frame.data() + 1);
         if (!bootloader_major || !slot || size < 288 || size > slot->size) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+        const bool use_delta = frame[0] == begin_delta;
+        if (use_delta && (base_owner != handle || base_parts != 3 || !identify_base() || requested_base != running_hash)) {
+            base_parts = 0;
+            return BLE_ATT_ERR_UNLIKELY;
+        }
         if (!kido_ota_permission::consume(handle)) return BLE_ATT_ERR_UNLIKELY;
-        const auto result = esp_ota_begin(slot, OTA_WITH_SEQUENTIAL_WRITES, &writer);
+        delta = use_delta;
+        base_parts = 0;
+        // Erase delta targets in flash blocks instead of issuing a separate
+        // 4 KiB erase for every locally copied sector.
+        const auto result = esp_ota_begin(slot, use_delta ? size : OTA_WITH_SEQUENTIAL_WRITES, &writer);
         if (result != ESP_OK) return failed("Begin", result);
         owner = handle;
         destination = slot;
@@ -241,7 +305,10 @@ int control(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
             if (state != verified) return BLE_ATT_ERR_UNLIKELY;
             const auto restart = [](void*) {
                 ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-                vTaskDelay(pdMS_TO_TICKS(250));
+                // Let the ATT reply leave the controller before closing the link.
+                vTaskDelay(pdMS_TO_TICKS(40));
+                if (ble_gap_terminate(owner, BLE_ERR_REM_USER_CONN_TERM) == 0)
+                    vTaskDelay(pdMS_TO_TICKS(60));
                 esp_restart();
             };
             TaskHandle_t task;
@@ -263,6 +330,22 @@ int control(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
     }
 }
 
+int append_sector(const uint8_t* bytes, uint32_t limit) {
+    if (written == 0) {
+        esp_image_header_t header{};
+        std::memcpy(&header, bytes, sizeof(header));
+        if (header.magic != ESP_IMAGE_HEADER_MAGIC || header.chip_id != CONFIG_IDF_FIRMWARE_CHIP_ID)
+            return failed("Image header", ESP_ERR_INVALID_VERSION);
+    }
+    const auto result = esp_ota_write(writer, bytes, limit);
+    if (result != ESP_OK) return failed("Flash write", result);
+    if (psa_hash_update(&sha, bytes, limit) != PSA_SUCCESS) return failed("SHA-256 update", ESP_FAIL);
+    written += limit;
+    renew_timeout();
+    sequence = sector_bytes = 0;
+    return 0;
+}
+
 int data(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
     if (state != receiving || handle != owner || !kido_ota_permission::encrypted(handle)) return BLE_ATT_ERR_UNLIKELY;
     if (esp_timer_get_time() >= transfer_deadline) { reset(); return BLE_ATT_ERR_UNLIKELY; }
@@ -274,6 +357,21 @@ int data(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
     }
     const auto limit = std::min<uint32_t>(sector_size, declared_size - written);
     const uint8_t packet = frame[2];
+    if (packet == copy_run) {
+        if (!delta || length != 9 || crc16(frame.data(), 7) != read_u16(frame.data() + 7))
+            return BLE_ATT_ERR_UNLIKELY;
+        uint32_t source = read_u16(frame.data() + 3) * sector_size;
+        const uint32_t count = read_u16(frame.data() + 5) * sector_size;
+        if (!count || source + count > running_size || written + count > declared_size)
+            return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+        const auto* running = esp_ota_get_running_partition();
+        for (uint32_t offset = 0; offset < count; offset += sector_size) {
+            const auto result = esp_partition_read(running, source + offset, sector_buffer.data(), sector_size);
+            if (result != ESP_OK) return failed("Delta read", result);
+            if (const int error = append_sector(sector_buffer.data(), sector_size)) return error;
+        }
+        return 0;
+    }
     if (packet == 0) sequence = sector_bytes = 0;
     if (packet != end_of_sector) {
         if (packet != sequence || sector_bytes + length - 3 > limit) {
@@ -307,20 +405,7 @@ int data(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
         sequence = sector_bytes = 0;
         return BLE_ATT_ERR_UNLIKELY;
     }
-    if (written == 0) {
-        esp_image_header_t header{};
-        std::memcpy(&header, bytes, sizeof(header));
-        if (header.magic != ESP_IMAGE_HEADER_MAGIC || header.chip_id != CONFIG_IDF_FIRMWARE_CHIP_ID) {
-            return failed("Image header", ESP_ERR_INVALID_VERSION);
-        }
-    }
-    const auto result = esp_ota_write(writer, bytes, limit);
-    if (result != ESP_OK) return failed("Flash write", result);
-    if (psa_hash_update(&sha, bytes, limit) != PSA_SUCCESS) return failed("SHA-256 update", ESP_FAIL);
-    written += limit;
-    renew_timeout();
-    sequence = sector_bytes = 0;
-    return 0;
+    return append_sector(bytes, limit);
 }
 
 std::array<uint8_t, 19> running_identity() {
@@ -339,7 +424,7 @@ std::array<uint8_t, 19> running_identity() {
 }
 
 int identity(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
-    if (!kido_ota_permission::secured(handle)) return BLE_ATT_ERR_UNLIKELY;
+    if (!kido_ota_permission::secured(handle)) return BLE_ATT_ERR_INSUFFICIENT_ENC;
     const auto response = running_identity();
     return os_mbuf_append(context->om, response.data(), response.size()) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
 }
@@ -353,18 +438,19 @@ int provision(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
         return os_mbuf_append(context->om, provision_reply.data(), provision_reply.size()) == 0
             ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
     }
-    std::array<uint8_t, 9> frame{};
-    if (OS_MBUF_PKTLEN(context->om) != frame.size() ||
-        os_mbuf_copydata(context->om, 0, frame.size(), frame.data()) != 0) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    std::array<uint8_t, packet_limit> frame{};
+    const auto length = OS_MBUF_PKTLEN(context->om);
+    if (length < 9 || length > frame.size() ||
+        os_mbuf_copydata(context->om, 0, length, frame.data()) != 0) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     const auto op = frame[0];
     const auto purpose = op == erase ? kido_ota_permission::erase : kido_ota_permission::provision;
-    if (!matches(op) || !kido_ota_permission::allowed(handle, purpose)) {
+    if (!matches(op) || (length != 9 && op != chunk) || !kido_ota_permission::allowed(handle, purpose)) {
         clear_memory(frame.data(), frame.size());
         disconnected(handle);
         return BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
     }
     const auto mode = storage_mode();
-    const auto result = command(mode, handle, frame.data());
+    const auto result = command(mode, handle, frame.data(), length);
     clear_memory(frame.data(), frame.size());
     provision_reply = {result, mode, 0};
     reply_owner = handle;
@@ -383,7 +469,7 @@ int permission(uint16_t handle, uint16_t attribute, ble_gatt_access_ctxt* contex
         return provision(handle, attribute, context, arg);
     if (context->op == BLE_GATT_ACCESS_OP_WRITE_CHR) {
         if (state != idle) return BLE_ATT_ERR_UNLIKELY;
-        if (OS_MBUF_PKTLEN(context->om) == 9) return provision(handle, attribute, context, arg);
+        if (OS_MBUF_PKTLEN(context->om) >= 9) return provision(handle, attribute, context, arg);
         reply_owner = no_owner;
         kido_ichi_provisioning::disconnected(handle);
     }

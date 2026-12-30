@@ -73,7 +73,7 @@ export function encodeIchiConfiguration({ ssid, password, deviceId, token, endpo
 
 async function send(link: LiveLink, opcode: number, offset = 0, bytes?: Uint8Array) {
   link.signal.throwIfAborted();
-  const frame = new Uint8Array(live.requestSize);
+  const frame = new Uint8Array(Math.max(live.requestSize, 3 + (bytes?.length ?? 0)));
   frame.set([opcode, offset & 255, offset >> 8]);
   if (bytes) frame.set(bytes, 3);
   try {
@@ -90,8 +90,9 @@ export async function provisionIchiDevice(link: LiveLink, config: Configuration,
   const bytes = encodeIchiConfiguration(config, reuseToken);
   try {
     await send(link, command.begin, bytes.length);
-    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-      await send(link, command.chunk, offset, bytes.subarray(offset, offset + chunkSize));
+    const size = link.provisionChunk ?? chunkSize;
+    for (let offset = 0; offset < bytes.length; offset += size) {
+      await send(link, command.chunk, offset, bytes.subarray(offset, offset + size));
     }
     await send(link, command.commit);
   } finally {

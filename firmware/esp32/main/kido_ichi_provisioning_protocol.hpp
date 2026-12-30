@@ -84,9 +84,9 @@ struct Transfer {
         return ok;
     }
 
-    Result append(uint32_t source, size_t offset, const uint8_t* data, int64_t now) {
+    Result append(uint32_t source, size_t offset, const uint8_t* data, int64_t now, size_t available = chunk_size) {
         if (!total || owner != source || offset != received || offset >= total) return invalid;
-        const auto length = std::min(chunk_size, total - received);
+        const auto length = std::min(available, total - received);
         std::memcpy(bytes.data() + offset, data, length);
         received += length;
         expires = now + timeout_us;

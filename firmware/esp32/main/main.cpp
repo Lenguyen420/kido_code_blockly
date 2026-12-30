@@ -281,7 +281,7 @@ int gap_event(ble_gap_event* event, void*) {
             connection = no_connection;
             incoming = {};
             notifications = false;
-            advertise();
+            if (kido_ble_ota::state != kido_ble_ota::scheduled) advertise();
             break;
         case BLE_GAP_EVENT_ADV_COMPLETE:
             if (connection == no_connection) advertise();
@@ -333,6 +333,9 @@ bool advertise() {
     ble_gap_adv_params parameters{};
     parameters.conn_mode = BLE_GAP_CONN_MODE_UND;
     parameters.disc_mode = BLE_GAP_DISC_MODE_GEN;
+    // Short advertising intervals help Windows rediscover the board after OTA.
+    parameters.itvl_min = 32;
+    parameters.itvl_max = 48;
     if (ble_gap_adv_set_fields(&fields) != 0 || ble_gap_adv_rsp_set_fields(&response) != 0 ||
         ble_gap_adv_start(address_type, nullptr, BLE_HS_FOREVER, &parameters, gap_event, nullptr) != 0) {
         ESP_LOGE(tag, "Could not advertise Kido BLE service");

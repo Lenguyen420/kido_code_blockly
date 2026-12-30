@@ -8,12 +8,13 @@ import { firmwareCompilerClient, withCompilerLock } from "@/services/compiler/br
 import { EspIdfBootloaderError, FirmwareDevice } from "@/services/device/firmware-device.service";
 import type { BuildRequest, Esp32Compiler, FirmwareImage } from "@/types/compiler.types";
 import type { BleOtaOptions } from "@/core/connection/ble-ota";
+import { rememberOtaImage } from "@/core/connection/ble-ota-delta";
 import type { FlashProgress, LogActivity } from "@/types/activity";
 
 type Operation = "connect" | "flash" | "configure";
 const compilerPreference = "kido.esp32-compiler";
 const secondsFormat = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
-type BluetoothUpload = (firmware: FirmwareImage[], options: BleOtaOptions) => Promise<void>;
+type BluetoothUpload = (firmware: FirmwareImage[], options: BleOtaOptions) => Promise<void | "unchanged">;
 type PrepareProvisioning = (signal: AbortSignal) => Promise<(port: SerialPort | undefined) => Promise<void>>;
 
 function initialCompiler(): Esp32Compiler {
@@ -148,8 +149,10 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
     if (!provision) return;
     setBusy("configure");
     setProgress(undefined);
+    const started = performance.now();
     try {
       await provision(selected);
+      logInfo(`Ichi provisioning · ${secondsFormat.format((performance.now() - started) / 1000)} giây`);
     } catch (error) {
       setPendingConfig(selected ? "usb" : "bluetooth");
       log("Firmware đã nạp. Chọn Thử lại cấu hình IoT để gửi lại Wi-Fi và Device Token mà không nạp lại firmware.", "Warning");
@@ -231,7 +234,7 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
         signal.throwIfAborted();
         assertCurrentProgram();
         if (uploadBluetooth) {
-          await uploadBluetooth(firmware, {
+          const result = await uploadBluetooth(firmware, {
             signal, timing, log: logInfo,
             progress: (percent) => setProgress({ percent, time: new Date() }),
             async openPairingLog(pairingSignal) {
@@ -247,7 +250,8 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
               return authorization?.key;
             },
           });
-          log("100% · ESP32 đã khởi động lại và xác nhận đang chạy firmware mới qua Bluetooth.", "Success");
+          log(result === "unchanged" ? "100% · Firmware trên bo đã khớp." :
+            "100% · ESP32 đã khởi động lại và xác nhận đang chạy firmware mới qua Bluetooth.", "Success");
           await afterFlash(provision);
           return;
         }
@@ -277,6 +281,8 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
           timing,
         });
         log(written ? "100% · Đã nạp và xác minh firmware." : "Firmware trên bo đã khớp với chương trình hiện tại.", "Success");
+        const app = firmware.find((image) => image.otaApplication);
+        if (app) await rememberOtaImage(Uint8Array.from(atob(app.data), (byte) => byte.charCodeAt(0))).catch(() => {});
         await afterFlash(provision, selected);
       });
     } catch (error) {
