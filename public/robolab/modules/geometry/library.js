@@ -1,3 +1,4 @@
+import {scopedKeyV61C} from '../auth/session-v61c.js';
 import {isGeometry,geometryParams} from './primitives.js';
 import {validateMesh} from './boolean.js';
 export const LIBRARY_LIMIT=100;
@@ -8,7 +9,7 @@ export function validateLibraryModel(a){
 }
 let dbPromise;
 function db(){return dbPromise??=new Promise((resolve,reject)=>{
- const req=indexedDB.open('robolab-custom-library-v1',1);
+ const req=indexedDB.open(scopedKeyV61C('robolab-custom-library-v1'),1);
  req.onupgradeneeded=()=>req.result.createObjectStore('models',{keyPath:'id'});
  req.onsuccess=()=>{const d=req.result;d.onversionchange=()=>{d.close();dbPromise=null};resolve(d)};
  req.onerror=()=>{dbPromise=null;reject(req.error)};

@@ -1,0 +1,9 @@
+/* Teacher-only master controls; no change to existing lesson workflow. */
+body:not([data-ui-mode="create"]) #masterPanelV59A{display:none!important}
+#masterPanelV59A[hidden]{display:none!important}
+.master-v59a{margin-top:12px;padding:12px;border:1px solid #819bb34d;border-radius:10px;display:grid;gap:8px}
+.master-v59a h4,.master-v59a p{margin:0}
+.master-v59a p{font-size:12px;line-height:1.5}
+.master-v59a-status{font-weight:600;overflow-wrap:anywhere}
+.master-v59a-actions{display:flex;flex-wrap:wrap;gap:6px}
+.master-v59a-actions button{font-size:12px;white-space:normal;min-height:32px;padding:6px 9px}

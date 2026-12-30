@@ -1,0 +1,10 @@
+/* Học tập và Sáng tạo remain available. Only authoring surfaces are hidden. */
+html[data-robolab-role="student"] #lessonDialog .lesson-author-tools,
+html[data-robolab-role="student"] #lessonModels,
+html[data-robolab-role="student"] #masterPanelV59A,
+html[data-robolab-role="student"] #assemblyEntryV59B,
+html[data-robolab-role="student"] #assemblyLibraryEntryV59B3,
+html[data-robolab-role="student"] #lessonAuthor,
+html[data-robolab-role="student"] #assemblyWizardV59B,
+html[data-robolab-role="student"] #assemblyLibraryDialogV59B3,
+html[data-robolab-role="student"] .glossary-form-v59e{display:none!important}

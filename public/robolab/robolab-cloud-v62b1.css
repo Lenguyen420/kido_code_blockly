@@ -1,0 +1,9 @@
+/* CLOUD_PUBLISH_V62B1 */
+#assemblyLibraryDialogV59B3[open]{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;overflow:hidden;height:min(680px,calc(100dvh - 32px));width:min(1000px,calc(100vw - 32px));gap:12px}
+#assemblyLibraryDialogV59B3 .assembly-library-body{min-height:0;min-width:0;overflow-y:scroll;overflow-x:hidden;scrollbar-gutter:stable;overscroll-behavior:contain;padding-right:8px;scrollbar-width:thin;scrollbar-color:#91a9bc transparent}
+#assemblyLibraryDialogV59B3 .assembly-part>h3{display:block;margin:12px 0 8px;font-size:14px;color:var(--txt,#102342)}
+#assemblyLibraryDialogV59B3 .assembly-library-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(4,auto);gap:6px 8px;align-items:center;padding:12px 8px}
+#assemblyLibraryDialogV59B3 .assembly-library-row[hidden]{display:none!important}
+#assemblyLibraryDialogV59B3 .cloud-publish-v62b1{background:#08699e;color:white;border-color:#08699e;font-weight:600}
+#assemblyLibraryDialogV59B3 .cloud-publish-v62b1:disabled{opacity:.55;cursor:default}
+@media(max-width:760px){#assemblyLibraryDialogV59B3 .assembly-library-row{grid-template-columns:repeat(2,minmax(0,1fr))}#assemblyLibraryDialogV59B3 .assembly-library-row strong,#assemblyLibraryDialogV59B3 .assembly-library-row p{grid-column:1/-1;grid-row:auto}#assemblyLibraryDialogV59B3 .assembly-library-row button{grid-row:auto;grid-column:auto;white-space:normal}}

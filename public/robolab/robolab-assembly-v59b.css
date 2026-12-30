@@ -1,0 +1,41 @@
+/* V5.9B.1: scoped Ichi Coder layout */
+#lessonDialog #assemblyEntryV59B{flex:0 0 auto;align-self:center;width:auto;height:auto;min-height:36px;max-width:100%;margin:0;padding:8px 14px;white-space:normal;line-height:1.35;border:1px solid var(--line,#d4e4f0);border-radius:7px;background:var(--panel2,#e8f2fa);color:var(--txt,#102342);font-weight:600;cursor:pointer}
+#lessonDialog #assemblyEntryV59B:hover{background:var(--ichi-hover,#dbeefd)}
+#assemblyEntryV59B[hidden]{display:none!important}
+#assemblyWizardV59B{box-sizing:border-box;width:min(1060px,calc(100vw - 32px));height:min(760px,calc(100dvh - 40px));max-width:none;max-height:none;margin:auto;padding:24px 28px;border:1px solid var(--line,#d4e4f0);border-radius:14px;background:var(--panel,#fff);color:var(--txt,#102342);overflow:hidden;font:inherit}
+#assemblyWizardV59B[open]{display:grid;grid-template-columns:224px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;grid-template-areas:'head head' 'nav body' 'status status' 'foot foot';gap:16px 22px}
+#assemblyWizardV59B::backdrop{background:#14273e88}
+#assemblyWizardV59B .assembly-head{grid-area:head;display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px;border-bottom:1px solid var(--line,#d4e4f0)}
+#assemblyWizardV59B .assembly-head h2{margin:0;font-size:24px;line-height:1.3;color:var(--txt,#102342)}
+#assemblyWizardV59B .assembly-nav{grid-area:nav;display:flex;flex-direction:column;align-items:stretch;gap:8px;min-height:0;overflow:auto;padding:9px;border:1px solid var(--line,#d4e4f0);border-radius:10px;background:var(--bg,#f3f8fc)}
+#assemblyWizardV59B button{box-sizing:border-box;width:auto;height:auto;min-height:36px;padding:8px 12px;border:1px solid var(--line,#d4e4f0);border-radius:7px;background:var(--panel,#fff);color:var(--txt,#102342);font:inherit;font-size:14px;line-height:1.4;cursor:pointer;white-space:normal}
+#assemblyWizardV59B button:hover:not(:disabled){background:var(--ichi-hover,#dbeefd)}
+#assemblyWizardV59B button:focus-visible{outline:2px solid var(--lime,#0566a2);outline-offset:2px}
+#assemblyWizardV59B .assembly-nav button{width:100%;text-align:left;min-height:48px;font-weight:600}
+#assemblyWizardV59B .assembly-nav button:disabled,#assemblyWizardV59B .assembly-primary{background:var(--lime,#0566a2);color:var(--ichi-primary-text,#fff);border-color:var(--lime,#0566a2);opacity:1}
+#assemblyWizardV59B .assembly-primary:hover:not(:disabled){background:var(--lime,#0566a2);filter:brightness(.95)}
+#assemblyWizardV59B .assembly-body{grid-area:body;min-width:0;min-height:0;overflow:auto;padding:4px 12px 12px 2px;scrollbar-gutter:stable}
+#assemblyWizardV59B .assembly-body>p{margin:0 0 14px;color:var(--muted,#435c77);line-height:1.6}
+#assemblyWizardV59B .assembly-body>button{margin:0 8px 10px 0}
+#assemblyWizardV59B .assembly-field{display:grid;gap:6px;margin:12px 0;min-width:0;font-size:14px;font-weight:600;color:var(--txt,#102342)}
+#assemblyWizardV59B .assembly-field input,#assemblyWizardV59B .assembly-field textarea{box-sizing:border-box;width:100%;min-width:0;min-height:40px;padding:10px 12px;border:1px solid var(--line,#d4e4f0);border-radius:7px;background:var(--panel,#fff);color:var(--txt,#102342);font:inherit;font-weight:400}
+#assemblyWizardV59B .assembly-field textarea{min-height:90px;resize:vertical}
+#assemblyWizardV59B .assembly-part{padding:14px;margin:0 0 12px;border:1px solid var(--line,#d4e4f0);border-radius:10px;background:var(--bg,#f3f8fc);overflow-wrap:anywhere}
+#assemblyWizardV59B .assembly-part>h3{margin:0 0 10px;font-size:16px}
+#assemblyWizardV59B .assembly-part>summary{cursor:pointer;font-weight:600;padding:5px 0}
+#assemblyWizardV59B .assembly-part>button{margin:8px 6px 0 0}
+#assemblyWizardV59B .assembly-choice{display:flex;gap:8px;align-items:flex-start;padding:8px;border-radius:6px;line-height:1.45;font-size:13px;cursor:pointer}
+#assemblyWizardV59B .assembly-choice:hover{background:var(--panel2,#e8f2fa)}
+#assemblyWizardV59B .assembly-choice input{width:auto;flex:0 0 auto;margin-top:3px;accent-color:var(--lime,#0566a2)}
+#assemblyWizardV59B .assembly-status{grid-area:status;min-height:1.25em;margin:0;color:var(--ichi-warn,#8a3d10);font-size:13px;overflow-wrap:anywhere}
+#assemblyWizardV59B .assembly-foot{grid-area:foot;display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding-top:14px;border-top:1px solid var(--line,#d4e4f0)}
+#assemblyWizardV59B .assembly-foot button:nth-of-type(3){margin-left:auto}
+@media(max-width:700px){#assemblyWizardV59B{width:calc(100vw - 16px);height:calc(100dvh - 16px);padding:14px}#assemblyWizardV59B[open]{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto auto;grid-template-areas:'head' 'nav' 'body' 'status' 'foot';gap:10px}#assemblyWizardV59B .assembly-head h2{font-size:19px}#assemblyWizardV59B .assembly-nav{flex-direction:row;overflow-x:auto;padding:6px}#assemblyWizardV59B .assembly-nav button{flex:0 0 140px;width:140px;font-size:12px;min-height:42px}#assemblyWizardV59B .assembly-foot button{font-size:12px;padding:7px 9px}#assemblyWizardV59B .assembly-foot button:nth-of-type(3){margin-left:0}}
+
+/* V5.9B.3: separate library */
+#lessonDialog #assemblyLibraryEntryV59B3{flex:0 0 auto;width:auto;height:auto;min-height:36px;padding:8px 14px;border-radius:7px;white-space:normal} #assemblyLibraryEntryV59B3[hidden]{display:none!important}
+#assemblyLibraryDialogV59B3{box-sizing:border-box;width:min(840px,calc(100vw - 32px));height:min(600px,calc(100dvh - 32px));max-width:none;max-height:none;padding:24px;border:1px solid var(--line,#d4e4f0);border-radius:14px;background:var(--panel,#fff);color:var(--txt,#102342);margin:auto;overflow:hidden}
+#assemblyLibraryDialogV59B3[open]{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:14px} #assemblyLibraryDialogV59B3::backdrop{background:#14273e88}
+#assemblyLibraryDialogV59B3 .assembly-library-head,#assemblyLibraryDialogV59B3 .assembly-library-toolbar{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap} #assemblyLibraryDialogV59B3 h2{font-size:22px;margin:0} #assemblyLibraryDialogV59B3 .assembly-library-toolbar input{flex:1;min-width:160px;padding:10px;border:1px solid var(--line,#d4e4f0);border-radius:7px;background:var(--panel,#fff);color:var(--txt,#102342)}
+#assemblyLibraryDialogV59B3 .assembly-library-body{overflow:auto;min-height:0;min-width:0} #assemblyLibraryDialogV59B3 .assembly-part>h3{display:none} #assemblyLibraryDialogV59B3 .assembly-library-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,auto);align-items:center;gap:6px 8px;padding:14px 10px;border-bottom:1px solid var(--line,#d4e4f0)} #assemblyLibraryDialogV59B3 .assembly-library-row[hidden]{display:none!important} #assemblyLibraryDialogV59B3 .assembly-library-row strong{grid-column:1;overflow-wrap:anywhere} #assemblyLibraryDialogV59B3 .assembly-library-row p{grid-column:1;grid-row:2;margin:0;color:var(--muted,#526477);font-size:13px} #assemblyLibraryDialogV59B3 .assembly-library-row button{grid-row:1 / span 2} #assemblyLibraryDialogV59B3 .assembly-library-row button:nth-of-type(1){grid-column:2} #assemblyLibraryDialogV59B3 .assembly-library-row button:nth-of-type(2){grid-column:3} #assemblyLibraryDialogV59B3 .assembly-library-row button:nth-of-type(3){grid-column:4} #assemblyLibraryDialogV59B3 button{width:auto;height:auto;min-height:36px;padding:7px 12px;border:1px solid var(--line,#d4e4f0);border-radius:7px;background:var(--panel,#fff);color:var(--txt,#102342);cursor:pointer} #assemblyLibraryDialogV59B3 .assembly-library-toolbar button{background:var(--lime,#0566a2);color:var(--ichi-primary-text,#fff)} #assemblyLibraryDialogV59B3 .assembly-library-status{margin:0;color:var(--muted,#526477);font-size:13px}
+@media(max-width:650px){#assemblyLibraryDialogV59B3{padding:14px} #assemblyLibraryDialogV59B3 .assembly-library-row{grid-template-columns:repeat(3,minmax(0,1fr))} #assemblyLibraryDialogV59B3 .assembly-library-row strong,#assemblyLibraryDialogV59B3 .assembly-library-row p{grid-column:1/-1} #assemblyLibraryDialogV59B3 .assembly-library-row button:nth-of-type(n){grid-row:3;grid-column:auto;font-size:12px;padding:6px}}
