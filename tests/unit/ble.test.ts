@@ -63,7 +63,8 @@ it("compresses each sector independently and preserves the plaintext CRC", async
   expect(await compressOtaSector(crypto.getRandomValues(new Uint8Array(4096)))).toBeUndefined();
 });
 
-it("resumes a lost batch at the last acknowledged sector without duplicating flash writes", async () => {
+it.each([false, true])("resumes a lost batch and negotiates provisioning on activation (supported=%s)", async supported => {
+  let activation: Uint8Array | undefined;
   const image = Buffer.alloc(5 * otaSectorSize, 12);
   image[0] = 0xe9;
   image.writeUInt16LE(0, 12);
@@ -77,7 +78,7 @@ it("resumes a lost batch at the last acknowledged sector without duplicating fla
     bytes.set([2, state, 244]);
     new DataView(bytes.buffer).setUint32(4, committed.length * otaSectorSize, true);
     new DataView(bytes.buffer).setUint32(8, 0x1c0000, true);
-    bytes.set([1, 5, 1], 12);
+    bytes.set([supported ? 0x41 : 1, 5, 1], 12);
     return new DataView(otaCommand(bytes).buffer);
   });
   const write = async (frame: BufferSource) => {
@@ -89,19 +90,22 @@ it("resumes a lost batch at the last acknowledged sector without duplicating fla
     committed.push(sector);
   };
   const noop = async () => {};
-  await writeBleFirmware({
+  const result = await writeBleFirmware({
     control: { writeValueWithResponse: async (frame) => {
       const opcode = (frame as Uint8Array)[0];
       if (opcode === 1) state = 1;
       if (opcode === 4) state = 2;
+      if (opcode === 5) activation = (frame as Uint8Array).slice();
     } },
     data: { properties: { writeWithoutResponse: true }, writeValueWithResponse: write, writeValueWithoutResponse: write },
     status: { readValue: status, writeValueWithResponse: noop },
     permission: { readValue: async () => new DataView(Uint8Array.of(3).buffer), writeValueWithResponse: noop },
     identity: { readValue: status },
   }, [{ address: 0x10000, data: image.toString("base64"), md5: "0".repeat(32), otaApplication: true }], 1, {
-    signal: new AbortController().signal, progress: vi.fn(), timing: vi.fn(), log: vi.fn(),
+    provisionAfterBoot: true, signal: new AbortController().signal, progress: vi.fn(), timing: vi.fn(), log: vi.fn(),
   }, operation => operation, vi.fn(), "esp32");
+  expect(result?.ticket?.length).toBe(supported ? 16 : undefined);
+  expect(activation).toEqual(otaCommand(Uint8Array.of(5, ...(result?.ticket ?? []))));
   expect(committed).toEqual([0, 1, 2, 3, 4]);
 });
 
@@ -202,4 +206,33 @@ it.each([20, 244])("keeps an encrypted OTA sector within packet and sequence lim
   expect(Buffer.concat(frames.map((frame) => frame.subarray(3)))).toEqual(Buffer.from(sector));
   expect([...end.subarray(0, 3)]).toEqual([0x12, 0, 0xff]);
   expect(end.subarray(3)).toEqual(otaCommand(sector).subarray(sector.length));
+});
+
+it.each(["accepted", "expired", "legacy", "erase", "manual"])("uses one-time OTA permission only for immediate configuration (%s)", async mode => {
+  const status = new Uint8Array(15);
+  status.set([2, 0xc0, 244]);
+  status[12] = mode === "legacy" ? 1 : 0x41;
+  const writes: number[] = [];
+  const ticket = new Uint8Array(16).fill(42);
+  const permission = {
+    writeValueWithResponse: async (frame: Uint8Array) => {
+      writes.push(frame[0]);
+      if (frame[0] === 5) {
+        expect(frame).toEqual(Uint8Array.of(5, ...new Uint8Array(16).fill(42)));
+        if (mode === "expired") throw new Error("Expired");
+      }
+    },
+    readValue: async () => new DataView(Uint8Array.from(writes.at(-1)! < 9 ? [3] : [0, 1, 0]).buffer),
+  };
+  const transport = Object.create(WebBluetoothTransport.prototype) as WebBluetoothTransport;
+  Object.assign(transport, { session: {
+    ready: true, abort: new AbortController(), provisionTicket: ticket,
+    ota: { permission, status: { readValue: async () => new DataView(otaCommand(status).buffer) } },
+  } });
+  const send = (op: number) => transport.provisioningConnection(vi.fn(), mode !== "manual")
+    .exchange(Uint8Array.of(op, 0, 0, 0, 0, 0, 0, 0, 0), true);
+  await send(mode === "erase" ? 0x73 : 0x74);
+  await send(0x74);
+  const expected = mode === "accepted" ? [5] : mode === "expired" ? [5, 3] : [3];
+  expect(writes).toEqual(mode === "erase" ? [4, 0x73, 3, 0x74] : [...expected, 0x74, 3, 0x74]);
 });
