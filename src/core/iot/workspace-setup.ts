@@ -2,7 +2,7 @@ import { ichiDataTypes, ichiIoTBlocks, type IchiBlockStream } from "@/core/block
 import { activeWorkspaceBlocks, branch, field } from "@/core/blockly/translate";
 import type { Dashboard, JsonObject, Widget } from "@/types/studio";
 import { ichiSampleId } from "./sample-projects";
-import { isVirtualPin } from "./virtual-pins";
+import { isVirtualPin, sensorUnit } from "./virtual-pins";
 
 export type WorkspaceChannel = IchiBlockStream & { widget: Widget["type"]; unit?: string };
 
@@ -35,7 +35,7 @@ function defaultName({ direction, dataType }: IchiBlockStream) {
   return dataType === "boolean" ? "Công tắc" : dataType === "string" ? "Văn bản điều khiển" : "Giá trị điều khiển";
 }
 
-export function workspaceSetup(workspace: JsonObject, streams: readonly IchiBlockStream[] = [], dashboard?: Dashboard, deviceId?: string) {
+export function workspaceSetup(workspace: JsonObject, streams: readonly (IchiBlockStream & { unit?: string | null })[] = [], dashboard?: Dashboard, deviceId?: string) {
   const sample = ichiSampleId(workspace);
   const errors = new Set<string>();
   const pins = new Map<string, IchiBlockStream>();
@@ -72,26 +72,40 @@ export function workspaceSetup(workspace: JsonObject, streams: readonly IchiBloc
     if (current && current.dataType !== dataType) errors.add(`${pin} đang là ${current.dataType}, chương trình dùng ${dataType}.`);
     const widen = !!current && current.direction !== "bidirectional" && current.direction !== direction;
     const channel: WorkspaceChannel = { ...stream, name: defaultName(stream), ...hints.get(pin), widget: widgetFor(stream) };
-    if (current) {
-      delete channel.unit;
+    const rename = !!current && (!current.name.trim() || /^v\d+$/i.test(current.name.trim()));
+    if (current && !rename) {
       channel.name = current.name;
-      if (widen || current.direction === "bidirectional") channel.direction = "bidirectional";
     }
     else if (sample === "ichi-led-gpio25" && pin === "V0" && dataType === "boolean") channel.name = "Đèn LED GPIO25";
     else if (sample === "ichi-dht20" && dataType === "float" && direction === "input" && (pin === "V0" || pin === "V1")) {
       channel.name = pin === "V0" ? "Nhiệt độ" : "Độ ẩm";
       channel.unit = pin === "V0" ? "°C" : "%";
     }
+    if (dataType === "float" || dataType === "integer") {
+      channel.unit = current?.unit?.trim() || channel.unit || sensorUnit(channel.name);
+    } else delete channel.unit;
+    const addUnit = !!current && !current.unit?.trim() && !!channel.unit;
+    if (widen || current?.direction === "bidirectional") channel.direction = "bidirectional";
     const widgets = dashboard?.widgets.filter(w => w.deviceId === deviceId && w.channelId === pin) ?? [];
     const addWidget = !widgets.some(w => {
       const control = ["switch", "slider", "button", "text-input"].includes(w.type);
       return direction === "input" ? !control : control;
     });
-    return { channel, create: !current, widen, addWidget };
+    const retitle = widgets.some(w => w.config.title === pin);
+    return { channel, create: !current, rename, addUnit, retitle, widen, addWidget };
   });
-  const changes = channels.filter(row => row.create || row.widen || row.addWidget);
+  const changes = channels.filter(row => row.create || row.rename || row.addUnit || row.retitle || row.widen || row.addWidget);
   if ((dashboard?.widgets.length ?? 0) + changes.filter(row => row.addWidget).length > 60) errors.add("Dashboard vượt giới hạn 60 tiện ích.");
   return { channels, changes, errors: [...errors] };
+}
+
+export function updateWorkspaceWidgets(dashboard: Dashboard, deviceId: string, changes: ReturnType<typeof workspaceSetup>["changes"]) {
+  const widgets = dashboard.widgets.map(widget => {
+    if (widget.deviceId !== deviceId || widget.config.title !== widget.channelId) return widget;
+    const match = changes.find(row => row.channel.virtualPin === widget.channelId);
+    return match ? { ...widget, config: { ...widget.config, title: match.channel.name } } : widget;
+  });
+  return appendWorkspaceWidgets({ ...dashboard, widgets }, deviceId, changes.filter(row => row.addWidget).map(row => row.channel));
 }
 
 export function appendWorkspaceWidgets(dashboard: Dashboard, deviceId: string, channels: WorkspaceChannel[]): Dashboard {

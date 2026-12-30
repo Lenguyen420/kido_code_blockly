@@ -8,6 +8,7 @@ import { IchiCommandTimeout, sendIchiCommand } from "@/services/ichi-repository"
 import { useRealIoT } from "./guest-iot";
 import { TelemetryChart } from "./telemetry-chart";
 import { ToggleControl } from "./device-control";
+import { sensorUnit } from "@/core/iot/virtual-pins";
 import { telemetryChartPoints } from "@/core/iot/telemetry-history";
 import { sendDemoCommand } from "@/services/local-iot-transport";
 import type { Channel, ChannelValue, Device, Telemetry, Widget } from "@/types/studio";
@@ -51,7 +52,8 @@ export function WidgetContent({ widget, device, samples, stale }: { widget: Widg
   const hasValue = !real || channel.reported;
   const reading = widget.type === "line-chart" && channel.type === "number"
     ? (hasValue ? channel.value : telemetryChartPoints(samples).at(-1)?.value) : undefined;
-  const renderedValue = !hasValue ? "Chưa có dữ liệu" : display(channel.value) + (channel.type === "number" && channel.unit ? " " + channel.unit : "");
+  const unit = channel.type === "number" ? channel.unit?.trim() || sensorUnit(channel.name) : undefined;
+  const renderedValue = !hasValue ? "Chưa có dữ liệu" : display(channel.value) + (unit ? " " + unit : "");
   return <div className="space-y-2 p-3 pt-2">
     {(!online || stale) && <p className="text-xs text-amber-800 dark:text-amber-300">{online ? "Dữ liệu cũ" : "Ngoại tuyến · Giá trị cuối"}</p>}
     {widget.type === "switch" && channel.type === "boolean" && <ToggleControl channel={channel} title={name}
@@ -70,11 +72,11 @@ export function WidgetContent({ widget, device, samples, stale }: { widget: Widg
       {samples.length ? samples.slice(-12).reverse().map((sample) => <p className="break-words" key={sample.id}>{new Date(sample.timestamp).toLocaleTimeString("vi-VN")} · {display(sample.value)}</p>) : "Chưa có dữ liệu."}
     </div>}
     {widget.type === "line-chart" && channel.type === "number" && <>
-      <TelemetryChart samples={samples} title={name} name={channel.name} unit={channel.unit} height="h-20" />
+      <TelemetryChart samples={samples} title={name} name={channel.name} unit={unit} height="h-20" />
       <output className="iot-reading" aria-label={name}>
         {reading !== undefined ? <>
           {new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(reading)}
-          <span>{channel.unit}</span>
+          <span>{unit}</span>
         </> : "—"}
       </output>
     </>}

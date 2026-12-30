@@ -11,7 +11,8 @@ import { iotDashboardHref, iotDashboardsPath, iotDevicesPath } from "@/core/iot/
 import { ichiSampleId, type IchiSampleId } from "@/core/iot/sample-projects";
 import { useLocalQuery } from "@/hooks/use-local-query";
 import { changeIchiDashboard, ichiBoards, ichiDashboards, ichiDatastreams, ichiDevices, ichiProjectLinks, type IchiProjectLink } from "@/services/ichi-repository";
-import { appendWorkspaceWidgets, workspaceSetup } from "@/core/iot/workspace-setup";
+import { updateWorkspaceWidgets, workspaceSetup } from "@/core/iot/workspace-setup";
+import { sensorUnit } from "@/core/iot/virtual-pins";
 import { widgetLabels } from "@/core/iot/dashboard";
 import { publishIoTChange } from "@/stores/iot-state";
 import { projectRepository } from "@/services/project-repository";
@@ -52,6 +53,7 @@ function GuestProjectLink({ projectId, edit }: { projectId: string; edit: boolea
   const load = useCallback(() => loadProposal(projectId), [projectId]);
   const query = useLocalQuery(load);
   const link = query.value?.link;
+  const [names, setNames] = useState<Record<string, string>>({});
   const [manual, setManual] = useState(false);
   const [selectedBoard, setSelectedBoard] = useState<IchiBoardType>();
   const [busy, setBusy] = useState(false);
@@ -70,8 +72,16 @@ function GuestProjectLink({ projectId, edit }: { projectId: string; edit: boolea
   const compatibleBoards = (Object.keys(ichiBoards) as IchiBoardType[]).filter(id => ichiBoards[id].boardId === query.value?.boardId);
   const selected = selectedBoard && compatibleBoards.includes(selectedBoard) ? selectedBoard : boardType;
   const unsupported = !deviceId && !compatibleBoards.length;
+  const channels = plan.channels.map(row => {
+    const { channel, create, rename } = row;
+    const name = (create || rename) ? names[channel.virtualPin]?.trim() ?? channel.name : channel.name;
+    const numeric = channel.dataType === "float" || channel.dataType === "integer";
+    const unit = channel.unit || (numeric ? sensorUnit(name) : undefined);
+    return { ...row, addUnit: row.addUnit || (!create && !channel.unit && !!unit), channel: { ...channel, name, unit } };
+  });
+  const invalidName = channels.some(({ channel }) => !channel.name || /^v\d+$/i.test(channel.name));
   async function confirmSetup() {
-    if (pending.current || plan.errors.length || unsupported) return;
+    if (pending.current || invalidName || plan.errors.length || unsupported) return;
     pending.current = true;
     setBusy(true);
     setError("");
@@ -81,22 +91,27 @@ function GuestProjectLink({ projectId, edit }: { projectId: string; edit: boolea
         throw new Error("Chương trình hoặc liên kết đã thay đổi. Vui lòng kiểm tra lại đề xuất.");
       }
       if (deviceId) {
-        for (const { channel, create, widen } of plan.changes) {
+        for (const { channel, create, rename, widen, addUnit } of channels) {
           if (create && dashboardId) await ichiDatastreams.create(deviceId, channel);
-          else if (widen) await ichiDatastreams.widen(deviceId, channel.virtualPin);
+          if (rename || addUnit || widen) await ichiDatastreams.updateMetadata(deviceId, channel.virtualPin, {
+            name: rename ? channel.name : undefined,
+            unit: addUnit ? channel.unit : undefined,
+            direction: widen ? "bidirectional" : undefined,
+          });
         }
       }
       if (!deviceId || !dashboardId) {
         const created = await ichiProjectLinks.quickSetup(projectId, {
           template: "workspace", name, source: deviceId ? { deviceId } : { boardType: selected },
-          channels: plan.channels.map(({ channel }) => channel),
+          channels: channels.map(({ channel }) => channel),
         });
         publishIoTChange();
         router.replace(iotDashboardHref(created.dashboardId));
         return;
       }
-      const additions = plan.changes.filter(row => row.addWidget).map(row => row.channel);
-      if (additions.length) await changeIchiDashboard(dashboardId, current => appendWorkspaceWidgets(current, deviceId, additions));
+      if (channels.some(row => row.addWidget || row.retitle)) {
+        await changeIchiDashboard(dashboardId, current => updateWorkspaceWidgets(current, deviceId, channels));
+      }
       else publishIoTChange();
       if (!link) await ichiProjectLinks.save(projectId, { deviceId, dashboardId, virtualPin: plan.channels[0].channel.virtualPin });
       router.replace(iotDashboardHref(dashboardId));
@@ -121,14 +136,26 @@ function GuestProjectLink({ projectId, edit }: { projectId: string; edit: boolea
       <p>{dashboardId ? "Dashboard đã có" : "Dashboard mới"} <strong className="block break-words">{dashboardName}</strong></p>
     </div>
     <ul className="space-y-2">
-      {plan.changes.map(({ channel, create, widen, addWidget }) => <li key={channel.virtualPin} className="rounded-lg border p-3">
-        <b>{channel.virtualPin}{channel.name !== channel.virtualPin && " – " + channel.name}</b> · {channel.dataType} · {widen ? "bidirectional" : channel.direction}
-        {" · "}{create ? "Tạo kênh" : widen ? "Mở rộng hai chiều" : "Giữ kênh"}{addWidget && " · Thêm " + widgetLabels[channel.widget]}
+      {channels.map(({ channel, create, rename, widen, addWidget, retitle, addUnit }, index) => <li key={channel.virtualPin} className="space-y-2 rounded-xl border p-4">
+        <div className="grid grid-cols-[minmax(5rem,1fr)_minmax(0,2fr)] gap-3 sm:grid-cols-2">
+          <label className={labelClass}>Virtual Pin
+            <input className={fieldClass} readOnly value={channel.virtualPin} />
+          </label>
+          <label className={labelClass}>Tên kênh
+            <input className={fieldClass} readOnly={!create && !rename} disabled={busy} maxLength={90}
+              value={create || rename ? names[channel.virtualPin] ?? plan.channels[index].channel.name : channel.name}
+              onChange={event => setNames({ ...names, [channel.virtualPin]: event.target.value })} />
+          </label>
+        </div>
+        <p className="text-sm">{channel.dataType} · {channel.direction === "input" ? "Chỉ đọc" : channel.direction === "output" ? "Chỉ ghi" : "Hai chiều"}
+          {" · "}{create ? "Tạo kênh" : rename ? "Đổi tên kênh" : "Giữ kênh"}{widen && " · Mở rộng hai chiều"}
+          {channel.unit && <> · {addUnit ? "Bổ sung đơn vị" : "Đơn vị"} {channel.unit}</>}
+          {retitle && " · Đổi tiêu đề tiện ích"}{addWidget && " · Thêm " + widgetLabels[channel.widget]}</p>
       </li>)}
     </ul>
-    <Feedback error message={[...plan.errors, unsupported ? "Dự án chưa hỗ trợ thiết lập Ichi IoT tự động cho bo mạch này." : "", error].join(" ")} />
+    <Feedback error message={[...plan.errors, invalidName ? "Hãy nhập tên mô tả cho từng kênh, ví dụ Nhiệt độ hoặc Đèn LED." : "", unsupported ? "Dự án chưa hỗ trợ thiết lập Ichi IoT tự động cho bo mạch này." : "", error].join(" ")} />
     <div className="flex flex-wrap gap-2">
-      <Button disabled={busy || unsupported || !!plan.errors.length} onClick={() => void confirmSetup()}>
+      <Button disabled={busy || invalidName || unsupported || !!plan.errors.length} onClick={() => void confirmSetup()}>
         {busy ? "Đang xử lý…" : link ? "Xác nhận đồng bộ" : deviceId ? "Xác nhận liên kết" : "Xác nhận tạo thiết bị và Dashboard"}
       </Button>
       <Button variant="outline" disabled={busy} onClick={() => setManual(true)}>
