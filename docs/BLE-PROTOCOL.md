@@ -68,6 +68,8 @@ Có thể dùng `idf.py -p COMx monitor` để đối chiếu PING/PONG khi th�
 3. Khi **Nhật ký hoạt động** báo chờ quyền OTA, giữ **BOOT** khoảng 2 giây rồi thả trong lúc bo đang chạy. Cửa sổ chờ là 45 giây. Không bấm **EN/RST** lúc này. Nếu hệ điều hành hiện hộp đồng ý kết nối Bluetooth, xác nhận hộp đó. Phiên OTA dùng Just Works nên không yêu cầu nhập PIN.
 4. Chờ **100% · ESP32 đã khởi động lại và xác nhận đang chạy firmware mới qua Bluetooth**. Sau khi đổi trình duyệt, xóa dữ liệu trang hoặc chuyển sang máy khác, chọn lại bo và xác nhận nút BOOT như thường.
 
+Nếu chương trình cần cấu hình Ichi IoT, chỉ giữ **BOOT** một lần cho cả lượt nạp và gửi cấu hình khi cả firmware cũ và mới hỗ trợ tính năng này. Lần nâng cấp từ firmware cũ có thể vẫn cần xác nhận lần hai. Khi bỏ qua nạp vì firmware trùng khớp, bo vẫn cần một lần xác nhận để ghi cấu hình. Xóa cấu hình luôn yêu cầu xác nhận riêng.
+
 Chỉ một thiết bị có thể kết nối với mỗi bo cùng lúc. Quyền sau khi xác nhận hết hạn sau 15 giây nếu chưa bắt đầu ghi. Phiên đang ghi bị hủy khi mất kết nối, bất động 20 giây hoặc quá 10 phút. Dành riêng chân BOOT khi cần nạp Bluetooth. Bo từ chối mở quyền nếu chương trình đang cấu hình chân này làm đầu ra.
 
 ### Dùng trên tablet
@@ -89,6 +91,8 @@ OTA v2 áp dụng cơ chế sector 4 KiB, số thứ tự gói và CRC-16/XMODEM
 | `7da10024` | Đọc ACK | Phiên bản (1 byte), trạng thái (1 byte), giới hạn gói (2 byte), số byte đã ghi (4 byte), dung lượng slot (4 byte), cờ mã hóa (1 byte), phiên bản chính của bootloader (1 byte), chỉ số slot đích (1 byte) và CRC16 (2 byte). |
 | `7da10025` | Đọc qua liên kết đã mã hóa | Phiên bản (1 byte), trạng thái kiểm tra ảnh khi boot (1 byte), chỉ số slot đang chạy (1 byte), 16 byte đầu của SHA-256 ELF trong descriptor ứng dụng. |
 | `7da10028` | Ghi và đọc | Ghi `01` để yêu cầu xác nhận BOOT, `00` để hủy yêu cầu, `02` để mã hóa kết nối đọc xác nhận sau reboot. Đọc một byte gồm chờ BOOT `01`, đang mã hóa `02`, đã cấp quyền `03`, hết hạn `04`, hoặc không khả dụng `05`. |
+
+Khi bo ở trạng thái chờ, bit `0x40` của byte 12 trong phản hồi trạng thái cho biết bo hỗ trợ tiếp tục cấu hình sau OTA. Trình duyệt gửi 16 byte ngẫu nhiên kèm lệnh kích hoạt `05` qua BLE đã mã hóa. Bo lưu mã băm gắn với ảnh và phân vùng đích trong NVS rồi xóa bản ghi khi khởi động. Sau khi xác minh firmware mới, trình duyệt gửi `05` cùng 16 byte này đến `7da10028` qua liên kết đã mã hóa trong 60 giây đầu. Mã chỉ dùng một lần để cấp quyền ghi cấu hình trong tối đa 60 giây. Nếu mã hết hạn hoặc không hợp lệ, trình duyệt yêu cầu BOOT.
 
 Các đặc tính `7da10026` và `7da10027` thuộc luồng khóa trên firmware cũ. Trình duyệt còn đọc được khóa đã lưu để hỗ trợ một lượt chuyển đổi OTA. Lượt nạp sau khi chuyển sang cấp quyền theo phiên chỉ dùng đặc tính `7da10028`.
 

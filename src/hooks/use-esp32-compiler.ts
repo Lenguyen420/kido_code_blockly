@@ -235,7 +235,7 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
         assertCurrentProgram();
         if (uploadBluetooth) {
           const result = await uploadBluetooth(firmware, {
-            signal, timing, log: logInfo,
+            signal, timing, log: logInfo, provisionAfterBoot: !!provision,
             progress: (percent) => setProgress({ percent, time: new Date() }),
             async openPairingLog(pairingSignal) {
               await closePairingLog?.();

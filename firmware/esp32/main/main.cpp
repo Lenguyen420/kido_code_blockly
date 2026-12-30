@@ -384,13 +384,14 @@ extern "C" void app_main() {
         }
         return;
     }
+    const auto nvs_result = nvs_flash_init();
+    if (nvs_result == ESP_OK) kido_ble_ota::load_ticket();
     kido_ble_ota::check_running_image();
     kido_live::initialize();
     ESP_ERROR_CHECK(xTaskCreate(kido_live::watchdog, "kido_live", 3072, nullptr, 6, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 512, 0, 0, nullptr, 0));
     ESP_ERROR_CHECK(uart_set_baudrate(UART_NUM_0, 115200));
     ESP_ERROR_CHECK(xTaskCreate(usb_task, "kido_usb", 3072, nullptr, 5, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
-    const auto nvs_result = nvs_flash_init();
     if (nvs_result != ESP_OK) {
         ESP_LOGE(tag, "BLE unavailable: %s", esp_err_to_name(nvs_result));
     } else {

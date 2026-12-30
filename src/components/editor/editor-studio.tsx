@@ -302,7 +302,7 @@ function EditorWorkspace({ initial, returnHref, iotEnabled, mqttEndpoint }: {
     setEntries([]);
   }
 
-  function ichiPreparation() {
+  function ichiPreparation(afterFlash = false) {
     const wifi = ichiWifi.current;
     return wifi && hasIchiIoTBlocks(currentWorkspace(), ichiIoTBlocks.wifi) ? async (signal: AbortSignal) => {
       const configure = await prepareIchiFlashProvisioning(project.id, wifi, mqttEndpoint, signal, ichiFlashToken, () =>
@@ -322,7 +322,7 @@ function EditorWorkspace({ initial, returnHref, iotEnabled, mqttEndpoint }: {
             if (!await usbProvisioning.connect(port)) throw new Error("Không mở lại được cổng USB để cấu hình Ichi IoT.");
             deviceId = await configure(usbProvisioning.liveConnection(), reportMode);
           } finally { await usbProvisioning.disconnect(); }
-        } else deviceId = await configure(device.provisioningConnection(logInfo), reportMode);
+        } else deviceId = await configure(device.provisioningConnection(logInfo, afterFlash), reportMode);
         log("ESP32 đã xác nhận cấu hình Ichi IoT.", "Success");
         if (signal.aborted) return;
         const check = new AbortController();
@@ -364,7 +364,7 @@ function EditorWorkspace({ initial, returnHref, iotEnabled, mqttEndpoint }: {
       else void device.uploadRover(workspace);
       return;
     }
-    const prepare = ichiPreparation();
+    const prepare = ichiPreparation(true);
     if (connected && bluetooth) {
       const upload = device.firmwareUploader();
       if (!upload) {

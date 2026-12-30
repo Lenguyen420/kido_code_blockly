@@ -14,6 +14,7 @@
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "psa/crypto.h"
+#include "mbedtls/sha256.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "kido_ota_permission.hpp"
@@ -21,6 +22,7 @@
 #include "kido_ichi_provisioning.hpp"
 
 extern "C" {
+#include "mbedtls/constant_time.h"
 #include "host/ble_hs.h"
 #include "os/os_mbuf.h"
 }
@@ -192,6 +194,58 @@ bool identify_base() {
     return true;
 }
 
+// Carry only a verifier across the OTA reboot. The browser retains the random
+// secret in memory and presents it on the newly encrypted connection.
+struct ProvisionTicket {
+    uint8_t digest[32];
+    uint8_t image[32];
+    uint32_t address;
+};
+ProvisionTicket ticket{};
+bool ticket_ready = false;
+
+void save_ticket(const uint8_t* secret) {
+    esp_app_desc_t app{};
+    ProvisionTicket next{};
+    if (esp_ota_get_partition_description(destination, &app) != ESP_OK ||
+        mbedtls_sha256(secret, 16, next.digest, 0) != 0) return;
+    std::memcpy(next.image, app.app_elf_sha256, sizeof(next.image));
+    next.address = destination->address;
+    nvs_handle_t store;
+    if (nvs_open("kido_ota", NVS_READWRITE, &store) != ESP_OK) return;
+    if (nvs_set_blob(store, "provision", &next, sizeof(next)) == ESP_OK) nvs_commit(store);
+    nvs_close(store);
+}
+
+void load_ticket() {
+    nvs_handle_t store;
+    if (nvs_open("kido_ota", NVS_READONLY, &store) != ESP_OK) return;
+    size_t size = sizeof(ticket);
+    const auto result = nvs_get_blob(store, "provision", &ticket, &size);
+    nvs_close(store);
+    if (result == ESP_ERR_NVS_NOT_FOUND || nvs_open("kido_ota", NVS_READWRITE, &store) != ESP_OK) return;
+    const bool removed = nvs_erase_key(store, "provision") == ESP_OK && nvs_commit(store) == ESP_OK;
+    nvs_close(store);
+    const auto* running = esp_ota_get_running_partition();
+    esp_ota_img_states_t boot_state;
+    ticket_ready = removed && result == ESP_OK && size == sizeof(ticket) && esp_reset_reason() == ESP_RST_SW &&
+        running && running->address == ticket.address &&
+        esp_ota_get_state_partition(running, &boot_state) == ESP_OK && boot_state == ESP_OTA_IMG_PENDING_VERIFY &&
+        std::memcmp(ticket.image, esp_app_get_description()->app_elf_sha256, sizeof(ticket.image)) == 0;
+}
+
+std::array<uint8_t, 19> running_identity();
+bool resume_provision(uint16_t handle, const uint8_t* secret) {
+    if (!ticket_ready || esp_timer_get_time() >= 60'000'000 || !kido_ota_permission::secured(handle) ||
+        running_identity()[1] != 2) return false;
+    uint8_t digest[32];
+    if (mbedtls_sha256(secret, 16, digest, 0) != 0 ||
+        mbedtls_ct_memcmp(ticket.digest, digest, sizeof(digest)) != 0) return false;
+    ticket_ready = false;
+    kido_ota_permission::grant_provision(handle);
+    return true;
+}
+
 int status(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
     const auto* slot = update_slot();
     const uint16_t mtu = ble_att_mtu(handle);
@@ -202,7 +256,7 @@ int status(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
     uint8_t response[49]{version, flags, static_cast<uint8_t>(packet), static_cast<uint8_t>(packet >> 8)};
     write_u32(response + 4, written);
     write_u32(response + 8, slot ? slot->size : 0);
-    response[12] = kido_ota_permission::secured(handle) | (state == idle ? 0x80 : 0);
+    response[12] = kido_ota_permission::secured(handle) | (state == idle ? 0xc0 : 0);
     response[13] = bootloader_major;
     response[14] = slot_index(destination ? destination : slot);
     const bool extended = state == idle && mtu >= 52 && identify_base();
@@ -283,7 +337,7 @@ int control(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
         renew_timeout();
         return 0;
     }
-    if (length != 1) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+    if (length != 1 && !(frame[0] == activate && length == 17)) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     switch (frame[0]) {
         case verify: {
             if (state != receiving || written != declared_size || hash_parts != 3) return BLE_ATT_ERR_UNLIKELY;
@@ -317,6 +371,10 @@ int control(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
             if (result != ESP_OK) {
                 vTaskDelete(task);
                 return failed("Set boot partition", result);
+            }
+            if (length == 17) {
+                save_ticket(frame.data() + 1);
+                kido_ichi_provisioning::clear_memory(frame.data(), frame.size());
             }
             state = scheduled;
             xTaskNotifyGive(task);
@@ -454,7 +512,10 @@ int provision(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
     clear_memory(frame.data(), frame.size());
     provision_reply = {result, mode, 0};
     reply_owner = handle;
-    if (op == commit || op == erase || result != ok) {
+    if (op == commit && result == credential_required) {
+        // The same encrypted peer may immediately retry with a fresh Device Token.
+        kido_ota_permission::retry_token = true;
+    } else if (op == commit || op == erase || result != ok) {
         kido_ota_permission::reset();
         disconnected(handle);
     }
@@ -469,6 +530,14 @@ int permission(uint16_t handle, uint16_t attribute, ble_gatt_access_ctxt* contex
         return provision(handle, attribute, context, arg);
     if (context->op == BLE_GATT_ACCESS_OP_WRITE_CHR) {
         if (state != idle) return BLE_ATT_ERR_UNLIKELY;
+        if (OS_MBUF_PKTLEN(context->om) == 17) {
+            uint8_t request[17];
+            if (os_mbuf_copydata(context->om, 0, sizeof(request), request) != 0) return BLE_ATT_ERR_UNLIKELY;
+            const bool resume = request[0] == 5;
+            const bool accepted = resume && resume_provision(handle, request + 1);
+            kido_ichi_provisioning::clear_memory(request, sizeof(request));
+            if (resume) return accepted ? 0 : BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
+        }
         if (OS_MBUF_PKTLEN(context->om) >= 9) return provision(handle, attribute, context, arg);
         reply_owner = no_owner;
         kido_ichi_provisioning::disconnected(handle);

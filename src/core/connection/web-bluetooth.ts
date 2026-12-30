@@ -71,6 +71,7 @@ interface Session {
   programWriting?: boolean;
   ota?: BleOtaLink;
   otaWriting?: boolean;
+  provisionTicket?: Uint8Array;
   otaRestart?: boolean;
   program?: { cancel: AbortController; result: Promise<string[]> };
   stopping?: boolean;
@@ -311,6 +312,7 @@ export class WebBluetoothTransport {
       if (session.otaWriting || session.otaRestart || session.programWriting || session.onFrame) {
         throw new Error("Kênh Bluetooth đang bận. Hãy thử lại khi bo sẵn sàng.");
       }
+      session.provisionTicket = undefined;
       session.otaWriting = true;
       const signal = AbortSignal.any([options.signal, session.abort.signal]);
       try {
@@ -321,6 +323,7 @@ export class WebBluetoothTransport {
         }, device.id);
         if (!result) return "unchanged" as const;
         await this.confirmOtaBoot(session, device, result.expectedImage, signal, options, result.activationStarted, result.activationError);
+        session.provisionTicket = result.ticket;
         options.progress(100);
       } finally {
         session.otaRestart = false;
@@ -693,13 +696,15 @@ export class WebBluetoothTransport {
     }
   }
 
-  provisioningConnection(log: (message: string) => void): LiveLink {
+  provisioningConnection(log: (message: string) => void, afterFlash = false): LiveLink {
     const session = this.session;
     const permission = session?.ota?.permission;
     if (!session?.ready || !permission) {
       throw new Error("Firmware chưa hỗ trợ cấu hình Ichi bằng BOOT. Hãy cập nhật firmware qua Bluetooth OTA.");
     }
     const signal = session.abort.signal;
+    let ticket = afterFlash ? session.provisionTicket : undefined;
+    session.provisionTicket = undefined;
     let authorized = false;
     const execute = <T>(operation: () => Promise<T>, timeout = 8000) => {
       signal.throwIfAborted();
@@ -715,7 +720,23 @@ export class WebBluetoothTransport {
         if (op !== 0x70 && op !== 0x74 && op !== 0x73) throw new Error("Cần xác nhận BOOT trước khi cấu hình.");
         const status = readBleOtaStatus(await execute(() => session.ota!.status.readValue()));
         if (!status.provisioning) throw new Error("Hãy cập nhật firmware qua Bluetooth OTA để cấu hình bằng BOOT.");
-        await requestBlePermission(permission, op === 0x73 ? 4 : 3, signal, log, execute);
+        let resumed = false;
+        if (ticket && status.resumeProvision && status.secured && op !== 0x73) {
+          const request = Uint8Array.of(5, ...ticket);
+          try {
+            await execute(() => permission.writeValueWithResponse(request));
+            const reply = await execute(() => permission.readValue());
+            resumed = reply.byteLength === 1 && reply.getUint8(0) === 3;
+          } catch {
+            signal.throwIfAborted();
+          } finally {
+            request.fill(0);
+          }
+        }
+        ticket?.fill(0);
+        ticket = undefined;
+        if (!resumed) await requestBlePermission(permission, op === 0x73 ? 4 : 3, signal, log, execute);
+        else log("Tiếp tục cấu hình Ichi IoT với quyền BOOT vừa xác nhận.");
         const secured = readBleOtaStatus(await execute(() => session.ota!.status.readValue()));
         if (!secured.secured) {
           throw new Error("Kết nối Bluetooth chưa được mã hóa.");

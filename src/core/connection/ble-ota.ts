@@ -29,6 +29,7 @@ export type BleOtaLink = {
   permission?: Writable & { readValue(): Promise<DataView> };
 };
 export type BleOtaOptions = {
+  provisionAfterBoot?: boolean;
   signal: AbortSignal;
   progress(percent: number): void;
   timing(stage: string, ms: number, note?: string): void;
@@ -52,6 +53,7 @@ export function readBleOtaStatus(frame: DataView) {
     written: frame.getUint32(4, true),
     capacity: frame.getUint32(8, true),
     secured: (frame.getUint8(12) & 1) !== 0,
+    resumeProvision: (frame.getUint8(12) & 0x40) !== 0,
     provisionChunk: frame.getUint8(12) & 0x80 ? packet - 3 : 6,
     bootloaderMajor: frame.getUint8(13),
     slot: frame.getUint8(14),
@@ -129,6 +131,7 @@ export async function writeBleFirmware(link: BleOtaLink, images: FirmwareImage[]
   }
   if (firmware.length > status.capacity) throw new Error("Application vượt dung lượng phân vùng OTA trên bo.");
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", firmware));
+  const resumeProvision = options.provisionAfterBoot && link.permission && status.resumeProvision;
   const baseHash = link.permission && status.state === 0 ? status.base : undefined;
   if (baseHash?.every((byte, i) => byte === digest[i])) {
     options.log("SHA-256 trùng khớp. Bỏ qua nạp Bluetooth.");
@@ -304,10 +307,11 @@ export async function writeBleFirmware(link: BleOtaLink, images: FirmwareImage[]
     const activationStarted = performance.now();
     activating();
     // The board may disconnect before the ATT response arrives. Verify the booted image over GATT.
-    const activationError = await control(Uint8Array.of(5)).catch((error: unknown) => error);
+    const ticket = resumeProvision ? crypto.getRandomValues(new Uint8Array(16)) : undefined;
+    const activationError = await control(ticket ? Uint8Array.of(5, ...ticket) : Uint8Array.of(5)).catch((error: unknown) => error);
     void rememberOtaImage(firmware, digest).catch(() => {});
     signal.throwIfAborted();
-    return { expectedImage: { hash: appHash.subarray(0, 16), slot: status.slot, signingKey }, activationError, activationStarted };
+    return { ticket, expectedImage: { hash: appHash.subarray(0, 16), slot: status.slot, signingKey }, activationError, activationStarted };
   } catch (error) {
     if (!signal.aborted) {
       await execute(() => link.control.writeValueWithResponse(otaCommand(Uint8Array.of(6))), 1_000).catch(() => {});

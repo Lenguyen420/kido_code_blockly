@@ -29,6 +29,7 @@ State state = idle;
 int64_t deadline = 0;
 int64_t pressed_since = 0;
 bool released = false;
+bool retry_token = false;
 
 bool encrypted(uint16_t handle) {
     ble_gap_conn_desc connection{};
@@ -68,6 +69,7 @@ void reset() {
     ble_npl_callout_stop(&timer);
     peer = no_peer;
     state = idle;
+    retry_token = false;
 }
 
 bool input_is_safe() {
@@ -108,6 +110,15 @@ void tick(ble_npl_event*) {
     ble_npl_callout_reset(&timer, ble_npl_time_ms_to_ticks32(state == granted ? 100 : 40));
 }
 
+void grant_provision(uint16_t handle) {
+    reset();
+    peer = handle;
+    purpose = provision;
+    state = granted;
+    deadline = esp_timer_get_time() + 60'000'000;
+    ble_npl_callout_reset(&timer, ble_npl_time_ms_to_ticks32(100));
+}
+
 bool allowed(uint16_t handle, Purpose expected) {
     return handle == peer && purpose == expected && state == granted && esp_timer_get_time() < deadline && secured(handle);
 }
@@ -135,6 +146,10 @@ int access(uint16_t handle, uint16_t, ble_gatt_access_ctxt* context, void*) {
     }
     if ((request != ota && request != provision && request != erase) || (peer != no_peer && handle != peer))
         return BLE_ATT_ERR_UNLIKELY;
+    if (request == provision && retry_token && allowed(handle, provision)) {
+        retry_token = false;
+        return 0;
+    }
     reset();
     peer = handle;
     purpose = static_cast<Purpose>(request);
