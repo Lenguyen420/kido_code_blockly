@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { appendWorkspaceWidgets, workspaceSetup } from "@/core/iot/workspace-setup";
+import { appendWorkspaceWidgets, updateWorkspaceWidgets, workspaceSetup } from "@/core/iot/workspace-setup";
 import { ichiSampleTemplates } from "@/core/iot/sample-projects";
 import { ichiIoTBlocks } from "@/core/blockly/ichi-iot-fields";
 import type { Dashboard, JsonObject } from "@/types/studio";
@@ -70,4 +70,35 @@ it("widens direction without replacing channels and appends widgets once below s
   expect(updated.layouts.sm![saved.widgets[0].id].y).toBe(20);
   expect(updated.widgets[2].layout.y).toBe(23);
   expect(workspaceSetup(input, [{ ...streams[0], direction: "bidirectional" }, channels[1]], updated, "board").changes).toEqual([]);
+});
+
+it("repairs pin-only names and widget titles without replacing user labels", () => {
+  const input = workspace({ ...block(ichiIoTBlocks.send, "V1", "float"),
+    inputs: { VALUE: { block: { type: "kido_homebit_dht_read", fields: { DATA: "temperature" } } } } });
+  const stream = { ...workspaceSetup(input).channels[0].channel, name: "V1" };
+  const dashboard = appendWorkspaceWidgets({ id: "d", deviceId: "board", name: "IoT", widgets: [], layouts: {} }, "board", [stream]);
+  const plan = workspaceSetup(input, [stream], dashboard, "board");
+  expect(plan.changes[0]).toMatchObject({ rename: true, retitle: true, create: false, addWidget: false,
+    channel: { virtualPin: "V1", name: "Nhiệt độ" } });
+  const saved = updateWorkspaceWidgets(dashboard, "board", plan.changes);
+  expect(saved.widgets.map(w => w.config.title)).toEqual(["Nhiệt độ"]);
+  expect(workspaceSetup(input, [plan.channels[0].channel], saved, "board").changes).toEqual([]);
+  saved.widgets[0].config.title = "Phòng học";
+  expect(updateWorkspaceWidgets(saved, "board", plan.changes).widgets[0].config.title).toBe("Phòng học");
+});
+
+it("proposes units for new and existing DHT channels on arbitrary pins without overwriting custom units", () => {
+  const send = (pin: string, data: string) => ({
+    ...block(ichiIoTBlocks.send, pin, "float"),
+    inputs: { VALUE: { block: { type: "kido_homebit_dht_read", fields: { DATA: data } } } },
+  });
+  const program = workspace(send("V7", "temperature"), send("V9", "humidity"));
+  const streams = workspaceSetup(program).channels.map(row => row.channel);
+  expect(streams.map(row => row.unit)).toEqual(["°C", "%"]);
+  const dashboard = appendWorkspaceWidgets({ id: "d", deviceId: "board", name: "IoT", widgets: [], layouts: {} }, "board", streams);
+  const saved = [{ ...streams[0], unit: null, name: "Phòng học" }, { ...streams[1], unit: "RH" }];
+  const plan = workspaceSetup(program, saved, dashboard, "board");
+  expect(plan.changes).toHaveLength(1);
+  expect(plan.changes[0]).toMatchObject({ addUnit: true, rename: false, channel: { name: "Phòng học", unit: "°C" } });
+  expect(plan.channels[1].channel.unit).toBe("RH");
 });
