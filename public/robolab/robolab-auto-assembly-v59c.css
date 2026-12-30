@@ -1,0 +1,27 @@
+/* Guided auto assembly V5.9C; scoped to active student workspace. */
+#lessonList .assembly-lesson-card-v59c{border-left:3px solid #16865d;min-width:0;overflow-wrap:anywhere}
+#lessonList .assembly-lesson-card-v59c>span{color:#16865d;font-weight:650}
+body.assembly-learning-v59c #guideBody>:not(.guided-goal-v4):not(#guideSteps):not(#guidePosition):not(#guideInstruction):not(#assemblyStudentGuideV59C){display:none!important}
+body.assembly-learning-v59c #guideCollapse,body.assembly-learning-v59c #visualGuideV58,body.assembly-learning-v59c #filters,body.assembly-learning-v59c #search,body.assembly-learning-v59c .library-bottom,body.assembly-learning-v59c .precision-tools,body.assembly-learning-v59c .toolbar,body.assembly-learning-v59c #arenaOpen,body.assembly-learning-v59c #mazeStart,body.assembly-learning-v59c #robotConfigure,body.assembly-learning-v59c #run,body.assembly-learning-v59c #tabCode,body.assembly-learning-v59c #tabNet,body.assembly-learning-v59c #resetCode,body.assembly-learning-v59c #templates,body.assembly-learning-v59c #openProject,body.assembly-learning-v59c #renameProject,body.assembly-learning-v59c [data-mode]:not([data-mode="build"]),body.assembly-learning-v59c #inspectorTabs,body.assembly-learning-v59c #outliner,body.assembly-learning-v59c #netPanel button,body.assembly-learning-v59c .rp13-shortcut{display:none!important}
+body.assembly-learning-v59c #catalog{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:8px}
+body.assembly-learning-v59c .assembly-catalog-title-v59c{font-weight:700;margin:4px 0;color:var(--txt,#102342)}
+body.assembly-learning-v59c .assembly-student-card-v59c{display:grid;grid-template-columns:72px minmax(0,1fr);grid-template-rows:auto auto;gap:4px 9px;align-items:center;min-width:0;min-height:84px;padding:8px;text-align:left;white-space:normal;cursor:grab}
+body.assembly-learning-v59c .assembly-student-card-v59c .mini{grid-row:1/3;width:72px;height:64px;min-height:0}
+body.assembly-learning-v59c .assembly-student-card-v59c .mini img{width:100%;height:100%;object-fit:contain}
+body.assembly-learning-v59c .assembly-student-card-v59c:disabled{cursor:default;opacity:.7}
+body.assembly-learning-v59c .assembly-student-card-v59c strong,body.assembly-learning-v59c .assembly-student-card-v59c small{overflow-wrap:anywhere}
+#assemblyStudentGuideV59C{display:grid;gap:9px;min-width:0;font-size:13px;overflow-wrap:anywhere}
+#assemblyStudentGuideV59C h3{font-size:15px;margin:0;color:var(--txt,#102342)}
+#assemblyStudentGuideV59C p{margin:0;line-height:1.5}
+#assemblyStudentGuideV59C details{border:1px solid var(--line,#c8dbe7);border-radius:7px;padding:9px}
+#assemblyStudentGuideV59C details summary{cursor:pointer;font-weight:650}
+#assemblyStudentGuideV59C details>div{display:grid;gap:5px;padding-top:8px}
+#assemblyStudentGuideV59C details>div>strong{display:none}
+#assemblyStudentGuideV59C button{min-height:34px;padding:6px 9px;white-space:normal;border-radius:7px}
+#assemblyStudentGuideV59C .assembly-step-actions-v59c{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#assemblyStudentGuideV59C .assembly-step-actions-v59c button:last-child:not(:disabled){background:var(--lime,#0566a2);color:var(--ichi-primary-text,#fff)}
+#assemblyStudentGuideV59C .assembly-complete-v59c{padding:9px;border:1px solid #16865d;border-radius:7px;color:var(--txt,#102342)}
+#assemblyTooltipV59C{position:absolute;z-index:40;pointer-events:none;box-sizing:border-box;width:min(300px,calc(100% - 8px));max-height:75%;overflow:hidden;padding:11px 13px;border:1px solid var(--line,#c8dbe7);border-radius:9px;background:var(--panel,#fff);color:var(--txt,#102342);box-shadow:0 6px 22px #0003;font-size:12px;line-height:1.4}
+#assemblyTooltipV59C[hidden]{display:none!important}#assemblyTooltipV59C p{margin:5px 0 0;overflow-wrap:anywhere}#assemblyTooltipV59C>strong{font-size:14px}
+
+body.assembly-learning-v59c .library .search,body.assembly-learning-v59c .step-import-panel,body.assembly-learning-v59c .custom-library-tools{display:none!important}

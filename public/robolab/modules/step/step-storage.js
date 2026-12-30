@@ -1,7 +1,8 @@
+import {scopedKeyV61C} from '../auth/session-v61c.js';
 const DB='robolab-step-v1',STORE='assets';
 function open(){
  return new Promise((resolve,reject)=>{
-  const request=indexedDB.open(DB,1);
+  const request=indexedDB.open(scopedKeyV61C(DB),1);
   request.onupgradeneeded=()=>request.result.createObjectStore(STORE,{keyPath:'id'});
   request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
  });

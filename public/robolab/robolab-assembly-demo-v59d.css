@@ -1,0 +1,37 @@
+/* Assembly learning presentation V5.9D — no styling changes outside the guided lesson. */
+body.assembly-learning-v59c .library details:has(.step-import-panel),body.assembly-learning-v59c .library details:has(.custom-library-tools){display:none!important}
+body.assembly-learning-v59c #catalog{padding:8px;gap:10px;align-content:start}
+body.assembly-learning-v59c .assembly-catalog-title-v59c{font-size:13px;padding:8px 10px;border-bottom:1px solid var(--line,#c8dbe7);margin:0}
+body.assembly-learning-v59c .assembly-student-card-v59c{border-radius:10px;min-height:76px;grid-template-columns:54px minmax(0,1fr);padding:8px;gap:5px 9px}
+body.assembly-learning-v59c .assembly-student-card-v59c .mini{width:54px;height:54px}
+body.assembly-learning-v59c .assembly-student-card-v59c strong{font-size:13px;line-height:1.35}
+body.assembly-learning-v59c .assembly-student-card-v59c small{font-size:11px;line-height:1.4}
+body.assembly-learning-v59c #selection{padding:12px 10px;min-width:0}
+.assembly-info-v59d{display:grid;gap:0;min-width:0;border:1px solid var(--line,#c8dbe7);border-radius:12px;overflow:hidden;background:var(--panel,#fff);color:var(--txt,#102342);text-align:left}
+.assembly-info-head-v59d{padding:12px 14px;background:color-mix(in srgb,#1683bd 8%,var(--panel,#fff));border-bottom:1px solid var(--line,#c8dbe7)}
+.assembly-info-head-v59d small{display:block;color:var(--muted,#657c8c);font-size:10px;letter-spacing:.055em;font-weight:700;margin-bottom:4px}
+.assembly-info-head-v59d strong{display:block;font-size:16px;line-height:1.35;overflow-wrap:anywhere}
+.assembly-info-field-v59d{padding:10px 14px;border-bottom:1px solid var(--line,#c8dbe7);min-width:0}
+.assembly-info-field-v59d:last-child{border-bottom:0}
+.assembly-info-field-v59d h4{font-size:11px;letter-spacing:.025em;font-weight:750;margin:0 0 5px;color:var(--txt,#102342)}
+.assembly-info-field-v59d p{font-size:13px;line-height:1.55;margin:0;overflow-wrap:anywhere}
+#assemblyTooltipV59C{padding:0;width:min(320px,calc(100% - 8px));border-radius:12px;max-height:85%;overflow:hidden;box-shadow:0 8px 30px #0004}
+#assemblyTooltipV59C .assembly-info-v59d{border:0;border-radius:0}
+#assemblyTooltipV59C .assembly-info-head-v59d{padding:9px 12px}
+#assemblyTooltipV59C .assembly-info-head-v59d strong{font-size:14px}
+#assemblyTooltipV59C .assembly-info-field-v59d{padding:6px 12px}
+#assemblyTooltipV59C .assembly-info-field-v59d p{font-size:12px;margin:0;line-height:1.42;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#assemblyTooltipV59C .assembly-info-field-v59d h4{margin-bottom:2px}
+#assemblyStudentGuideV59C details>div{display:block;padding-top:8px}
+#assemblyStudentGuideV59C details .assembly-info-head-v59d{display:none}
+#assemblyStudentGuideV59C .assembly-info-field-v59d{padding:8px 10px}
+#assemblyStudentGuideV59C .assembly-info-field-v59d p{font-size:12px}
+#assemblyStudentGuideV59C .assembly-demo-card-v59d{display:grid;gap:10px;padding:13px;border:1px solid #16865d;border-radius:11px;background:color-mix(in srgb,#16865d 6%,var(--panel,#fff));margin:4px 0}
+.assembly-demo-card-v59d>small{font-size:10px;letter-spacing:.06em;font-weight:750;color:var(--txt,#102342)}
+#assemblyStudentGuideV59C .assembly-demo-card-v59d h3{font-size:16px}
+.assembly-result-v59d{font-size:12px;line-height:1.5;padding:9px;border-left:3px solid #16865d;background:var(--panel,#fff);border-radius:4px}
+.assembly-demo-status-v59d{font-size:12px;font-weight:600}
+#assemblyStudentGuideV59C .assembly-demo-run-v59d{background:#076aa5;color:#fff;border:1px solid #076aa5;font-weight:700;min-height:40px}
+#assemblyStudentGuideV59C .assembly-demo-run-v59d:disabled{opacity:.5}
+body.assembly-learning-v59c #selection+.panel-divider{margin:10px 0}
+body.assembly-learning-v59c:not(.assembly-demo-v59d) .check-heading,body.assembly-learning-v59c:not(.assembly-demo-v59d) #checks,body.assembly-learning-v59c:not(.assembly-demo-v59d) #validate{display:none!important}
