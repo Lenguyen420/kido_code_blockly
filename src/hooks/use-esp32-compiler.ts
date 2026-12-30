@@ -10,7 +10,7 @@ import type { BuildRequest, Esp32Compiler, FirmwareImage } from "@/types/compile
 import type { BleOtaOptions } from "@/core/connection/ble-ota";
 import type { FlashProgress, LogActivity } from "@/types/activity";
 
-type Operation = "connect" | "flash";
+type Operation = "connect" | "flash" | "configure";
 const compilerPreference = "kido.esp32-compiler";
 const secondsFormat = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
 type BluetoothUpload = (firmware: FirmwareImage[], options: BleOtaOptions) => Promise<void>;
@@ -30,6 +30,7 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
   const [bootNotice, setBootNotice] = useState("");
   const [progress, setProgress] = useState<FlashProgress>();
   const [retry, setRetry] = useState(false);
+  const [pendingConfig, setPendingConfig] = useState<"bluetooth" | "usb">();
   const [monitoring, setMonitoring] = useState(false);
   const port = useRef<SerialPort | null>(null);
   const device = useRef<FirmwareDevice | null>(null);
@@ -143,6 +144,44 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
     }
   }
 
+  async function afterFlash(provision: Awaited<ReturnType<PrepareProvisioning>> | undefined, selected?: SerialPort) {
+    if (!provision) return;
+    setBusy("configure");
+    setProgress(undefined);
+    try {
+      await provision(selected);
+    } catch (error) {
+      setPendingConfig(selected ? "usb" : "bluetooth");
+      log("Firmware đã nạp. Chọn Thử lại cấu hình IoT để gửi lại Wi-Fi và Device Token mà không nạp lại firmware.", "Warning");
+      throw error;
+    }
+  }
+
+  async function retryConfig(prepare: PrepareProvisioning) {
+    const session = device.current;
+    if (!pendingConfig || active.current || !session) return;
+    const operation = new AbortController();
+    active.current = operation;
+    bluetoothFlash.current = pendingConfig === "bluetooth";
+    setBusy("configure");
+    try {
+      const selected = pendingConfig === "usb" ? port.current ?? await choosePort(session, operation.signal) : undefined;
+      await withCompilerLock(async () => {
+        if (selected) await session.closeMonitor();
+        operation.signal.throwIfAborted();
+        const provision = await prepare(operation.signal);
+        await provision(selected);
+        setPendingConfig(undefined);
+      });
+    } catch (error) {
+      if (!operation.signal.aborted) log(error instanceof Error ? error.message : "Không thể gửi cấu hình Ichi IoT.", "Error");
+    } finally {
+      active.current = null;
+      bluetoothFlash.current = false;
+      setBusy(undefined);
+    }
+  }
+
   async function flash(program: () => Program, uploadBluetooth?: BluetoothUpload, releaseLiveUsb?: () => Promise<SerialPort>,
     prepareProvisioning?: PrepareProvisioning) {
     const session = device.current;
@@ -151,6 +190,7 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
     const operation = new AbortController();
     active.current = operation;
     bluetoothFlash.current = !!uploadBluetooth;
+    setPendingConfig(undefined);
     setBusy("flash");
     setRetry(false);
     const timing = (stage: string, ms: number, note = "") => {
@@ -208,7 +248,7 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
             },
           });
           log("100% · ESP32 đã khởi động lại và xác nhận đang chạy firmware mới qua Bluetooth.", "Success");
-          await provision?.(undefined);
+          await afterFlash(provision);
           return;
         }
         if (!selected) throw new Error("Chưa chọn cổng USB.");
@@ -237,7 +277,7 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
           timing,
         });
         log(written ? "100% · Đã nạp và xác minh firmware." : "Firmware trên bo đã khớp với chương trình hiện tại.", "Success");
-        await provision?.(selected);
+        await afterFlash(provision, selected);
       });
     } catch (error) {
       if (!operation.signal.aborted) {
@@ -255,5 +295,5 @@ export function useEsp32Compiler(board: BoardId, log: LogActivity, logInfo: (tex
     }
   }
 
-  return { compiler, select, connected: !!connected, connect, disconnect, busy, bootNotice, progress, flash, retry, monitoring, toggleMonitor };
+  return { compiler, select, connected: !!connected, connect, disconnect, busy, bootNotice, progress, flash, pendingConfig, retryConfig, retry, monitoring, toggleMonitor };
 }

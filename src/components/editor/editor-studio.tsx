@@ -302,18 +302,9 @@ function EditorWorkspace({ initial, returnHref, iotEnabled, mqttEndpoint }: {
     setEntries([]);
   }
 
-  function flashProgram() {
-    onlineCheck.current?.abort();
-    setCollapsed(false);
-    if (roverBoard) {
-      if (simulation.running) simulation.stop();
-      const workspace = currentWorkspace();
-      if (usbConnected) void usb.uploadRover(workspace);
-      else void device.uploadRover(workspace);
-      return;
-    }
+  function ichiPreparation() {
     const wifi = ichiWifi.current;
-    const prepare = wifi && hasIchiIoTBlocks(currentWorkspace(), ichiIoTBlocks.wifi) ? async (signal: AbortSignal) => {
+    return wifi && hasIchiIoTBlocks(currentWorkspace(), ichiIoTBlocks.wifi) ? async (signal: AbortSignal) => {
       const configure = await prepareIchiFlashProvisioning(project.id, wifi, mqttEndpoint, signal, ichiFlashToken, () =>
         window.confirm("Bo chưa có token của thiết bị này. Đổi Device Token sẽ ngắt kết nối bo đang dùng token cũ. Tiếp tục?"));
       return async (port: SerialPort | undefined) => {
@@ -336,7 +327,7 @@ function EditorWorkspace({ initial, returnHref, iotEnabled, mqttEndpoint }: {
         const check = new AbortController();
         onlineCheck.current = check;
         logInfo("Đang chờ ESP32 kết nối Ichi IoT…");
-        const onSlow = () => logInfo("ESP32 kết nối chậm. Đang tiếp tục kiểm tra Wi-Fi và MQTT trong tối đa 2 phút kể từ khi nạp.");
+        const onSlow = () => logInfo("ESP32 kết nối chậm. Đang tiếp tục kiểm tra Wi-Fi và MQTT trong tối đa 2 phút kể từ khi gửi cấu hình.");
         void waitForIchiOnline(deviceId, check.signal, onSlow).then(online => {
           if (check.signal.aborted) return;
           if (online === "paused") log("Kết nối MQTT đang bị chặn. Chọn Cho phép kết nối lại trên Dashboard.", "Warning");
@@ -345,6 +336,34 @@ function EditorWorkspace({ initial, returnHref, iotEnabled, mqttEndpoint }: {
         });
       };
     } : undefined;
+  }
+
+  function retryIchiConfig() {
+    setCollapsed(false);
+    const prepare = ichiPreparation();
+    if (!prepare) {
+      log("Hãy nhập SSID và mật khẩu trên khối Wi-Fi rồi thử lại cấu hình IoT.", "Warning");
+      return;
+    }
+    if (esp32.pendingConfig === "bluetooth" && !(connected && bluetooth)) {
+      log("Hãy kết nối lại Bluetooth với bo vừa nạp rồi thử lại cấu hình IoT.", "Warning");
+      return;
+    }
+    onlineCheck.current?.abort();
+    void esp32.retryConfig(prepare);
+  }
+
+  function flashProgram() {
+    onlineCheck.current?.abort();
+    setCollapsed(false);
+    if (roverBoard) {
+      if (simulation.running) simulation.stop();
+      const workspace = currentWorkspace();
+      if (usbConnected) void usb.uploadRover(workspace);
+      else void device.uploadRover(workspace);
+      return;
+    }
+    const prepare = ichiPreparation();
     if (connected && bluetooth) {
       const upload = device.firmwareUploader();
       if (!upload) {
@@ -447,6 +466,9 @@ function EditorWorkspace({ initial, returnHref, iotEnabled, mqttEndpoint }: {
           </label>
           <Button className="rounded-xl" disabled={!!esp32.busy || connectionBusy || liveRuntime.busy || (connected && !bluetooth && !kidoUsb) || device.pinging || device.bleSending}
             onClick={flashProgram}><Upload /> {esp32.bootNotice ? "Đang chờ BOOT/RST…" : esp32.busy === "flash" ? "Đang xử lý nạp…" : "Nạp chương trình"}</Button>
+          {(esp32.pendingConfig || esp32.busy === "configure") && <Button className="rounded-xl"
+            disabled={!!esp32.busy || connectionBusy || liveRuntime.busy || device.pinging || device.bleSending || (esp32.pendingConfig === "usb" && connected)}
+            onClick={retryIchiConfig}>{esp32.busy === "configure" ? "Đang cấu hình IoT…" : "Thử lại cấu hình IoT"}</Button>}
           {esp32.retry && <Button variant="outline" className="rounded-xl" disabled={!!esp32.busy || connected || connectionBusy}
             onClick={flashProgram}>Nạp lại với nút BOOT</Button>}
         </>}
