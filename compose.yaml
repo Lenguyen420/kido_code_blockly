@@ -11,9 +11,18 @@ services:
         ICHI_IOT_DEVICE_MQTT_ENDPOINT: ${ICHI_IOT_DEVICE_MQTT_ENDPOINT:?required}
         ICHI_IOT_REALTIME_PATH: ${ICHI_IOT_REALTIME_PATH:?required}
     environment:
+      ROBOLAB_BACKEND_URL: ${ROBOLAB_BACKEND_URL:-}
+      ROBOLAB_API_URL: ${ROBOLAB_API_URL:-}
+      ROBOLAB_PUBLIC_ORIGIN: ${ROBOLAB_PUBLIC_ORIGIN:-}
       ICHI_IOT_BACKEND_URL: ${ICHI_IOT_BACKEND_URL}
       ICHI_IOT_DEVICE_MQTT_ENDPOINT: ${ICHI_IOT_DEVICE_MQTT_ENDPOINT}
       ICHI_IOT_REALTIME_PATH: ${ICHI_IOT_REALTIME_PATH}
+    networks: [default, blockly_api]
     ports:
       - "127.0.0.1:3100:3000"
     restart: unless-stopped
+
+networks:
+  default: {}
+  blockly_api:
+    external: true
