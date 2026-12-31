@@ -5,6 +5,10 @@
 !tsconfig.json
 !postcss.config.*
 !src/
+!firmware/esp32/CMakeLists.txt
+!firmware/esp32/kido-ota.csv
+!firmware/esp32/sdkconfig.defaults
+!firmware/esp32/main/
 !public/
 !scripts/copy-blockly-media.mjs
 public/blockly-media

@@ -14,7 +14,6 @@
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "psa/crypto.h"
-#include "mbedtls/sha256.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "kido_ota_permission.hpp"
@@ -204,11 +203,18 @@ struct ProvisionTicket {
 ProvisionTicket ticket{};
 bool ticket_ready = false;
 
+bool ticket_digest(const uint8_t* secret, uint8_t (&digest)[32]) {
+    size_t written = 0;
+    return psa_crypto_init() == PSA_SUCCESS &&
+        psa_hash_compute(PSA_ALG_SHA_256, secret, 16, digest, sizeof(digest), &written) == PSA_SUCCESS &&
+        written == sizeof(digest);
+}
+
 void save_ticket(const uint8_t* secret) {
     esp_app_desc_t app{};
     ProvisionTicket next{};
     if (esp_ota_get_partition_description(destination, &app) != ESP_OK ||
-        mbedtls_sha256(secret, 16, next.digest, 0) != 0) return;
+        !ticket_digest(secret, next.digest)) return;
     std::memcpy(next.image, app.app_elf_sha256, sizeof(next.image));
     next.address = destination->address;
     nvs_handle_t store;
@@ -239,7 +245,7 @@ bool resume_provision(uint16_t handle, const uint8_t* secret) {
     if (!ticket_ready || esp_timer_get_time() >= 60'000'000 || !kido_ota_permission::secured(handle) ||
         running_identity()[1] != 2) return false;
     uint8_t digest[32];
-    if (mbedtls_sha256(secret, 16, digest, 0) != 0 ||
+    if (!ticket_digest(secret, digest) ||
         mbedtls_ct_memcmp(ticket.digest, digest, sizeof(digest)) != 0) return false;
     ticket_ready = false;
     kido_ota_permission::grant_provision(handle);
